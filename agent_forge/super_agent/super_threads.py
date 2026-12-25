@@ -814,7 +814,13 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         if notes is None:
             return {}
         skipped = [f"{name}/" for name in notes.skipped_dirs] + notes.skipped_files
-        return {"skipped": skipped[:50], "skipped_count": len(skipped), "too_big": notes.too_big}
+        return {
+            "skipped": skipped[:50],
+            "skipped_count": len(skipped),
+            "repositories": notes.repositories[:50],
+            "repositories_count": len(notes.repositories),
+            "too_big": notes.too_big,
+        }
 
     def folder(self, root: Path, *, fresh: bool = False) -> dict[str, Any]:
         """Whether *root* is a git repo with a GitHub remote, read at most every 15 s."""

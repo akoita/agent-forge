@@ -200,4 +200,4 @@ projects = ["itsdangerous", "cobra", "hexyl"]
 [[workspace]]
 name = "folder-of-repositories"
 layout = "folder-of-repositories"
-projects = ["itsdangerous", "cobra", "hexyl"]
+projects = ["itsdangerous", "cookie", "cobra", "hexyl"]

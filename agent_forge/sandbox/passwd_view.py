@@ -113,10 +113,7 @@ def write_container_passwd(uid: int, gid: int, home: str, workspaces: Sequence[s
     """
     text = container_passwd(uid, gid, home)
     problem = "every place for it is inside a project that a sandbox can write to"
-    for parent in (Path(tempfile.gettempdir()), live_workspaces.records_dir().parent):
-        real = os.path.realpath(parent)
-        if real in workspaces or live_workspaces.above(list(workspaces), [real]):
-            continue
+    for real in live_workspaces.private_parents(workspaces):
         try:
             os.makedirs(real, exist_ok=True)
             folder = tempfile.mkdtemp(prefix="agent-forge-users-", dir=real)  # mode 0700

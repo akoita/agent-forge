@@ -109,6 +109,11 @@ def _native_backend() -> str:
     return "seatbelt" if platform.system() == "Darwin" else "bwrap"
 
 
+def shows_git_folders(backend: str, *, runtime: str = "") -> bool:
+    """Whether *backend* shows ``SandboxConfig.git_folders``: only one with mounts can."""
+    return resolve_backend(backend, runtime=runtime) in {"docker", "bwrap"}
+
+
 def workspace_dir_for(backend: str, repo_path: str | None, *, runtime: str = "") -> str | None:
     """The folder the agent sees as its workspace, when it is not ``/workspace``.
 

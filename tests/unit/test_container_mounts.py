@@ -116,6 +116,46 @@ class TestJudge:
         )
         assert judge(swapped, _BINDS, "/workspace", _HOST).wrong == ("/workspace/.vscode",)
 
+    @pytest.mark.parametrize(
+        ("shown", "inode", "host_known", "wrong", "unknown"),
+        [
+            ("/tmp/made/0/.git", 104, True, False, False),
+            ("/tmp/made/0/.git", 104, False, False, False),
+            ("/home/u/app/api/.git", 555, True, True, False),
+            ("/home/u/app/api/.git", 555, False, False, True),
+        ],
+    )
+    def test_a_folder_from_outside_shown_inside(
+        self, shown: str, inode: int, host_known: bool, wrong: bool, unknown: bool
+    ) -> None:
+        place = "/workspace/api/.git"
+        source = "/tmp/made/0/.git"
+        binds = [*_BINDS, Bind(source, place, read_only=False, walk=source, foreign=True)]
+        output = _output() if host_known else _output(inodes=(7, 8, 9, 10))
+        output += f"M 14 1 8:1 {shown} {place} rw - ext4 /dev/sda1 rw\nS 4 41ed 2049 {inode}\n"
+        verdict = judge(output, binds, "/workspace", {**_HOST, place: Identity(_DIR, 2049, 104)})
+        assert (place in verdict.wrong, place in verdict.unknown_inside) == (wrong, unknown)
+
+    def test_a_source_that_became_a_link_is_wrong(self, tmp_path: Path) -> None:
+        elsewhere, made = tmp_path / "elsewhere", tmp_path / "made"
+        elsewhere.mkdir()
+        made.symlink_to(elsewhere)
+        place = "/workspace/api/.git"
+        bind = Bind(str(made), place, read_only=False, walk=str(made), foreign=True)
+        there = elsewhere.stat()
+        output = _output() + (
+            f"M 14 1 8:1 {elsewhere} {place} rw - ext4 /dev/sda1 rw\n"
+            f"S 4 41ed {there.st_dev} {there.st_ino}\n"
+        )
+        host = {**_HOST, **container_mounts.host_identities([bind])}
+        assert judge(output, [*_BINDS, bind], "/workspace", host).wrong == (place,)
+
+    def test_an_ordinary_bind_inside_is_still_held_to_the_workspace(self) -> None:
+        place = "/workspace/api"
+        binds = [*_BINDS, Bind("/x/api", place, read_only=False, walk="/x/api")]
+        output = _output(inodes=(7, 8, 9, 10)) + f"M 14 1 8:1 /x/api {place} rw - ext4 /d rw\n"
+        assert judge(output, binds, "/workspace", _HOST).wrong == (place,)
+
     def test_inodes_decide_when_every_bind_is_its_own_device(self) -> None:
         # What gVisor shows: one device and the path "/" for each bind.
         own = {

@@ -47,6 +47,7 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
+from agent_forge.sandbox.git_folders import ready_git_folders
 from agent_forge.sandbox.host_cache_view import link_host_caches, link_tool_folders
 from agent_forge.sandbox.jvm_env import (
     MAVEN_HOST_REPOSITORY,
@@ -456,7 +457,8 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandb
             os.close(read_fd)
             gate.abandon()
             raise
-        return Launch(argv, (read_fd,), gate, self._bwrap_path, self._repo_path)
+        exact = tuple(self._config.git_folders.values())
+        return Launch(argv, (read_fd,), gate, self._bwrap_path, self._repo_path, exact)
 
     def _seccomp_fd(self) -> int:
         """A pipe holding the seccomp filter; bwrap reads it once."""
@@ -811,6 +813,10 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandb
             Mount("ro_bind", f"{workspace}/{rel}", host_path)
             for host_path, rel in protected_workspace_paths(self._repo_path)
         )
+        mounts.extend(
+            Mount("bind", f"{workspace}/{name}/.git", source)
+            for name, source in ready_git_folders(self._repo_path, self._config.git_folders)
+        )
 
         env_vars = self._build_env_vars(setup=setup)
         shell_path = "/bin/bash" if Path("/bin/bash").exists() else "/bin/sh"
@@ -909,6 +915,7 @@ class Launch:
     gate: LaunchGate | None = None
     bwrap_path: str = ""
     workspace_source: str = ""
+    exact_sources: tuple[str, ...] = ()
 
     @property
     def pass_fds(self) -> tuple[int, ...]:
@@ -920,7 +927,7 @@ class Launch:
         if self.gate is None:
             return asyncio.ensure_future(_admitted())
         return asyncio.ensure_future(
-            self.gate.admit(self.argv, self.bwrap_path, self.workspace_source)
+            self.gate.admit(self.argv, self.bwrap_path, self.workspace_source, self.exact_sources)
         )
 
     def close_child_ends(self) -> None:

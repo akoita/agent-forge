@@ -8,7 +8,9 @@ what is mounted there, and each bind is judged by two rules:
 
 - **Table rule.** The container's mount table names, for every mount, the
   device and the path inside that device. A bind inside the workspace must
-  have the workspace's device and the path ``<workspace path>/<name>``.
+  have the workspace's device and the path ``<workspace path>/<name>``. A
+  *foreign* bind, shown inside but with a source from outside, is compared
+  with its own source's path instead, as every bind outside the workspace is.
 - **Inode rule.** The inode of the mount point must be the inode the host
   finds at that name now, walking one folder at a time and following no link.
   It applies where host and container agree on the inode of the workspace
@@ -103,6 +105,8 @@ class Bind:
     The check walks this path and follows no link, so a link that appears
     later is noticed. Empty: the host is not consulted for this bind.
     """
+    foreign: bool = False
+    """Shown inside the workspace, but the source lies outside it."""
 
 
 @dataclass(frozen=True)
@@ -290,7 +294,7 @@ def judge(
         inside = target.startswith(place.rstrip("/") + "/")
         line = _mount_at(table, target)
         answers: list[bool] = []
-        if inside:
+        if inside and not bind.foreign:
             by_table = _table_rule(line, root_line, target[len(place) :].lstrip("/"))
             if by_table is not None:
                 answers.append(by_table)

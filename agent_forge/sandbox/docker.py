@@ -52,6 +52,7 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
 )
 from agent_forge.sandbox.exec_kill import EXEC_ID_VAR, kill_script, new_exec_id
+from agent_forge.sandbox.git_folders import ready_git_folders
 from agent_forge.sandbox.image_build import BUNDLED_DOCKERFILES, image_freshness
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.orphans import OWNER_LABEL, owner_label, reap_orphaned_sandboxes_once
@@ -1126,6 +1127,10 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         if self._passwd_path is not None:
             # Programs that ask the user database for their home find the sandbox HOME.
             outside(self._passwd_path, container_mounts.USER_DATABASE, read_only=True)
+        for name, source in ready_git_folders(root, cfg.git_folders):
+            place = f"{cfg.workspace_path}/{name}/.git"
+            # As asked for: this source was made without links, so one found later is wrong.
+            binds.append(Bind(source, place, read_only=False, walk=source, foreign=True))
         return binds
 
     def _daemon_is_local(self) -> bool:
@@ -1190,12 +1195,14 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             cfg: The sandbox configuration.
             neighbours: :meth:`_neighbours` as read before the binds were built.
         """
-        try:
-            created = await asyncio.to_thread(lambda: self._client.containers.run(**run_kwargs))
-        except APIError as exc:
-            if not self._drop_unseen_passwd(run_kwargs, exc):
-                raise
-            created = await asyncio.to_thread(lambda: self._client.containers.run(**run_kwargs))
+        while True:
+            try:
+                created = await asyncio.to_thread(lambda: self._client.containers.run(**run_kwargs))
+                break
+            except APIError as exc:
+                # Each time leaves something out, so this ends.
+                if not self._drop_unseen(run_kwargs, exc):
+                    raise
         binds = self._requested_binds
         assert created is not None  # noqa: S101
         try:
@@ -1206,27 +1213,41 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             raise
         return cast("Container", created)
 
-    def _drop_unseen_passwd(self, run_kwargs: dict[str, Any], exc: APIError) -> bool:
-        """Leave the user database out when *exc* says that Docker does not find that file.
+    def _drop_unseen(self, run_kwargs: dict[str, Any], exc: APIError) -> bool:
+        """Leave out what the harness made when *exc* says that Docker does not find it.
 
         A Docker with a temporary folder of its own, or on another computer, sees the
-        project but not this file. The container then shows the image's own user
-        database, on its read-only root. No other mount is ever left out.
+        project but not these files. The container then shows the image's own user
+        database, on its read-only root, or no git data in the inner repositories.
+        No other mount is ever left out.
         """
-        path = self._passwd_path
         said = str(exc.explanation or "").rstrip()
-        if path is None or _MISSING_SOURCE not in said or not said.endswith(path):
+        if _MISSING_SOURCE not in said:
+            return False
+        git = [bind for bind in self._requested_binds if bind.foreign]
+        if any(said.endswith(bind.source) for bind in git):
+            logger.warning(
+                "sandbox_git_folders_not_shown",
+                detail="Docker cannot read this computer's temporary folder, so the "
+                "repositories inside the project have no git data.",
+            )
+            self._leave_out(run_kwargs, {bind.target for bind in git})
+            return True
+        path = self._passwd_path
+        if path is None or not said.endswith(path):
             return False
         logger.warning(
             "sandbox_user_database_not_shown",
             detail="Docker cannot read this computer's temporary folder, so programs that ask "
             "the user database for their home get the image's home, not $HOME.",
         )
-        place = container_mounts.USER_DATABASE
-        run_kwargs["mounts"] = [m for m in run_kwargs["mounts"] if m["Target"] != place]
-        self._requested_binds = [bind for bind in self._requested_binds if bind.target != place]
+        self._leave_out(run_kwargs, {container_mounts.USER_DATABASE})
         self._remove_passwd()
         return True
+
+    def _leave_out(self, run_kwargs: dict[str, Any], targets: set[str]) -> None:
+        run_kwargs["mounts"] = [m for m in run_kwargs["mounts"] if m["Target"] not in targets]
+        self._requested_binds = [b for b in self._requested_binds if b.target not in targets]
 
     async def _confirm_mounts(
         self,

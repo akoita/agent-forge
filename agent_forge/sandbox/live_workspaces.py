@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import tempfile
 import uuid
 from typing import TYPE_CHECKING
 
@@ -24,6 +25,7 @@ from agent_forge.observability import get_logger
 from agent_forge.sandbox.orphans import owner_is_gone, owner_label
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
 logger = get_logger("sandbox")
@@ -115,3 +117,18 @@ def above(live: list[str], targets: list[str]) -> list[str]:
         for path in live
         if any(target != path and _contains(path, target) for target in targets)
     ]
+
+
+def private_parents(workspaces: Sequence[str]) -> Iterator[str]:
+    """Yield places for a file of the harness that no sandbox on *workspaces* can write.
+
+    The temporary folder comes first, then this computer's state folder. One
+    inside a workspace is left out.
+
+    Args:
+        workspaces: Folders that sandboxes can write to, with every link resolved.
+    """
+    for parent in (tempfile.gettempdir(), records_dir().parent):
+        real = os.path.realpath(parent)
+        if real not in workspaces and not above(list(workspaces), [real]):
+            yield real

@@ -67,6 +67,7 @@ Containers started normally after the folder check of 0.25.2: 20 on the stock im
 | cobra in Docker | The thread failed with no reason: a reason that quotes a command with its flags was dropped as command-line advice | A reason with nothing else in it is kept |
 | commons-csv in Docker | The build tool takes its home from the user database, which named a read-only folder | The container's `/etc/passwd` names the sandbox `$HOME` |
 | Several projects in Docker, network off at the start | Home and temporary folder were in the 128 MB `/tmp`, too small for the downloads and builds after a host was allowed | Every Docker sandbox has the 1 GB `/cache`. The two offline runs were made again and land |
+| A folder of repositories with cookie in it | Its install step looks for `.git`, which the copy left out | Each repository has a git folder with one commit. cookie and hexyl in one folder land in all four runs: native and Docker, both networks |
 
 ### Open problems
 
@@ -75,7 +76,6 @@ Containers started normally after the folder check of 0.25.2: 20 on the stock im
 | Docker: a build tool that ignores `HTTPS_PROXY` reaches no host until the project configures it | Known limit |
 | Docker: the oldest version a `go.mod` supports is installed as a pinned toolchain | [#982](https://github.com/akoita/agent-forge/issues/982) |
 | Docker: a devcontainer's lifecycle commands are not run, and nothing says so | [#983](https://github.com/akoita/agent-forge/issues/983) |
-| A folder of repositories: threads do not see the nested repositories, so a build that looks for `.git` fails | [#984](https://github.com/akoita/agent-forge/issues/984) |
 
 ## How to rerun it
 

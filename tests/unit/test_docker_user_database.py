@@ -173,6 +173,36 @@ class TestDocker:
                 await DockerSandbox().start(str(repo), config)
         assert list(temp.iterdir()) == []
 
+    async def test_git_folders_docker_cannot_see_are_left_out(
+        self, client: MagicMock, repo: Path, tmp_path: Path
+    ) -> None:
+        container = client.containers.run.return_value
+        source = tmp_path / "made"
+        source.mkdir()
+        (repo / "api").mkdir()
+
+        def _run(**kwargs: Any) -> MagicMock:
+            for mount in kwargs["mounts"]:
+                if mount["Target"] != "/workspace":
+                    raise _missing_source(mount["Source"])
+            return container
+
+        client.containers.run.side_effect = _run
+        config = SandboxConfig(git_folders={"api": str(source), "gone": str(source)})
+        with patch("agent_forge.sandbox.docker.docker") as mock_docker, capture_logs() as logs:
+            mock_docker.from_env.return_value = client
+            sandbox = DockerSandbox()
+            link = tmp_path / "link"
+            link.symlink_to(source)
+            asked_for = SandboxConfig(git_folders={"api": str(link)})
+            assert sandbox._binds(asked_for, str(repo), None)[-1].walk == str(link)
+            await sandbox.start(str(repo), config)
+            assert [bind.target for bind in sandbox._requested_binds] == ["/workspace"]
+            await sandbox.stop()
+        asked = client.containers.run.call_args_list[0].kwargs["mounts"]
+        assert [m["Target"] for m in asked] == ["/workspace", "/etc/passwd", "/workspace/api/.git"]
+        assert "sandbox_git_folders_not_shown" in [entry["event"] for entry in logs]
+
     @pytest.mark.parametrize("setup", ["", "true"])
     async def test_a_docker_that_cannot_see_the_file_starts_without_it(
         self, client: MagicMock, temp: Path, repo: Path, setup: str
