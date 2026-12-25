@@ -63,3 +63,33 @@ func TestKeylessNeedsAnIdentity(t *testing.T) {
 		t.Fatalf("stderr %s", errOut.String())
 	}
 }
+
+func TestChainFolder(t *testing.T) {
+	keys := []string{"--key", fx("keys/ed25519.pub"), "--approver-key", fx("keys/approver.pub")}
+	cases := []struct {
+		name string
+		args []string
+		code int
+		want string
+	}{
+		{"verified", append(keys[:len(keys):len(keys)], "--require-approval", fx("chains/complete")), 0, `"reason": "verified"`},
+		{"text", append(keys[:len(keys):len(keys)], "--format", "text", fx("chains/complete")), 0, "ok   approval:1: Dana approved"},
+		{"changed spec", append(keys[:len(keys):len(keys)], fx("chains/spec-changed")), 1, `"link": "spec"`},
+		{"changed spec, text", append(keys[:len(keys):len(keys)], "--format", "text", fx("chains/spec-changed")), 1, "NOT VERIFIED (link_changed): link spec"},
+		{"no approver", []string{"--key", fx("keys/ed25519.pub"), fx("chains/complete")}, 1, `"reason": "link_invalid"`},
+		{"no key", []string{fx("chains/complete")}, 2, ""},
+		{"bad approver key", []string{"--key", fx("keys/ed25519.pub"), "--approver-key", fx("files/change.patch"), fx("chains/complete")}, 2, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			code := run(c.args, &out, &errOut)
+			if code != c.code {
+				t.Fatalf("exit %d, want %d; stderr %s", code, c.code, errOut.String())
+			}
+			if !strings.Contains(out.String(), c.want) {
+				t.Fatalf("output %s does not contain %s", out.String(), c.want)
+			}
+		})
+	}
+}

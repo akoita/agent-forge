@@ -185,6 +185,22 @@ body,
   font-size: var(--font-size-xs);
 }
 
+.git-card-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: var(--font-size-xs);
+}
+
+.git-card-facts dt {
+  color: var(--text-muted);
+}
+
+.git-card-facts dd {
+  margin: 0;
+}
+
 .git-card-merged time {
   flex: none;
   width: 84px;

@@ -45,6 +45,7 @@ from agent_forge.acp.studio_open_projects import OpenProjects, register_shown_ro
 from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.ws_connections import register_connection_routes
 from agent_forge.acp.ws_extensions import register_extension_routes
+from agent_forge.acp.ws_factory import register_factory_report_route
 from agent_forge.acp.ws_merged import register_merged_changes_route
 from agent_forge.acp.ws_people import (
     PERSON_COOKIE_PATH,
@@ -1432,6 +1433,7 @@ def create_acp_ws_app(
     register_extension_routes(app, auth, lambda: workspace.root, config_loader or load_config)
     register_connection_routes(app, auth, lambda: workspace.root)
     register_merged_changes_route(app, auth, lambda: workspace.root)
+    register_factory_report_route(app, auth, lambda: workspace.root)
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
     acp_servers: set[ACPServer] = set()
