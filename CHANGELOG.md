@@ -4,7 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
-## [0.26.0] - 2026-12-25
+## [0.26.1] - 2026-12-25
+
+Version 0.26.0 was tagged but never published: its release run stopped at a faulty test step, which is fixed here. This is the first release after 0.25.3.
 
 Agent Forge now asks at the moments that matter: before a command it cannot read beforehand, before keeping new editor settings or Git hooks, and before going online after reading outside text. Turns say why they stopped and can continue. Threads work better in folders that hold several repositories.
 
