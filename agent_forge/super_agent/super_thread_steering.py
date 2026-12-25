@@ -18,6 +18,7 @@ from agent_forge.orchestration.super_agent import (
 from agent_forge.orchestration.super_agent_dispatcher import (
     FOLLOW_UPS_KEY,
 )
+from agent_forge.orchestration.super_agent_guards import carried_check
 from agent_forge.orchestration.super_agent_kept import kept_work, usable_kept_work
 from agent_forge.orchestration.super_agent_store import (
     close_settled_inbox_items,
@@ -285,7 +286,10 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
         resume = bool(ticket.metadata.get("stopped_on_limit")) and not fresh
         kept = None if fresh else await asyncio.to_thread(usable_kept_work, root, ticket)
         instructions = ticket.goal
-        metadata: dict[str, Any] = {"retry_of": ticket.ticket_id}
+        metadata: dict[str, Any] = {
+            "retry_of": ticket.ticket_id,
+            **carried_check(ticket.metadata),
+        }
         if cut_off:
             instructions = f"{ticket.goal}\n\n{self._continue_note(ticket)}"
             metadata.update(kept_start(ticket))
@@ -347,7 +351,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
             kind=ticket.kind.value,
             scope=list(ticket.scope_globs),
             source="follow_up",
-            metadata=start,
+            metadata={**start, **carried_check(ticket.metadata)},
             spec=carried_spec(self._load(root), ticket),
         )
         self._rt(ticket.ticket_id).add("state", f"Continued in thread {follow['id']}")

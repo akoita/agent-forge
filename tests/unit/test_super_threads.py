@@ -1454,3 +1454,26 @@ async def test_a_cancelled_wait_ends_even_when_a_thread_changes_at_that_moment(r
         waiting.cancel()
         workers.gate.set()
         await service.aclose()
+
+
+def test_a_thread_started_again_keeps_its_check_mode(repo: Path) -> None:
+    from agent_forge.orchestration.super_agent_guards import CHECK_MODE_KEY, TEST_FIRST
+
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(outcome="failed"))
+        mode = {CHECK_MODE_KEY: TEST_FIRST}
+        item = await service.start_thread(repo, title="Fix", instructions="Fix it.", metadata=mode)
+        plain = await service.start_thread(repo, title="Other", instructions="Do it.")
+        for started in (item, plain):
+            assert (await _settle(service, repo, started["id"]))["status"] == "failed"
+
+        followed = await service.message_thread(repo, item["id"], "Try the other approach.")
+        await _settle(service, repo, followed["id"])
+        retried = await service.retry_thread(repo, item["id"])
+        ordinary = await service.retry_thread(repo, plain["id"])
+
+        assert _ticket(repo, followed["id"]).metadata[CHECK_MODE_KEY] == TEST_FIRST
+        assert _ticket(repo, retried["id"]).metadata[CHECK_MODE_KEY] == TEST_FIRST
+        assert CHECK_MODE_KEY not in _ticket(repo, ordinary["id"]).metadata
+
+    asyncio.run(scenario())
