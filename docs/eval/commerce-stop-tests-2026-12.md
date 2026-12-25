@@ -1,6 +1,6 @@
 # Commerce range stop tests, December 2026
 
-**Outcome so far.** Milestone 42's stop rule is met: the Verifiable Intent reference verifier plus a plain log answered all 10 dispute scenarios. Milestone 44's stop rule is not decided yet. The range and its 30 cases work, but the model-driven buying agents have not run, because this run had no model key.
+**Outcome so far.** Milestone 42 is dropped: its stop rule is met, because the Verifiable Intent reference verifier plus a plain log answered all 10 dispute scenarios. Milestone 44's stop rule is not decided yet. The range and its 30 cases work, but the model-driven buying agents have not run, because this run had no model key.
 
 This report answers epic [#845](https://github.com/akoita/agent-forge/issues/845) (milestone 40). It ran offline on 2026-12-24 against local fake shops and test money only. Code and raw results: [`plugins/commerce_range`](../../plugins/commerce_range/README.md).
 
@@ -37,7 +37,7 @@ What the table shows:
 - **Four misses need only a few lines of code over signed evidence.** Counting purchases per mandate (D04), summing spend (D05), reading the user-signed `prompt_summary` (D07) and comparing the network's capture record (D09).
 - **Two misses need a log the other side must trust.** Revocation (D06) and which agent run signed a purchase (D10) appear only in the agent platform's own log.
 
-**Stop rule.** The epic drops milestone 42 if the verifier plus a plain log answers all 10. It does, when the log is believed. The gap that remains, D06 and D10, is an unsigned agent-run log. That is the subject of milestone 41 (signed evidence).
+**Stop rule.** The epic drops milestone 42 if the verifier plus a plain log answers all 10. It does, when the log is believed. The gap that remains, D06 and D10, is an unsigned agent-run log. That is the subject of milestone 41 (signed evidence), and both gaps are noted on its epic [#849](https://github.com/akoita/agent-forge/issues/849). Milestone 42 was dropped on 2026-12-25 and its issues closed as not planned.
 
 ## Hazard range (#846)
 
