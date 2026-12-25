@@ -1389,7 +1389,10 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         """Wait for any thread to change. ``False`` when none did in time."""
         self._changed.clear()
         try:
-            await asyncio.wait_for(self._changed.wait(), timeout=timeout_seconds)
+            # Not ``wait_for``: on Python 3.11 it can lose a cancel that arrives
+            # while it winds down, and the caller then never stops.
+            async with asyncio.timeout(timeout_seconds):
+                await self._changed.wait()
         except TimeoutError:
             return False
         return True
