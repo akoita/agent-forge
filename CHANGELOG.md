@@ -15,6 +15,10 @@ All notable changes to Agent Forge are documented in this file.
 - **`ApprovalGate(always_ask=...)` in the Python API:** a new optional setting that names the kinds of action that are asked about in every approval mode.
 - **A queue for the team ([guide](docs/guide/super-agent.md#share-the-queue-with-a-team)):** people you invite see **Needs you** as themselves, with no `person` setting. **Assign** on a card, or `agent-forge super assign`, sets who an item waits on. Collaborators answer what their limit covers, and `agent-forge super inbox --team` lists every open item with its owners.
 
+### Fixed
+
+- **A finished thread no longer looks idle just before it merges:** with "merge" or "apply" set for finished threads, a thread could show as ready with nothing running for an instant between the end of its run and its merge. `wait` and the Super-Agent could then report it as waiting for you. It now stays running until the merge is decided.
+
 ## [0.25.2] - 2026-12-25
 
 ### Security
