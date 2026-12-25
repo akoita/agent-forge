@@ -162,6 +162,46 @@ async def test_no_leaves_them_held_and_tells_the_model(project: _Run) -> None:
     assert project.held() == []
 
 
+def _new_files(count: int) -> list[Step]:
+    return [
+        call("run_shell", command=f"mkdir -p .vscode && echo {i} > .vscode/{i}.json")
+        for i in range(count)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_after_three_refusals_new_files_are_held_without_a_question(project: _Run) -> None:
+    person = _Person(keep=False)
+    run = await project.go(*_new_files(5), gate=_asking(person))
+    assert run.state is RunState.COMPLETED
+    assert len(person.cards) == 3
+    _absent(project.root / ".vscode")
+    names = [f".vscode/{i}.json" for i in range(5)]
+    assert sorted(path for held in project.held() for path in held.paths) == names
+    listed = build_turn_receipt(RunJournal(run.id).load())["protected"]["held"]
+    assert sorted(path for item in listed for path in item["paths"]) == names
+    assert "moved out of the project" in run.tool_invocations[-1].result.output
+
+    # The next turn asks again.
+    await project.go(call("run_shell", command=MAKE_TASKS), gate=_asking(person))
+    assert len(person.cards) == 4
+
+
+@pytest.mark.asyncio
+async def test_a_yes_does_not_start_the_count_over(project: _Run) -> None:
+    person = _Person(keep=False)
+
+    def second_is_kept() -> None:
+        person.keep = len(person.cards) == 2
+
+    person.look = second_is_kept
+    await project.go(*_new_files(6), gate=_asking(person))
+    # No, yes, no, no: the fifth and sixth are held without a question.
+    assert len(person.cards) == 4
+    assert [path.name for path in (project.root / ".vscode").iterdir()] == ["1.json"]
+    assert len(project.held()) == 5
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["prompt", "deny"])
 async def test_nobody_there_holds_and_the_run_goes_on(project: _Run, mode: str) -> None:
