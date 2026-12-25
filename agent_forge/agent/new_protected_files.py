@@ -40,6 +40,9 @@ logger = get_logger("protected_files")
 _FILE_TOOLS = frozenset({"write_file", "edit_file", "apply_patch"})
 _LISTED_PATHS = 50
 
+#: After this many "Leave them out" answers in a run, new files are held without a question.
+MAX_LEFT_OUT = 3
+
 _REASON = (
     "A command left files that your editor, git or Agent Forge can run on your machine. "
     "They are outside the project until you decide. If you leave them out, you can still "
@@ -120,6 +123,7 @@ class ProtectedFilesGuard:
         self._reported: set[str] = set()
         self._ran = False
         self._warned: set[str] = set()
+        self._left_out = 0
 
     def _hold(self) -> bool:
         """Whether new files leave the project: always, unless a rule allows the write."""
@@ -279,7 +283,12 @@ class ProtectedFilesGuard:
         return new
 
     async def _ask(self, held: HeldFiles, *, since_last_turn: bool) -> list[str] | None:
-        if self._gate is None:
+        """The paths the user keeps, or ``None`` when the files stay held.
+
+        Each question is one more chance to agree by mistake, so they end after
+        :data:`MAX_LEFT_OUT` refusals. An answer to keep does not start the count over.
+        """
+        if self._gate is None or self._left_out >= MAX_LEFT_OUT:
             return None
         shown = await asyncio.to_thread(held_files.describe, held)
         request = _question(shown, since_last_turn=since_last_turn)
@@ -307,6 +316,7 @@ class ProtectedFilesGuard:
             },
         )
         if not decision.approved:
+            self._left_out += decision.decided_by == "human"
             return None
         try:
             return await asyncio.to_thread(protected_files.answer, held, keep=True)

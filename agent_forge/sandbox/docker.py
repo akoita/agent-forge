@@ -562,6 +562,9 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             # Shown by every client: the start could not prove what it mounted.
             info["mounts"] = "unconfirmed"
             info["label"] += ", folders not confirmed"
+        if self._config.devcontainer_skipped:
+            info["setup_skipped"] = ", ".join(self._config.devcontainer_skipped)
+            info["label"] += ", devcontainer setup steps not run"
         return info
 
     def _require_runtime(self, runtime: str) -> None:

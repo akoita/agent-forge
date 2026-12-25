@@ -1,8 +1,12 @@
 """Read the toolchain versions a project pins, without running any of its code.
 
 Docker sandboxes use one universal image. When a project pins a version that
-the image does not ship (Go from ``go.mod``, Node from ``.nvmrc``, and so on),
-a setup step installs it with ``mise`` before the session starts (#478).
+the image does not ship (in ``mise.toml``, ``.tool-versions`` or one of
+:data:`VERSION_FILES`), a setup step installs it with ``mise`` before the session starts (#478).
+
+Only a file whose purpose is to choose the version counts. A manifest that states
+the oldest version it supports pins nothing: the project runs on the image's
+toolchain, and the tool itself asks for a newer one when it needs it.
 
 The pins are parsed here, in the trusted host process, and passed to ``mise``
 as explicit ``tool@version`` arguments. ``mise`` therefore never loads the
@@ -17,10 +21,25 @@ import shlex
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from agent_forge.sandbox.devcontainer import describe_skipped_setup
+
+if TYPE_CHECKING:
+    from agent_forge.sandbox.base import SandboxConfig
 
 #: Other names files use for the same tool.
 _TOOL_ALIASES: dict[str, str] = {"nodejs": "node", "golang": "go"}
+
+#: Files that choose one tool's version: the file, the tool as mise names it, and
+#: where the version is: ``""`` for the first line, else a dotted key of a TOML file.
+VERSION_FILES: tuple[tuple[str, str, str], ...] = (
+    (".nvmrc", "node", ""),
+    (".node-version", "node", ""),
+    (".python-version", "python", ""),
+    ("rust-toolchain.toml", "rust", "toolchain.channel"),
+    ("rust-toolchain", "rust", ""),
+)
 
 #: mise backends allowed during setup. They download prebuilt, checksummed
 #: binaries (``aqua`` also verifies signatures) or build from the tool's own
@@ -135,6 +154,25 @@ def describe_toolchains(
     return line
 
 
+def describe_tools(config: SandboxConfig) -> str:
+    """Say for the system prompt which tools the sandbox has, and which it may lack.
+
+    Returns:
+        ``""`` when there is nothing to say.
+    """
+    tools = describe_toolchains(
+        config.backend, config.image, config.toolchain, config.toolchain_pins
+    )
+    skipped = describe_skipped_setup(config)
+    if skipped:
+        skipped += (
+            " If the task needs one of them, read the file and set up what you need yourself, in "
+            "a folder you can write. Installs into system folders fail, because these are "
+            "read-only: then tell the user what is missing."
+        )
+    return " ".join(part for part in (tools, skipped) if part)
+
+
 def plan_from_specs(specs: list[str] | tuple[str, ...]) -> ToolchainPlan:
     """Rebuild a plan from ``tool@version`` specs, dropping any that are invalid."""
     pins: list[ToolPin] = []
@@ -151,8 +189,7 @@ def detect_tool_pins(repo_path: str | Path) -> ToolchainPlan:
     """Collect pinned versions from the project's top-level files.
 
     Precedence per tool: ``mise.toml``/``.mise.toml``, then ``.tool-versions``,
-    then the tool's own file (``.nvmrc``, ``.python-version``, ``go.mod``,
-    ``rust-toolchain.toml``). Unreadable or malformed files are ignored.
+    then :data:`VERSION_FILES`. Unreadable or malformed files are ignored.
     """
     root = Path(repo_path)
     if not root.is_dir():
@@ -184,19 +221,10 @@ def _raw_pins(root: Path) -> list[tuple[str, str, str]]:
         pins.extend((tool, version, name) for tool, version in _mise_toml_tools(root / name))
     for tool, version in _tool_versions(root / ".tool-versions"):
         pins.append((tool, version, ".tool-versions"))
-    for name in (".nvmrc", ".node-version"):
-        line = _first_line(root / name)
-        if line:
-            pins.append(("node", line, name))
-    line = _first_line(root / ".python-version")
-    if line:
-        pins.append(("python", line, ".python-version"))
-    go_version = _go_mod_version(root / "go.mod")
-    if go_version:
-        pins.append(("go", go_version, "go.mod"))
-    rust = _rust_toolchain(root)
-    if rust:
-        pins.append(("rust", rust[0], rust[1]))
+    for name, tool, key in VERSION_FILES:
+        found = _toml_text(root / name, key) if key else _first_line(root / name)
+        if found:
+            pins.append((tool, found, name))
     return pins
 
 
@@ -282,26 +310,12 @@ def _tool_versions(path: Path) -> list[tuple[str, str]]:
     return out
 
 
-_GO_TOOLCHAIN = re.compile(r"^\s*toolchain\s+go([0-9][0-9A-Za-z.]*)\s*$", re.MULTILINE)
-_GO_DIRECTIVE = re.compile(r"^\s*go\s+([0-9][0-9A-Za-z.]*)\s*$", re.MULTILINE)
-
-
-def _go_mod_version(path: Path) -> str | None:
-    text = _read(path)
-    if text is None:
+def _toml_text(path: Path, key: str) -> str | None:
+    """The text at the dotted *key* of a TOML file, if there is one."""
+    try:
+        value: Any = tomllib.loads(_read(path) or "")
+    except tomllib.TOMLDecodeError:
         return None
-    match = _GO_TOOLCHAIN.search(text) or _GO_DIRECTIVE.search(text)
-    return match.group(1) if match else None
-
-
-def _rust_toolchain(root: Path) -> tuple[str, str] | None:
-    text = _read(root / "rust-toolchain.toml")
-    if text is not None:
-        try:
-            channel = tomllib.loads(text).get("toolchain", {}).get("channel")
-        except (tomllib.TOMLDecodeError, AttributeError):
-            channel = None
-        if isinstance(channel, str):
-            return channel, "rust-toolchain.toml"
-    line = _first_line(root / "rust-toolchain")
-    return (line, "rust-toolchain") if line else None
+    for part in key.split("."):
+        value = value.get(part) if isinstance(value, dict) else None
+    return value if isinstance(value, str) else None

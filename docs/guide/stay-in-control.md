@@ -9,6 +9,7 @@ Choose what the agent may do alone, and answer when it asks.
 - Your keys never enter the sandbox.
 - It asks before each change in a [connected service](connect-services.md), at every level.
 - A command it types into a running shell is checked like any other command.
+- A command is read the way a shell splits it. When what it runs is only known once it runs, the agent says so and asks, and "always allow" is not offered. The access level still applies: **Full access** lets it run, and so does a run where nobody can answer, unless it has read outside text.
 
 ## Pick an access level
 
@@ -33,7 +34,7 @@ It then asks you before it opens the internet or pushes, whatever the level and 
 
 What this does not cover:
 
-- A push is recognised by its usual spelling, `git push`. A push started from inside a script's own code is not seen as one.
+- A push started from inside a script's own code is not seen as one.
 - Sites and MCP tools you already allowed keep working without a new question, and they can also send text out.
 - While the internet is already open, a program the agent runs can still use it.
 - A chat started by the Super-Agent from such a chat does not carry this over yet.
@@ -53,7 +54,7 @@ Read the command, then choose:
 
 Not sure? Reject and ask "why do you need this?". Nothing is lost.
 
-**Keep these new files?** means a command created editor settings or Git hooks, which programs on your computer may run later. They are already out of your project. Read them, then choose **Keep in the project** or **Leave them out**. If you do not answer, they stay out, and the turn receipt lets you [decide later](review-and-undo.md#files-to-check).
+**Keep these new files?** means a command created editor settings or Git hooks, which programs on your computer may run later. They are already out of your project. Read them, then choose **Keep in the project** or **Leave them out**. If you do not answer, they stay out, and the turn receipt lets you [decide later](review-and-undo.md#files-to-check). After you choose **Leave them out** 3 times in one turn, more new files stay out without a question, and the receipt lists them. Files held while a subagent works show only in `agent-forge held`, not in the receipt of your turn.
 
 A card that starts with "Found since the last turn. It may be yours." can be about a file you made yourself. Choose **Keep in the project** then.
 

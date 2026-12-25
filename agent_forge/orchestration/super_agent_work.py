@@ -56,9 +56,11 @@ from agent_forge.orchestration.super_agent_guards import (
 )
 from agent_forge.orchestration.super_spec import TicketSpec, judge
 from agent_forge.sandbox.base import ExecResult, SandboxConfig, sanitize_sandbox_env
+from agent_forge.sandbox.devcontainer import describe_skipped_setup
 from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
 from agent_forge.sandbox.network_policy import EXACT_HOSTS_MODE, describe_egress
 from agent_forge.sandbox.output_stream import TIMEOUT_EXIT_CODE, exec_keeping_output
+from agent_forge.sandbox.project_toolchains import describe_tools
 from agent_forge.tools.base import ToolRegistry
 from agent_forge.tools.report_problem import has_environment_problem, problems_from_run
 from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, RequestHostAccessTool
@@ -532,6 +534,7 @@ class SubagentTicketWorker:
             sandbox_image=child_sb_cfg.image,
             network_enabled=False,
             network_egress=describe_egress(child_sb_cfg, ctx.worktree_path),
+            toolchains=describe_tools(child_sb_cfg),
             command_timeout_seconds=child_sb_cfg.timeout_seconds,
             prompt_scope=scope_text,
             workspace_dir=workspace_dir_for(
@@ -1040,7 +1043,7 @@ async def verify_patch_independently(
             return failure
         decided, shown = await _check_by_mode(mode, candidate, verifier_dir, changed, rules)
         if decided is not None:
-            return decided
+            return _with_setup_note(decided, sandbox_cfg)
 
         # Read before any check runs: a check could alter the files.
         alike = await asyncio.to_thread(_named_like_command, candidate, verifier_dir, changed)
@@ -1050,19 +1053,28 @@ async def verify_patch_independently(
             write_frozen_files(spec.spec, verifier_dir)
             judged = await _check_spec(spec, verifier_dir, repo_root, base_revision, _run)
             if not judged.passed or (spec.required and not (verifier_fn or cleaned_cmd)):
-                return _with_named_like_command(judged, alike)
+                return _with_setup_note(_with_named_like_command(judged, alike), sandbox_cfg)
         if verifier_fn is not None:
             own = await verifier_fn(ticket, verifier_dir, patch, base_revision)
         else:
             own = await _check_command(candidate, verifier_dir, changed, rules)
         if judged is not None:
             own = replace(own, summary=f"{judged.summary}. {own.summary}", spec=judged.spec)
-        return _with_named_like_command(_after(shown, own), alike)
+        done = _with_named_like_command(_after(shown, own), alike)
+        return _with_setup_note(done, sandbox_cfg)
 
 
 def _after(shown: str, result: TicketVerificationResult) -> TicketVerificationResult:
     """Put what a check mode *shown* at the start of *result*'s summary."""
     return replace(result, summary=f"{shown}. {result.summary}") if shown else result
+
+
+def _with_setup_note(
+    result: TicketVerificationResult, config: SandboxConfig
+) -> TicketVerificationResult:
+    """Add to a failed *result* which setup of the project's container did not run."""
+    note = "" if result.passed else describe_skipped_setup(config)
+    return replace(result, summary=f"{result.summary.rstrip('.')}. {note}") if note else result
 
 
 def _named_like_command(
