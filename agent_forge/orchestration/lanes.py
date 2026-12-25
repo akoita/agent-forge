@@ -47,6 +47,8 @@ LANES_FILE = ".agent-forge/lanes.toml"
 LANE_KEY = "lane"
 """Ticket metadata: ``{"name", "reasons"}`` from the last routing."""
 ALWAYS_HUMAN = "always-human"
+POLICY_SECTION_KEYS = ("default_lane", "default_rules", "rules")
+"""Keys of the change-policy file's ``[lanes]`` table that are not lane names."""
 
 _ADMISSION_RANK: dict[str, int] = {"auto": 0, "guarded": 1, "strict": 2}
 _LANDING_RANK: dict[str, int] = {"auto": 0, "person": 1}
@@ -301,6 +303,15 @@ class LanePolicy:
             data = tomllib.loads(text)
         except tomllib.TOMLDecodeError as exc:
             raise LanePolicyError(f"{LANES_FILE} is not valid TOML: {exc}") from exc
+        return cls.from_data(data)
+
+    @classmethod
+    def from_data(cls, data: dict[str, Any]) -> LanePolicy:
+        """Build a policy from a parsed lanes document (``lanes``, ``rules``, ``default_lane``).
+
+        Raises:
+            LanePolicyError: The document names an unknown lane or has a bad value.
+        """
         lanes = {ln.name: ln for ln in DEFAULT_LANES}
         for name, raw in (data.get("lanes") or {}).items():
             lanes[name] = _parse_lane(name, raw, lanes.get(name))
@@ -310,16 +321,50 @@ class LanePolicy:
         return cls(lanes=lanes, rules=rules, default_lane=str(data.get("default_lane", "fast")))
 
     @classmethod
+    def from_policy_section(cls, section: dict[str, Any]) -> LanePolicy:
+        """Build a policy from the ``[lanes]`` table of the change-policy file (#853).
+
+        ``default_lane``, ``default_rules`` and ``rules`` mean what they mean in a
+        lanes file; every other key is a lane, as in ``[lanes.long]``.
+
+        Raises:
+            LanePolicyError: The section names an unknown lane or has a bad value.
+        """
+        data: dict[str, Any] = {k: section[k] for k in POLICY_SECTION_KEYS if k in section}
+        data["lanes"] = {k: v for k, v in section.items() if k not in POLICY_SECTION_KEYS}
+        return cls.from_data(data)
+
+    @classmethod
     def load(cls, repo_root: Path) -> LanePolicy | None:
-        """Return the policy in *repo_root*'s lanes file, or ``None`` when there is none."""
+        """Return the folder's lane policy, or ``None`` when it sets none.
+
+        The policy comes from the lanes file, or from the ``[lanes]`` table of the
+        folder's change-policy file.
+
+        Raises:
+            LanePolicyError: A file is invalid, or both files set lanes.
+        """
+        from agent_forge.policy import PROJECT_POLICY_PATH, PolicyError, read_policy_file
+
+        try:
+            change_policy = read_policy_file(repo_root / PROJECT_POLICY_PATH)
+        except PolicyError as exc:
+            raise LanePolicyError(str(exc)) from exc
+        section = None if change_policy is None else change_policy.lanes
         path = repo_root / LANES_FILE
         if not path.is_file():
-            return None
+            return None if section is None else cls.from_policy_section(section)
+        if section is not None:
+            msg = (
+                f"Lanes are set in both {LANES_FILE} and [lanes] of "
+                f"{PROJECT_POLICY_PATH.as_posix()}. Keep one of them."
+            )
+            raise LanePolicyError(msg)
         return cls.from_toml(path.read_text(encoding="utf-8"))
 
 
 def lane_policy_for(repo_root: Path, *, enabled: bool) -> LanePolicy | None:
-    """Return the folder's lanes file policy, the built-in policy when *enabled*, else ``None``.
+    """Return the folder's own lane policy, the built-in policy when *enabled*, else ``None``.
 
     Raises:
         LanePolicyError: The lanes file is invalid.

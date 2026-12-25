@@ -152,7 +152,7 @@ risk_lanes = true
 
 Database migrations, sign-in and secrets, billing, dependency files and CI workflows go to `always-human`. A change that ends up touching one of those files waits for you, even if it was planned elsewhere. `agent-forge super inbox` lists what waits. Read the change, then land it with `agent-forge super integrate --ticket <ticket id>`.
 
-To change the lanes or add rules, put `.agent-forge/lanes.toml` in your project ([format](../features/super-agent-and-systems.md#risk-lanes)). The file turns lanes on by itself.
+To change the lanes or add rules, add `[lanes]` to your project's `.agent-forge/policy.toml` ([change policy](../features/change-policy.md#lane-rules)), or put `.agent-forge/lanes.toml` in your project ([format](../features/super-agent-and-systems.md#risk-lanes)). The file turns lanes on by itself.
 
 ## Open Studio from the terminal
 
