@@ -7,6 +7,7 @@ import posixpath
 import re
 import shlex
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -48,9 +49,22 @@ class ApprovalDecision:
     approved: bool
     decided_by: str
     reason: str = ""
+    #: The callback said yes by a rule or an earlier answer, without asking anyone.
+    by_rule: bool = False
 
 
 ApprovalCallback = Callable[[ApprovalRequest], Awaitable[bool]]
+
+#: Filled by a callback that allowed a request without putting it to anyone.
+_unasked: ContextVar[list[bool] | None] = ContextVar("agent_forge_unasked", default=None)
+
+
+def note_allowed_without_asking() -> None:
+    """Tell the gate that the callback answers by a rule, not by asking a person."""
+    notes = _unasked.get()
+    if notes is not None:
+        notes.append(True)
+
 
 # Irreversible categories come first: a rule may allow a reversible one without
 # asking, so "rm x && git push --force" must classify as the force push (#754).
@@ -545,11 +559,17 @@ class ApprovalGate:
                 ),
             )
 
-        approved = bool(await callback(request))
+        unasked: list[bool] = []
+        token = _unasked.set(unasked)
+        try:
+            approved = bool(await callback(request))
+        finally:
+            _unasked.reset(token)
         return request, ApprovalDecision(
             approved=approved,
             decided_by="human",
             reason="" if approved else "Denied by operator.",
+            by_rule=approved and bool(unasked),
         )
 
 

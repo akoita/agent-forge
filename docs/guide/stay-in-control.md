@@ -40,6 +40,13 @@ Read the command, then choose:
 
 Not sure? Reject and ask "why do you need this?". Nothing is lost.
 
+After 3 refused steps in a row, or 20 in one turn, the turn stops and says why. Send a new message to go on.
+
+- Only your own yes starts the count over. An action that needs no question does not.
+- With nobody there to answer, the run stops at the third refused step.
+- A thread that stopped this way is continued by you, not by the Super-Agent.
+- Calls made inside Code Mode are not counted yet.
+
 **Allow package downloads?** means the agent needs the internet to install something your project uses. It opens only the usual package registries. While the internet is on, a line above the prompt box says so and has **Turn off**.
 
 ## Limit the cost

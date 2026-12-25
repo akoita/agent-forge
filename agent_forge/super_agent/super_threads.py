@@ -1242,7 +1242,10 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         ticket = await self._drop_replaced_branch(root, ledger, ticket)
         for problem in ticket.metadata.get(REPORTED_PROBLEMS_KEY) or []:
             rt.add("error", f"The worker reported a problem: {problem['detail']}")
-        if rt.pending_notes and ticket.state not in (TicketState.CANCELLED,):
+        if rt.pending_notes and ticket.metadata.get("stopped_on_refusals"):
+            rt.pending_notes = []
+            rt.add("state", "Not sent: the thread stopped after refused actions. Send it again.")
+        elif rt.pending_notes and ticket.state not in (TicketState.CANCELLED,):
             notes, rt.pending_notes = rt.pending_notes, []
             with contextlib.suppress(ThreadError):
                 await self.message_thread(root, ticket_id, "\n".join(notes))

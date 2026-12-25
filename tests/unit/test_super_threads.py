@@ -1490,3 +1490,47 @@ async def test_a_cancelled_wait_ends_even_when_a_thread_changes_at_that_moment(r
         waiting.cancel()
         workers.gate.set()
         await service.aclose()
+
+
+def test_only_the_user_continues_a_thread_stopped_for_refused_actions(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers(outcome="failed")
+        workers.fail_with = {"metadata_update": {"stopped_on_refusals": True}}
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="Add ORM", instructions="Add an ORM.")
+        await _settle(service, repo, item["id"])
+
+        with pytest.raises(ThreadError, match="Only the user"):
+            await service.message_thread(repo, item["id"], "Go on.", by_user=False)
+
+        workers.outcome = "ready"
+        again = await service.message_thread(repo, item["id"], "Go on.")
+        assert again["outcome"] == "new_thread"
+        await _settle(service, repo, again["id"])
+
+    asyncio.run(scenario())
+
+
+def test_a_queued_message_is_not_delivered_after_a_refusal_stop(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers(outcome="failed", hold=True)
+        workers.fail_with = {"metadata_update": {"stopped_on_refusals": True}}
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="Add ORM", instructions="Add an ORM.")
+        for _ in range(200):
+            if workers.calls:
+                break
+            await asyncio.sleep(0.01)
+        queued = await service.message_thread(repo, item["id"], "Go on.", by_user=False)
+        assert queued["outcome"] == "queued"
+
+        workers.gate.set()
+        await _settle(service, repo, item["id"])
+
+        detail = service.detail(repo, item["id"])
+        assert detail["pending_notes"] == []
+        assert any("Not sent" in step["text"] for step in detail["activity"])
+        assert len(service.list_threads(repo)) == 1
+        assert len(workers.calls) == 1
+
+    asyncio.run(scenario())
