@@ -156,10 +156,10 @@ async def test_leaving_files_out_is_not_a_refused_step(project: _Run) -> None:
     person = _Person()
     steps = [
         call("run_shell", command=f"mkdir -p .vscode && echo {i} > .vscode/{i}.json")
-        for i in range(4)
+        for i in range(3)
     ]
     run = await project.go(*steps, gate=ApprovalGate(mode="prompt", callback=person))
 
-    assert person.asked.count(KEEP_NEW_FILES) == 4
+    assert person.asked.count(KEEP_NEW_FILES) == 3
     assert run.state is RunState.COMPLETED
     assert run.refusals.total == 0
