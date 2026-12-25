@@ -59,6 +59,27 @@ def test_workspace_is_the_real_path_and_writable(tmp_path: Path) -> None:
     _run(go)
 
 
+def test_a_folder_with_a_read_only_path_stays_in_place(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / ".agents" / "plugins").mkdir(parents=True)
+
+    async def go() -> None:
+        sb = SeatbeltSandbox()
+        await sb.start(str(repo))
+        try:
+            assert (await sb.exec("mv .agents other")).exit_code != 0
+            assert (await sb.exec("echo x > .agents/plugins/x")).exit_code != 0
+            rest = await sb.exec("mkdir .agents/skills && echo a > .agents/skills/a")
+            assert rest.exit_code == 0, rest.stderr
+        finally:
+            await sb.stop()
+
+    _run(go)
+    assert (repo / ".agents" / "skills" / "a").read_text(encoding="utf-8") == "a\n"
+    assert not list((repo / ".agents" / "plugins").iterdir())
+    assert not (repo / "other").exists()
+
+
 def test_writes_outside_and_into_protected_paths_are_denied(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     outside = repo.parent / "outside.txt"

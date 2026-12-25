@@ -72,6 +72,19 @@ def test_policy_protects_hooks_before_they_exist(tmp_path: Path) -> None:
     assert policy.proxy_port is None
 
 
+def test_policy_keeps_the_folders_of_protected_paths_in_place(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    for name in (".git", ".agents/plugins", ".agent-forge"):
+        (repo / name).mkdir(parents=True)
+    sandbox = SeatbeltSandbox()
+    sandbox._repo_path = str(repo)
+    sandbox._temp_dir = str(tmp_path / "t")
+    policy = sandbox._policy()
+    assert policy.pinned == (str(repo / ".git"), str(repo / ".agents"))
+    assert str(repo / ".agents" / "plugins") in policy.protected
+    assert str(repo / ".agents") not in policy.protected
+
+
 def test_commands_get_a_process_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("agent_forge.sandbox.seatbelt._user_process_count", lambda: 100)
     sandbox = SeatbeltSandbox()

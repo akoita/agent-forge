@@ -19,6 +19,7 @@ All notable changes to Agent Forge are documented in this file.
 - **`create_sandbox(..., repo_path=...)` in the Python API:** a new optional argument that names the project the sandbox will run on, so that the factory's own checks treat it as that project's folder.
 
 ### Fixed
+- **Project settings folders in the sandbox:** `.agents` and `.agent-forge` are now mounted in place when they hold plugins or hooks, as `.git` already is. Their other files stay writable.
 - **A turn that stops at a limit says so ([guide](docs/guide/stay-in-control.md#limit-the-cost)):** when a turn reached its step, token, cost or time limit after the agent had written something, Studio showed only `max_turn_requests` and the terminal chat showed nothing. Both now name the limit and say the work is kept, and Studio offers **Continue with more budget**.
 - **A verified run keeps the files of a repository made during it:** when the agent created a git repository in a subfolder, `agent-forge run --verify` lost its files without a word, or stopped with git's own message. The files are now in the patch as plain files, up to 50 MB; above that the check fails and names the folders. A folder that holds several repositories also starts with all its files. `/check` in the terminal chat leaves out repositories of your own inside the project, and names them.
 - **The oldest version a project supports is no longer installed in Docker:** the version in `go.mod` was installed as if the project had pinned it. The project now runs on the image's toolchain. Versions pinned in `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version` and `rust-toolchain.toml` are installed as before.
@@ -32,6 +33,7 @@ All notable changes to Agent Forge are documented in this file.
 - **Typed commands are checked:** text an agent types into a running terminal session is checked like any other command.
 
 ### Changed
+- **Threads remember outside text too ([guide](docs/guide/stay-in-control.md#after-the-agent-reads-outside-text)):** a thread started or messaged from a chat that read outside text asks as that chat does, and a chat that reads such a thread's report does too.
 - **Fewer repeated questions about new files ([guide](docs/guide/stay-in-control.md#answer-a-request)):** after you leave new editor settings or hooks out 3 times in one turn, more of them stay out without a question, and the turn receipt lists them.
 - **More questions after outside text ([guide](docs/guide/stay-in-control.md#after-the-agent-reads-outside-text)):** once an agent has read a web page, a connected service, an MCP server or the output of a command run with the internet open, it asks you before it opens the internet or pushes, at every level. With nobody to answer, the request is refused.
 

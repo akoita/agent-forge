@@ -55,6 +55,8 @@ from agent_forge.orchestration.super_agent_guards import (
     tamper_summary,
 )
 from agent_forge.orchestration.super_spec import TicketSpec, judge
+from agent_forge.orchestration.thread_outside_text import thread_read_outside
+from agent_forge.orchestration.thread_outside_text import worker_session_id as worker_session_id
 from agent_forge.sandbox.base import ExecResult, SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.devcontainer import describe_skipped_setup
 from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
@@ -166,11 +168,6 @@ def _worker_scope(
 
 FOLLOW_UPS_KEY = "follow_ups"
 """Ticket metadata key holding instructions added after the ticket was created."""
-
-
-def worker_session_id(ticket_id: str, attempt: int) -> str:
-    """Return the stored session id of a ticket's worker for one attempt."""
-    return f"worker-{ticket_id}-a{attempt}"
 
 
 @dataclass(frozen=True)
@@ -572,6 +569,8 @@ class SubagentTicketWorker:
         )
         run_id = f"{ctx.ticket.ticket_id}-a{ctx.attempt}"
         run = session.prepare_next_run(prompt, config=child_cfg, run_id=run_id)
+        # A chat that read outside text wrote this task, or an earlier attempt read some.
+        run.outside_text = thread_read_outside(ctx.ticket, self._session_store)
         sandbox = self._sandbox_factory(child_sb_cfg)
         llm = self._llm_factory()
         if self._session_store is not None:
