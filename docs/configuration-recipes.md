@@ -320,6 +320,7 @@ A Docker sandbox replaces the image's `/etc/passwd` with a read-only file of its
 | You see | What to do |
 | --- | --- |
 | A command cannot find a user of your own image or devcontainer, such as `postgres` | Use the user's number, or run the command as the sandbox user. The sandbox could not switch to that user before either. |
+| The log says `sandbox_user_database_not_shown` | Docker does not see this computer's temporary folder, for example because it is on another machine. The sandbox works, with the image's own `/etc/passwd`. To get the shared home, set `TMPDIR` to a folder outside your projects that Docker can read. |
 | "The sandbox cannot use ... as HOME" | Set `HOME` to an absolute path without `:` or control characters. |
 | "The container image does not let the sandbox replace /etc/passwd" | Use an image in which `/etc/passwd` is a plain file, not a link. |
 

@@ -6,9 +6,12 @@ import os
 import stat
 import tempfile
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from docker.errors import APIError
+from structlog.testing import capture_logs
 
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.sandbox import live_workspaces
@@ -25,6 +28,17 @@ def _user_databases(client: MagicMock) -> list[dict[str, object]]:
         for mount in call.kwargs["mounts"]
         if mount["Target"] == "/etc/passwd"
     ]
+
+
+def _refusal(text: str) -> APIError:
+    return APIError("400 Client Error", response=MagicMock(status_code=400), explanation=text)
+
+
+def _missing_source(path: str) -> APIError:
+    """What Docker 29 answers when it does not find the source of a bind."""
+    return _refusal(
+        f'invalid mount config for type "bind": bind source path does not exist: {path}'
+    )
 
 
 @pytest.fixture
@@ -158,6 +172,53 @@ class TestDocker:
             with pytest.raises(SandboxStartupError):
                 await DockerSandbox().start(str(repo), config)
         assert list(temp.iterdir()) == []
+
+    @pytest.mark.parametrize("setup", ["", "true"])
+    async def test_a_docker_that_cannot_see_the_file_starts_without_it(
+        self, client: MagicMock, temp: Path, repo: Path, setup: str
+    ) -> None:
+        container = client.containers.run.return_value
+
+        def _run(**kwargs: Any) -> MagicMock:
+            for mount in kwargs["mounts"]:
+                if mount["Target"] == "/etc/passwd":
+                    raise _missing_source(mount["Source"])
+            return container
+
+        client.containers.run.side_effect = _run
+        with patch("agent_forge.sandbox.docker.docker") as mock_docker, capture_logs() as logs:
+            mock_docker.from_env.return_value = client
+            sandbox = DockerSandbox()
+            await sandbox.start(str(repo), SandboxConfig(setup_command=setup))
+            assert "/workspace" in [bind.target for bind in sandbox._requested_binds]
+            assert "/etc/passwd" not in [bind.target for bind in sandbox._requested_binds]
+            await sandbox.stop()
+        # Asked for once, then left out of every container of this sandbox.
+        assert len(_user_databases(client)) == 1
+        names = [entry["event"] for entry in logs]
+        assert names.count("sandbox_user_database_not_shown") == 1
+        assert list(temp.iterdir()) == []
+
+    @pytest.mark.parametrize("missing", ["/workspace", "text"])
+    async def test_any_other_mount_problem_still_fails(
+        self, client: MagicMock, repo: Path, missing: str
+    ) -> None:
+        def _run(**kwargs: Any) -> MagicMock:
+            sources = {mount["Target"]: mount["Source"] for mount in kwargs["mounts"]}
+            if missing in sources:
+                raise _missing_source(sources[missing])
+            raise _refusal(f"error while mounting {sources['/etc/passwd']}")
+
+        client.containers.run.side_effect = _run
+        with (
+            patch("agent_forge.sandbox.docker.docker") as mock_docker,
+            patch("agent_forge.sandbox.docker._START_RETRY_DELAY_S", 0),
+        ):
+            mock_docker.from_env.return_value = client
+            with pytest.raises(SandboxStartupError):
+                await DockerSandbox().start(str(repo), SandboxConfig())
+        # No attempt left the file out.
+        assert len(_user_databases(client)) == client.containers.run.call_count
 
     async def test_a_refused_home_starts_no_container(
         self, client: MagicMock, temp: Path, repo: Path

@@ -77,6 +77,7 @@ logger = get_logger("sandbox")
 
 # Retry policy for sandbox start (spec § 7.2)
 _START_MAX_RETRIES = 2
+_MISSING_SOURCE = "bind source path does not exist"
 _START_RETRY_DELAY_S = 5.0
 _MOUNT_PROBE_TIMEOUT_S = 30.0
 #: What docker-py reports for a unix socket. SSH gives ``http+docker://ssh``.
@@ -733,6 +734,9 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         if self._setup_cache_dir is not None:
             shutil.rmtree(self._setup_cache_dir, ignore_errors=True)
             self._setup_cache_dir = None
+        self._remove_passwd()
+
+    def _remove_passwd(self) -> None:
         if self._passwd_path is not None:
             shutil.rmtree(os.path.dirname(self._passwd_path), ignore_errors=True)
             self._passwd_path = None
@@ -1192,8 +1196,13 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             cfg: The sandbox configuration.
             neighbours: :meth:`_neighbours` as read before the binds were built.
         """
+        try:
+            created = await asyncio.to_thread(lambda: self._client.containers.run(**run_kwargs))
+        except APIError as exc:
+            if not self._drop_unseen_passwd(run_kwargs, exc):
+                raise
+            created = await asyncio.to_thread(lambda: self._client.containers.run(**run_kwargs))
         binds = self._requested_binds
-        created = await asyncio.to_thread(lambda: self._client.containers.run(**run_kwargs))
         assert created is not None  # noqa: S101
         try:
             await self._confirm_mounts(created, binds, cfg, neighbours)
@@ -1202,6 +1211,28 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             await asyncio.shield(self._stop_container_instance(created))
             raise
         return cast("Container", created)
+
+    def _drop_unseen_passwd(self, run_kwargs: dict[str, Any], exc: APIError) -> bool:
+        """Leave the user database out when *exc* says that Docker does not find that file.
+
+        A Docker with a temporary folder of its own, or on another computer, sees the
+        project but not this file. The container then shows the image's own user
+        database, on its read-only root. No other mount is ever left out.
+        """
+        path = self._passwd_path
+        said = str(exc.explanation or "").rstrip()
+        if path is None or _MISSING_SOURCE not in said or not said.endswith(path):
+            return False
+        logger.warning(
+            "sandbox_user_database_not_shown",
+            detail="Docker cannot read this computer's temporary folder, so programs that ask "
+            "the user database for their home get the image's home, not $HOME.",
+        )
+        place = container_mounts.USER_DATABASE
+        run_kwargs["mounts"] = [m for m in run_kwargs["mounts"] if m["Target"] != place]
+        self._requested_binds = [bind for bind in self._requested_binds if bind.target != place]
+        self._remove_passwd()
+        return True
 
     async def _confirm_mounts(
         self,

@@ -427,6 +427,24 @@ class TestDockerStart:
         assert live_workspaces.live_paths(None) == []
 
     @pytest.mark.asyncio
+    async def test_a_user_database_that_is_not_the_one_written_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        repo = tmp_path.resolve()
+        container = _container_answering("")
+        client = _client_with(container)
+        other = "M 9 1 8:1 /elsewhere /etc/passwd ro - ext4 d ro\n"
+        container.exec_run.side_effect = None
+        container.exec_run.return_value = MagicMock(
+            exit_code=0, output=(_table_for(repo, other).encode(), b"")
+        )
+        with patch("agent_forge.sandbox.docker.docker") as mock_docker:
+            mock_docker.from_env.return_value = client
+            with pytest.raises(MountsRefusedError, match="/etc/passwd"):
+                await DockerSandbox().start(str(repo))
+        container.stop.assert_called_once()
+
+    @pytest.mark.asyncio
     async def test_the_probe_and_the_keep_alive_avoid_what_the_project_wrote(
         self, tmp_path: Path
     ) -> None:
