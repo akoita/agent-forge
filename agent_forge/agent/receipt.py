@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.check_integrity import CheckIntegrity
+from agent_forge.agent.check_sandbox import clean_sandbox_record, sandbox_phrase
 from agent_forge.agent.command_names import NamedLikeCommand
 from agent_forge.agent.frozen_spec import SpecOutcome
 from agent_forge.agent.original_tests import OriginalTests
@@ -152,6 +153,9 @@ def _verification(data: Mapping[str, Any]) -> dict[str, Any]:
     alike = NamedLikeCommand.from_record(data.get("named_like_command"))
     if alike:
         check["named_like_command"] = alike.summary()
+    sandbox = clean_sandbox_record(data.get("sandbox"))
+    if sandbox:
+        check["sandbox"] = sandbox
     return check
 
 
@@ -294,7 +298,8 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
     if check:
         reason = f" ({check['reason']})" if check["reason"] else ""
         verdict = "passed" if check["passed"] else "failed"
-        lines.append(f"- {_code(check['command'] or 'verify')}: {verdict}{reason}")
+        where = sandbox_phrase(check.get("sandbox"))
+        lines.append(f"- {_code(check['command'] or 'verify')}: {verdict}{reason}, {where}")
         if check.get("protected_changes"):
             changed = ", ".join(_code(path) for path in check["protected_changes"])
             lines.append(f"- Protected files changed: {changed}")

@@ -218,7 +218,8 @@ export interface TurnReceipt {
   runId: string;
   files: { path: string; added: number; removed: number; edits: number }[];
   commands: { command: string; exitCode: number; durationMs: number }[];
-  verification: { command: string; passed: boolean; exitCode: number | null; reason: string } | null;
+  /** `sandbox` names the sandbox that ran the check; absent when not recorded. */
+  verification: { command: string; passed: boolean; exitCode: number | null; reason: string; sandbox?: string } | null;
   tokens: { prompt: number; completion: number; total: number };
   costUsd: number;
   durationSeconds: number;

@@ -42,6 +42,12 @@ A run with `--verify-command` works on a copy and leaves your repository unchang
 
 The JSON report (`agent-forge-run-result-v1`) carries the check's evidence under `verification`: `base_revision`, the inline `patch`, `command`, `reason` and `exit_code`. For a patch run, `verification.patch_sha256` is the SHA-256 of the exact bytes written to `change.patch`, line endings included, so a consumer can identify the checked change without comparing whole patches. A digest is not a signature: it does not prove who produced the report. To sign the report, see [signed run evidence](signed-evidence.md).
 
+### Which sandbox ran the check
+
+`verification.sandbox` describes the sandbox that ran the check, taken from the sandbox itself after it started, not from the settings. It can hold `backend`, `label`, `runtime` and `launcher` (a file name). It never holds a path, because receipts go into pull request descriptions.
+
+The turn receipt ends the check's line with it, for example `passed (verified), in OS sandbox (bubblewrap)`. The field is `null` when no check started, and missing from older records; the receipt then says `sandbox not recorded`. [Signed run evidence](signed-evidence.md) covers it with the rest of the report.
+
 The patch leaves out untracked test and tool caches, such as `__pycache__/`, `*.pyc` and `.pytest_cache/`, even when the repository has no `.gitignore`.
 
 `agent-forge resume` reuses the provider, model and OpenAI-compatible `--base-url` saved with the run. Pass `--base-url` or `--sandbox-backend` to change them. A run paused by a budget pauses again unless you raise that budget, for example with `--max-duration`.

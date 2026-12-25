@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import type { PlanCheckResult, TurnReceipt } from "../types/acp";
 
 const PLAN_CHECK_LABEL: Record<PlanCheckResult, string> = { met: "Met", failed: "Not met", not_run: "Not run" };
-import { COMMAND_FILES_NOTE, receiptMarkdown, receiptSummary } from "../utils/receipt";
+import { COMMAND_FILES_NOTE, checkSandbox, receiptMarkdown, receiptSummary } from "../utils/receipt";
 import { formatDuration } from "../utils/toolSummary";
 
 interface TurnReceiptCardProps {
@@ -140,6 +140,7 @@ export function TurnReceiptCard({ receipt, onOpenLocation, canRewind = false }: 
                     {verification.reason && !verification.passed ? (
                       <span className="turn-receipt-verify-reason">{verification.reason}</span>
                     ) : null}
+                    <span className="turn-receipt-verify-sandbox">{checkSandbox(verification.sandbox)}</span>
                   </div>
                 ) : null}
                 {receipt.commands.length ? (
