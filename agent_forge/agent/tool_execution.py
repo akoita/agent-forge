@@ -24,6 +24,7 @@ from agent_forge.agent.journal import (
 )
 from agent_forge.agent.models import AgentRun, ToolInvocation
 from agent_forge.agent.private_details import screen_outgoing
+from agent_forge.agent.refusals import COUNTED_DECIDERS
 from agent_forge.agent.stopped_call import stopped_result, was_stopped
 from agent_forge.agent.tool_progress import ToolProgress, report_progress
 from agent_forge.llm.base import Message, Role, ToolCall
@@ -530,6 +531,22 @@ async def _check_approval(
         else:
             return arguments
 
+    earlier = run.refusals.earlier(tool_call.name, arguments)
+    if earlier:
+        await _record_denial(
+            run,
+            tool_call,
+            earlier,
+            "This exact call was already refused. It was not asked again.",
+            decided_by="policy:already_refused",
+            idempotency_key=idempotency_key,
+            side_effecting=side_effecting,
+            journal=journal,
+            event_bus=event_bus,
+        )
+        run.refusals.refused(tool_call.name, arguments, earlier, step=run.iterations)
+        return None
+
     request, decision = await active_gate.evaluate(
         tool_call.name,
         arguments,
@@ -563,26 +580,50 @@ async def _check_approval(
         },
     )
     if decision.approved:
+        run.refusals.approved()
         journal_allowed_change(journal, request, decision, run.iterations)
         return arguments
 
-    denial_msg = f"Approval denied ({request.category}): {request.reason}" + (
-        f" — {decision.reason}" if decision.reason else ""
+    if decision.decided_by in COUNTED_DECIDERS:
+        run.refusals.refused(tool_call.name, arguments, request.category, step=run.iterations)
+    await _record_denial(
+        run,
+        tool_call,
+        request.category,
+        request.reason + (f" — {decision.reason}" if decision.reason else ""),
+        decided_by=decision.decided_by,
+        idempotency_key=idempotency_key,
+        side_effecting=side_effecting,
+        journal=journal,
+        event_bus=event_bus,
     )
-    denied_result = ToolResult(
-        output="",
-        error=denial_msg,
-        exit_code=1,
-        metadata={
-            "approval_denied": True,
-            "category": request.category,
-            "decided_by": decision.decided_by,
-        },
-    )
+    return None
+
+
+async def _record_denial(
+    run: AgentRun,
+    tool_call: ToolCall,
+    category: str,
+    why: str,
+    *,
+    decided_by: str,
+    idempotency_key: str,
+    side_effecting: bool,
+    journal: RunJournal,
+    event_bus: EventBus | None,
+) -> None:
+    """Record a refused call as the tool's result, which the model reads as an error."""
+    from agent_forge.tools.base import ToolResult
+
     await _record_tool_outcome(
         run,
         tool_call,
-        denied_result,
+        ToolResult(
+            output="",
+            error=f"Approval denied ({category}): {why}",
+            exit_code=1,
+            metadata={"approval_denied": True, "category": category, "decided_by": decided_by},
+        ),
         idempotency_key=idempotency_key,
         side_effecting=side_effecting,
         reused=False,
@@ -590,7 +631,6 @@ async def _check_approval(
         journal=journal,
         event_bus=event_bus,
     )
-    return None
 
 
 def _journal_hook_decisions(

@@ -39,6 +39,8 @@ Read the command, then choose:
 
 Not sure? Reject and ask "why do you need this?". Nothing is lost.
 
+After 3 refusals in a row, or 20 in one turn, the turn stops and says why. Send a new message to go on.
+
 **Allow package downloads?** means the agent needs the internet to install something your project uses. It opens only the usual package registries. While the internet is on, a line above the prompt box says so and has **Turn off**.
 
 ## Limit the cost

@@ -952,6 +952,8 @@ async def _run_loop_iterations(
         )
         if stopped:
             return
+        if await _stop_on_refusals(run, journal, on_checkpoint, event_bus):
+            return
         _append_status_line(run, tracker, time.monotonic() - loop_started)
         consecutive_failures = _update_consecutive_failures(
             run,
@@ -1310,6 +1312,22 @@ async def _handle_cancellation(
         run.id,
         {"iteration": run.iterations, "reason": reason},
     )
+
+
+async def _stop_on_refusals(
+    run: AgentRun,
+    journal: RunJournal,
+    on_checkpoint: Callable[[AgentRun], Awaitable[None]] | None,
+    event_bus: EventBus | None,
+) -> bool:
+    """End the run once too many of its actions were refused."""
+    reason = run.refusals.stop_reason()
+    if not reason:
+        return False
+    _transition_and_journal(run, RunState.TIMEOUT, journal, reason=reason)
+    run.error = reason
+    await _emit_checkpoint(run, on_checkpoint, event_bus, journal=journal)
+    return True
 
 
 async def _check_budget(
