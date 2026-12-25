@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING
 import pytest
 
 from agent_forge.agent.approvals import LANDING_CATEGORY, ApprovalGate
+from agent_forge.super_agent.super_swarms import SwarmService
 from agent_forge.super_agent.super_threads import ThreadService
 from agent_forge.super_agent.supervisor import create_supervisor_registry
 
+from .test_super_swarms import _config
 from .test_super_threads import _FakeWorkers, _init_repo, _settle
 
 if TYPE_CHECKING:
@@ -32,10 +34,13 @@ def _stopping_workers() -> _FakeWorkers:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["start_thread", "message_thread"])
+@pytest.mark.parametrize(
+    "name", ["start_thread", "message_thread", "start_swarm", "resolve_thread", "pull_branch"]
+)
 async def test_new_work_asks_after_a_stop_in_the_same_turn(repo: Path, name: str) -> None:
     service = ThreadService(dispatch_fn=_stopping_workers())
-    registry = create_supervisor_registry(service, repo)
+    swarms = SwarmService(service, config_loader=lambda: _config())
+    registry = create_supervisor_registry(service, repo, swarms=swarms)
     tool = registry.get(name)
     assert not tool.requires_approval
 

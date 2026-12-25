@@ -1316,7 +1316,14 @@ def create_supervisor_registry(
     return registry
 
 
-_STARTS_WORK = ("start_thread", "message_thread", "start_swarm")
+_STARTS_WORK = (
+    "start_thread",
+    "message_thread",
+    "start_swarm",
+    # These run a worker too: one to resolve a clash, one by starting waiting threads.
+    "resolve_thread",
+    "pull_branch",
+)
 
 
 def _wait_after_refusals(registry: ToolRegistry, service: ThreadService, workspace: Path) -> None:
