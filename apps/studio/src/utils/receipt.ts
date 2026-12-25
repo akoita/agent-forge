@@ -16,10 +16,27 @@ const list = (raw: Raw, key: string): Raw[] =>
 /** What the list of files leaves out, as in the core's own Markdown (`receipt.py`). */
 export const COMMAND_FILES_NOTE = "Files changed by a command are not listed.";
 
+/** The answers that counted, with who gave them; none in a chat nobody else is in. */
+function approvalsOf(raw: unknown): TurnReceipt["approvals"] {
+  if (!Array.isArray(raw)) return undefined;
+  const rows = (raw as Raw[])
+    .filter((row) => row && typeof row === "object" && !row.ignored && text(row, "role"))
+    .map((row) => ({
+      name: text(row, "name"),
+      role: text(row, "role"),
+      decision: text(row, "decision"),
+      category: text(row, "category"),
+    }));
+  return rows.length > 0 ? rows : undefined;
+}
+
 /** Read the receipt from a `session/prompt` result's `_meta.agentForge.receipt`. */
 export function parseReceipt(
   meta:
-    | { runId?: string; agentForge?: { receipt?: unknown; protectedChanges?: unknown; sandbox?: unknown } }
+    | {
+        runId?: string;
+        agentForge?: { receipt?: unknown; protectedChanges?: unknown; sandbox?: unknown; approvals?: unknown };
+      }
     | undefined,
 ): TurnReceipt | null {
   const raw = meta?.agentForge?.receipt;
@@ -71,6 +88,7 @@ export function parseReceipt(
       .map((p) => ({ kind: text(p, "kind") || "other", detail: text(p, "detail") }))
       .filter((p) => p.detail),
     modelFallback: fallbackOf(r.model_fallback),
+    approvals: approvalsOf(meta?.agentForge?.approvals),
   };
 }
 

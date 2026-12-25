@@ -394,6 +394,7 @@ class ApprovalGate:
         callback_categories: frozenset[str] | None = None,
         allowed_categories: frozenset[str] = frozenset(),
         read_only: bool = False,
+        always_ask: Callable[[str], bool] | None = None,
     ) -> None:
         """Create a gate.
 
@@ -408,6 +409,8 @@ class ApprovalGate:
             read_only: Refuse every tool not marked read-only, whatever *mode* is.
                 ``deny`` alone refuses only the calls that need approval, so
                 ordinary file edits pass it.
+            always_ask: Categories that go to *callback* even when ``auto``,
+                a rule or an earlier answer would allow them.
         """
         normalized = mode.strip().lower()
         if normalized not in VALID_APPROVAL_MODES:
@@ -420,6 +423,7 @@ class ApprovalGate:
         self._callback_categories = callback_categories
         self._allowed_categories = allowed_categories
         self._read_only = read_only
+        self._always_ask = always_ask
 
     def can_ask(self, category: str) -> bool:
         """Whether a prompted request in *category* reaches a person."""
@@ -468,7 +472,8 @@ class ApprovalGate:
             )
 
         effective_mode = _resolve_effective_mode(self._mode, tool)
-        if effective_mode == "auto":
+        forced = self._always_ask is not None and self._always_ask(request.category)
+        if effective_mode == "auto" and not forced:
             return request, ApprovalDecision(approved=True, decided_by="policy:auto")
         if effective_mode == "deny":
             return request, ApprovalDecision(
@@ -477,10 +482,10 @@ class ApprovalGate:
                 reason="Operation denied by policy.",
             )
 
-        if getattr(tool, "approved_for_run", False) is True:
+        if getattr(tool, "approved_for_run", False) is True and not forced:
             return request, ApprovalDecision(approved=True, decided_by=ALLOW_CHANGE_DECIDER)
 
-        if request.category in self._allowed_categories:
+        if request.category in self._allowed_categories and not forced:
             return request, ApprovalDecision(approved=True, decided_by="policy:allowed_category")
 
         callback = self._callback

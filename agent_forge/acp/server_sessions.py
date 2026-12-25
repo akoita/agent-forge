@@ -28,6 +28,7 @@ from agent_forge.acp.scratch import (
     is_scratch_root,
     owns_folder,
 )
+from agent_forge.acp.server_shared import requested_resume, with_stream
 from agent_forge.acp.server_state import (
     _LIST_PAGE_SIZE,
     _VALID_APPROVAL_MODES,
@@ -247,7 +248,8 @@ class SessionLifecycleMixin(_ServerState):
                 extra = await asyncio.to_thread(skill_commands, self._config, session.cwd)
             except Exception as exc:  # noqa: BLE001 - a broken skill must not block the session
                 logger.warning("acp_skill_commands_failed", error=str(exc))
-        await self._send_json(
+        # Each connection asks for its own list, so the others are not sent it again.
+        await self._send_direct(
             make_notification("session/update", build_available_commands_update(session_id, extra))
         )
 
@@ -290,12 +292,15 @@ class SessionLifecycleMixin(_ServerState):
         await self._sandbox_pool.close_other_workspaces(
             resolved_cwd, keep=self._session_folders(resolved_cwd)
         )
+        position = await self._follow(session_id)
         await self._send_json(
             make_response(
                 req_id,
                 {
                     "sessionId": session_id,
-                    **self._session_modes_and_config(session),
+                    **with_stream(
+                        self._session_modes_and_config(session), self._stream_meta(position)
+                    ),
                 },
             )
         )
@@ -379,15 +384,28 @@ class SessionLifecycleMixin(_ServerState):
         session = await self._resolve_session_for_load(req_id, session_id, raw_cwd, incoming_mcp)
         if session is None:
             return
-        await self._sandbox_pool.close_other_workspaces(
-            session.work_dir, keep=self._session_folders(session.cwd)
-        )
+        if not self._is_guest():  # opening a chat as a guest stops nobody's sandbox
+            await self._sandbox_pool.close_other_workspaces(
+                session.work_dir, keep=self._session_folders(session.cwd)
+            )
 
         assert session.dev_session is not None  # noqa: S101
         live = session.active_run_task is not None and not session.active_run_task.done()
-        for payload in build_replay_updates(session.dev_session, live_turn=live):
-            await self._send_json(make_notification("session/update", payload))
-        await self._send_json(make_response(req_id, self._session_modes_and_config(session)))
+        resume = requested_resume(params)
+        if resume is not None and self._hub.can_resume(session_id, *resume):
+            # A connection that came back: only what it missed, in order.
+            position = await self._follow(session_id, after=resume[1])
+        else:
+            resume = None
+            for payload in build_replay_updates(session.dev_session, live_turn=live):
+                await self._send_direct(make_notification("session/update", payload))
+            # The stored turns end where the running one starts: its events follow.
+            position = await self._follow(session_id, from_turn_start=live)
+        stream = self._stream_meta(position, resumed=resume is not None)
+        stream["turnRunning"] = live
+        await self._send_json(
+            make_response(req_id, with_stream(self._session_modes_and_config(session), stream))
+        )
         await self._send_available_commands(session_id)
 
     async def _handle_session_list(
@@ -418,6 +436,9 @@ class SessionLifecycleMixin(_ServerState):
             ]
         else:
             summaries = self._session_store.list_sessions(repo_path=cwd_filter)
+        if self._is_guest():
+            # An invited person sees the chats of the open projects only.
+            summaries = [item for item in summaries if self._guest_may_open(str(item.repo_path))]
         page = summaries[offset : offset + _LIST_PAGE_SIZE]
         result: dict[str, Any] = {"sessions": [_map_session_summary(item) for item in page]}
         if offset + _LIST_PAGE_SIZE < len(summaries):
@@ -576,7 +597,7 @@ class SessionLifecycleMixin(_ServerState):
             return
         if session.cancellation_token is not None:
             session.cancellation_token.cancel(STOPPED_BY_USER)
-        for req_id in list(session.pending_permission_ids):
-            fut = self._pending_client_requests.get(req_id)
-            if fut is not None and not fut.done():
+        # Any connection can stop the turn, so the question may be another one's.
+        for fut in list(session.pending_answers):
+            if not fut.done():
                 fut.set_result({"outcome": {"outcome": "cancelled"}})

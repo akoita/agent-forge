@@ -112,7 +112,7 @@ This writes `out/run.json.intoto.jsonl` next to the report. Anyone with your pub
 agent-forge verify-evidence out/run.json.intoto.jsonl --key ~/.agent-forge/evidence.pub
 ```
 
-It prints `VERIFIED` when the signature and the patch match. To sign every run, or to check in CI without Python, see [signed run evidence](../features/signed-evidence.md).
+It prints `VERIFIED` when the signature and the patch match. To add your signed approval and link the report with its spec, see [evidence chain](../features/evidence-chain.md). To sign every run, or to check in CI without Python, see [signed run evidence](../features/signed-evidence.md).
 
 ## Take work from GitHub issues
 

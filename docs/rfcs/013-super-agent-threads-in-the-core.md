@@ -1,6 +1,6 @@
 # RFC 013 — Super-Agent Threads in the Core
 
-**Status:** Proposed · 2026-12-23
+**Status:** Accepted and built · 2026-12-23. The move ([#819](https://github.com/akoita/agent-forge/pull/819)), the folder lock ([#820](https://github.com/akoita/agent-forge/pull/820)) and the terminal commands ([#822](https://github.com/akoita/agent-forge/pull/822)) are merged. Two things are not built: swarms have no terminal command, and `agent-forge super run` still uses the older ticket runtime.
 **Related:** [ADR-063](../adr/063-features-in-the-core-interfaces-stay-thin.md) (thin interfaces), [RFC-006](006-super-agent-session-supervisor.md) (the Super-Agent), [ADR-058](../adr/058-one-chat-with-a-role-per-turn.md) (one chat, a role per turn)
 
 **Reader:** a contributor who moves, reviews or extends the Super-Agent.

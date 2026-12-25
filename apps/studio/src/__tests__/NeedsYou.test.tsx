@@ -83,7 +83,7 @@ describe("Needs you", () => {
     expect(screen.getByText("for you")).toBeInTheDocument();
     expect(screen.queryByText("Migrate the users table")).toBeNull();
     expect(screen.getByRole("button", { name: "Yours (1)" })).toHaveAttribute("aria-pressed", "true");
-    await user.click(screen.getByRole("button", { name: "Everyone (2)" }));
+    await user.click(screen.getByRole("button", { name: "Team (2)" }));
     expect(screen.getByText("Migrate the users table")).toBeInTheDocument();
     expect(screen.getByText("for dba-team")).toBeInTheDocument();
   });
@@ -98,5 +98,32 @@ describe("Needs you", () => {
     render(<NeedsYou items={[{ ...outsideApproval, owners: [], mine: null }]} busy={false} onAnswer={vi.fn()} onOpenThread={vi.fn()} />);
     expect(screen.queryByRole("group", { name: "Whose decisions" })).toBeNull();
     expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+  });
+
+  it("assigns an item to people, or back to anyone", async () => {
+    const user = userEvent.setup();
+    const onAssign = vi.fn();
+    const item: InboxEntry = { ...outsideApproval, owners: ["dba-team"], mine: false, assigned_by: "Ana" };
+    render(<NeedsYou items={[item]} busy={false} onAnswer={vi.fn()} onAssign={onAssign} onOpenThread={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Team (1)" }));
+    expect(screen.getByText("for dba-team")).toHaveAttribute("title", "Assigned by Ana");
+
+    await user.click(screen.getByRole("button", { name: "Assign" }));
+    const box = screen.getByRole("textbox", { name: "Who it is for" });
+    expect(box).toHaveValue("dba-team");
+    await user.clear(box);
+    await user.type(box, "Ben,  Dee");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onAssign).toHaveBeenCalledWith(item.item_id, ["Ben", "Dee"]);
+  });
+
+  it("keeps the answers off for someone whose role or limit does not cover the item", () => {
+    const item: InboxEntry = { ...outsideApproval, owners: [], mine: true, can_answer: false };
+    render(<NeedsYou items={[item]} busy={false} onAnswer={vi.fn()} onOpenThread={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Approve" })).toHaveAttribute(
+      "title",
+      "Your role or your limit does not let you answer this.",
+    );
   });
 });

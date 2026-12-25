@@ -102,9 +102,20 @@ export function kindLook(entry: Pick<InboxEntry, "kind" | "options">): KindLook 
 /** Who an item waits on: "for you", the owners by name, or nothing when it is for anyone. */
 function OwnerChip({ entry }: { entry: InboxEntry }) {
   const owners = entry.owners ?? [];
-  if (entry.mine && owners.length > 0) return <span className="needs-you-owner is-mine">for you</span>;
+  const by = entry.assigned_by ? `Assigned by ${entry.assigned_by}` : undefined;
+  if (entry.mine && owners.length > 0) {
+    return (
+      <span className="needs-you-owner is-mine" title={by}>
+        for you
+      </span>
+    );
+  }
   if (owners.length === 0) return null;
-  return <span className="needs-you-owner">for {owners.join(", ")}</span>;
+  return (
+    <span className="needs-you-owner" title={by}>
+      for {owners.join(", ")}
+    </span>
+  );
 }
 
 interface NeedsYouProps {
@@ -112,12 +123,60 @@ interface NeedsYouProps {
   busy: boolean;
   onAnswer: (itemId: string, decision: Decision, done: string) => void;
   onFix?: (itemId: string) => void;
+  /** Set who owns an item; no name gives it back to anyone (#876). */
+  onAssign?: (itemId: string, owners: string[]) => void;
   onOpenThread: (threadId: string) => void;
 }
 
-function NeedsYouItem({ entry, busy, onAnswer, onFix, onOpenThread }: Omit<NeedsYouProps, "items"> & { entry: InboxEntry }) {
+/** A small form that names who an item is for. */
+function AssignControl({ entry, busy, onAssign }: { entry: InboxEntry; busy: boolean; onAssign: NonNullable<NeedsYouProps["onAssign"]> }) {
+  const [open, setOpen] = useState(false);
+  const [names, setNames] = useState("");
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="super-btn super-btn-quiet"
+        disabled={busy}
+        onClick={() => {
+          setNames((entry.owners ?? []).join(", "));
+          setOpen(true);
+        }}
+      >
+        Assign
+      </button>
+    );
+  }
+  return (
+    <form
+      className="needs-you-assign"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onAssign(entry.item_id, names.split(",").map((name) => name.trim()).filter(Boolean));
+        setOpen(false);
+      }}
+    >
+      <input
+        aria-label="Who it is for"
+        placeholder="Names, separated by commas. Empty: anyone"
+        value={names}
+        autoFocus
+        onChange={(event) => setNames(event.target.value)}
+      />
+      <button type="submit" className="super-btn super-btn-quiet" disabled={busy}>
+        Save
+      </button>
+      <button type="button" className="super-btn super-btn-quiet" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+    </form>
+  );
+}
+
+function NeedsYouItem({ entry, busy, onAnswer, onFix, onAssign, onOpenThread }: Omit<NeedsYouProps, "items"> & { entry: InboxEntry }) {
   const look = kindLook(entry);
   const outside = entry.tickets.length > 0 && entry.tickets.every((t) => !t.thread);
+  const barred = entry.can_answer === false;
   return (
     <li className={`needs-you-item tone-${look.tone}`}>
       <div className="needs-you-head">
@@ -163,7 +222,8 @@ function NeedsYouItem({ entry, busy, onAnswer, onFix, onOpenThread }: Omit<Needs
             key={choice.label}
             type="button"
             className={`super-btn${choice.primary ? " super-btn-primary" : " super-btn-quiet"}`}
-            disabled={busy || (choice.action === "fix" && !onFix)}
+            disabled={busy || barred || (choice.action === "fix" && !onFix)}
+            title={barred ? "Your role or your limit does not let you answer this." : undefined}
             onClick={() =>
               choice.action === "fix" ? onFix?.(entry.item_id) : onAnswer(entry.item_id, choice.action, choice.done)
             }
@@ -171,6 +231,7 @@ function NeedsYouItem({ entry, busy, onAnswer, onFix, onOpenThread }: Omit<Needs
             {choice.label}
           </button>
         ))}
+        {onAssign && entry.can_assign !== false && entry.tickets.length > 0 ? <AssignControl entry={entry} busy={busy} onAssign={onAssign} /> : null}
       </div>
     </li>
   );
@@ -180,7 +241,7 @@ function NeedsYouItem({ entry, busy, onAnswer, onFix, onOpenThread }: Omit<Needs
  * The Super-Agent's open questions to you, above the threads: one card per
  * decision, in plain words, with the answers it accepts (#564).
  */
-export function NeedsYou({ items, busy, onAnswer, onFix, onOpenThread }: NeedsYouProps) {
+export function NeedsYou({ items, busy, onAnswer, onFix, onAssign, onOpenThread }: NeedsYouProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [everyone, setEveryone] = useState(false);
   if (items.length === 0) return null;
@@ -203,7 +264,7 @@ export function NeedsYou({ items, busy, onAnswer, onFix, onOpenThread }: NeedsYo
                 Yours ({mine.length})
               </button>
               <button type="button" aria-pressed={everyone} onClick={() => setEveryone(true)}>
-                Everyone ({items.length})
+                Team ({items.length})
               </button>
             </div>
           ) : null}
@@ -218,6 +279,7 @@ export function NeedsYou({ items, busy, onAnswer, onFix, onOpenThread }: NeedsYo
                   busy={busy}
                   onAnswer={onAnswer}
                   onFix={onFix}
+                  onAssign={onAssign}
                   onOpenThread={onOpenThread}
                 />
               ))}

@@ -1,12 +1,13 @@
 name: Verify Agent Forge evidence
 description: >-
-  Check a signed Agent Forge run report offline with forge-verify: the
-  signature, the patch and outputs, and optionally that the run's check passed.
+  Check a signed Agent Forge run report, or an evidence chain folder, offline
+  with forge-verify: the signature, the patch and outputs, and optionally that
+  the run's check passed or that a trusted approver approved.
   Fails the step unless the evidence verifies.
 
 inputs:
   evidence:
-    description: Path to the signed report (.intoto.jsonl or .sigstore.json).
+    description: Path to the signed report (.intoto.jsonl or .sigstore.json) or to a chain folder.
     required: true
   public-key:
     description: Trusted public key PEM, for a key-signed envelope.
@@ -25,9 +26,17 @@ inputs:
     required: false
     default: ""
   require-passed:
-    description: Fail unless the run's check ended verified.
+    description: Fail unless the run's check ended verified. A chain folder ignores it.
     required: false
     default: "true"
+  approver-key:
+    description: Chain folders. A trusted approver's public key PEM.
+    required: false
+    default: ""
+  require-approval:
+    description: Chain folders. Fail unless a trusted approver approved.
+    required: false
+    default: "false"
 
 outputs:
   result:
@@ -60,6 +69,8 @@ runs:
         IDENTITY_REGEXP: ${{ inputs.certificate-identity-regexp }}
         SUBJECT_FILE: ${{ inputs.subject-file }}
         REQUIRE_PASSED: ${{ inputs.require-passed }}
+        APPROVER_KEY: ${{ inputs.approver-key }}
+        REQUIRE_APPROVAL: ${{ inputs.require-approval }}
       run: |
         args=()
         [ -n "$PUBLIC_KEY" ] && args+=(--key "$PUBLIC_KEY")
@@ -67,6 +78,8 @@ runs:
         [ -n "$IDENTITY_REGEXP" ] && args+=(--certificate-identity-regexp "$IDENTITY_REGEXP")
         [ -n "$SUBJECT_FILE" ] && args+=(--subject-file "$SUBJECT_FILE")
         [ "$REQUIRE_PASSED" = "true" ] && args+=(--require-passed)
+        [ -n "$APPROVER_KEY" ] && args+=(--approver-key "$APPROVER_KEY")
+        [ "$REQUIRE_APPROVAL" = "true" ] && args+=(--require-approval)
         result="$RUNNER_TEMP/forge-verify-result.json"
         echo "result=$result" >> "$GITHUB_OUTPUT"
         set +e
