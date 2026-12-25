@@ -19,8 +19,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from agent_forge.config import USER_CONFIG_DIR
-from agent_forge.host_git import isolated_git_env, safe_git_argv
+from agent_forge.host_git import isolated_git_env, new_linked_repositories, safe_git_argv
+from agent_forge.host_programs import sandbox_can_write
 from agent_forge.observability import get_logger
+from agent_forge.visible_text import one_line
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -127,14 +129,51 @@ def _git_raw(
     env_extra: dict[str, str] | None = None,
     timeout: int = 30,
 ) -> subprocess.CompletedProcess[bytes]:
+    env = isolated_git_env(env_extra)
     return subprocess.run(  # noqa: S603
-        safe_git_argv(cwd, "-c", f"core.hooksPath={os.devnull}", *args),
+        safe_git_argv(cwd, "-c", f"core.hooksPath={os.devnull}", *args, env=env),
         cwd=cwd,
-        env=isolated_git_env(env_extra),
+        env=env,
         capture_output=True,
         timeout=timeout,
         check=False,
     )
+
+
+def refuse_new_links(worktree: Path, env_extra: dict[str, str] | None = None) -> None:
+    """Stop when what is staged in *worktree* holds a new link to another repository.
+
+    A folder the work turned into a git repository is staged as a link to its
+    commit, without its files.
+
+    Raises:
+        WorktreeError: Naming the folders. Nothing is committed.
+    """
+    try:
+        found = new_linked_repositories(worktree, env={**isolated_git_env(), **(env_extra or {})})
+    except OSError as exc:
+        raise WorktreeError(str(exc)) from exc
+    if not found:
+        return
+    # Take the links out again, or every later commit here would be refused too.
+    _git_raw(
+        worktree,
+        "--literal-pathspecs",
+        "update-index",
+        "--force-remove",
+        "--",
+        *found,
+        env_extra=env_extra,
+    )
+    # The agent chose these names.
+    shown = ", ".join(f"`{one_line(name)}`" for name in found[:4])
+    more = f" and {len(found) - 4} more" if len(found) > 4 else ""
+    msg = (
+        f"The work created a git repository inside the project, in {shown}{more}. Its files "
+        "cannot be saved from there, so nothing was committed. Run it again and ask it not "
+        "to create a repository inside the project."
+    )
+    raise WorktreeError(msg)
 
 
 def _git(
@@ -254,6 +293,8 @@ class WorktreeManager:
         if not candidate.is_dir():
             msg = f"Repository directory does not exist: {repo_path}"
             raise WorktreeError(msg)
+        # Landed work ends up in the project, not only in a thread's worktree.
+        sandbox_can_write(candidate, warn=False)
         top_raw = _git(candidate, "rev-parse", "--show-toplevel").decode(errors="replace").strip()
         self.repo_root = Path(top_raw).resolve()
         self.branch_prefix = branch_prefix.strip().rstrip("/") or DEFAULT_BRANCH_PREFIX
@@ -507,7 +548,7 @@ class WorktreeManager:
         """Return whether the isolated worktree or branch differs from its base revision."""
         return await self._run_locked(self._has_changes_sync, lease)
 
-    def _capture_diff_sync(self, lease: WorktreeLease) -> str:
+    def _capture_diff_sync(self, lease: WorktreeLease, *, refuse_links: bool = False) -> str:
         if not lease.worktree_path.exists():
             if lease.patch:
                 return lease.patch
@@ -538,6 +579,9 @@ class WorktreeManager:
                 *GENERATED_PATHSPEC_EXCLUDES,
                 env_extra=env_extra,
             )
+            if refuse_links:
+                # The diff below leaves links out, so the work would look unchanged.
+                refuse_new_links(lease.worktree_path, env_extra)
             diff_bytes = _git(
                 lease.worktree_path,
                 "diff",
@@ -589,6 +633,7 @@ class WorktreeManager:
     def _commit_changes_sync(self, lease: WorktreeLease, message: str) -> str:
         if self._working_tree_dirty_sync(lease.worktree_path):
             _git(lease.worktree_path, "add", "-A", "--", ".", *GENERATED_PATHSPEC_EXCLUDES)
+        refuse_new_links(lease.worktree_path)
         # Tool caches alone leave nothing staged, and nothing to commit.
         if self._has_staged_changes_sync(lease.worktree_path):
             _git(
@@ -629,7 +674,10 @@ class WorktreeManager:
             lease.state = WorktreeState.REMOVED
             return lease
         # Tool caches alone (see GENERATED_PATHSPEC_EXCLUDES) are no change.
-        if not self._has_changes_sync(lease) or not self._capture_diff_sync(lease).strip():
+        if (
+            not self._has_changes_sync(lease)
+            or not self._capture_diff_sync(lease, refuse_links=True).strip()
+        ):
             lease.has_changes = False
             if auto_remove_unchanged:
                 self._remove_worktree_sync(lease.worktree_path)

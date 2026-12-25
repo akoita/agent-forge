@@ -97,7 +97,7 @@ async def test_the_default_sandbox_keeps_its_mount_check_and_hides_private_files
     monkeypatch.setattr("pathlib.Path.home", classmethod(lambda _cls: tmp_path / "home"))
     monkeypatch.setattr(bwrap, "private_files_in", lambda _dirs: [secret_dir, secret_file])
     monkeypatch.setattr("agent_forge.sandbox.bwrap.platform.system", lambda: "Linux")
-    monkeypatch.setattr("agent_forge.sandbox.bwrap.shutil.which", lambda _name: "/usr/bin/bwrap")
+    monkeypatch.setattr("agent_forge.sandbox.bwrap.find_program", lambda _name: "/usr/bin/bwrap")
     sandbox = bwrap.BwrapSandbox()
     await sandbox.start(str(repo), SandboxConfig(backend="bwrap", network_mode="off"))
 

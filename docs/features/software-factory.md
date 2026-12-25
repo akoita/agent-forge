@@ -57,6 +57,8 @@ python3 .agents/skills/product-file/scripts/records_check.py --digest docs/produ
 
 Put the printed value in the record's `frozen_sha256` field and set `released_on`. The checker then reports any change to the plan.
 
+After the release, `agent-forge release-review` reads the signals that have a command on the published package and proposes keep, adjust or roll back. See [release review](release-review.md).
+
 Replay a retirement, with the checker as the run's verification:
 
 ```bash

@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.host_programs import program_path
 from agent_forge.llm.base import (
     LLMConfig,
     LLMProvider,
@@ -247,7 +248,7 @@ class FolderSandbox(Sandbox):
         def _run() -> ExecResult:
             try:
                 proc = subprocess.run(  # noqa: S603 - test-only stand-in
-                    ["bash", "-c", mapped],  # noqa: S607
+                    [program_path("bash"), "-c", mapped],
                     cwd=root,
                     capture_output=True,
                     text=True,
@@ -294,7 +295,15 @@ def init_repo(path: str | Path, files: Mapping[str, str | bytes]) -> Path:
             target.write_bytes(content)
         else:
             target.write_text(content, encoding="utf-8")
-    git = ["git", "-C", str(repo), "-c", "user.email=test@example.com", "-c", "user.name=test"]
+    git = [
+        program_path("git"),
+        "-C",
+        str(repo),
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "user.name=test",
+    ]
     subprocess.run([*git, "init", "-q", "-b", "main"], check=True)  # noqa: S603
     subprocess.run([*git, "add", "-A"], check=True)  # noqa: S603
     subprocess.run([*git, "commit", "-qm", "initial", "--allow-empty"], check=True)  # noqa: S603

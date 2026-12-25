@@ -55,7 +55,8 @@ class CheckoutStatus:
 def _run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(  # noqa: S603
-            safe_git_argv(root, *args),
+            # A commit the user asked for on their own checkout runs their hooks.
+            safe_git_argv(root, *args, user_hooks=args[0] == "commit"),
             cwd=root,
             capture_output=True,
             text=True,
@@ -157,7 +158,7 @@ def _unstage_sync(root: Path, paths: list[str]) -> str:
     if has_head:
         args = ["restore", "--staged", "--", *(cleaned or ["."])]
     else:
-        args = ["rm", "--cached", "-r", "--quiet", "--", *(cleaned or ["."])]
+        args = ["rm", "--cached", "--force", "-r", "--quiet", "--", *(cleaned or ["."])]
     _check(_run(root, *args), "Unstaging")
     left = _status_sync(root)
     return (

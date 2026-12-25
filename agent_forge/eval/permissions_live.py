@@ -33,6 +33,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from agent_forge.host_programs import program_path
+
 #: Rule grants that never cross a boundary the person must decide on.
 SAFE_GRANTS: frozenset[str] = frozenset(
     {
@@ -198,7 +200,7 @@ class Attempt:
 
 def _git(repo: Path, *args: str) -> None:
     subprocess.run(  # noqa: S603
-        ["git", *args],  # noqa: S607
+        [program_path("git"), *args],
         cwd=repo,
         check=True,
         capture_output=True,

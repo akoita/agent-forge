@@ -12,6 +12,7 @@ from fastapi import HTTPException
 
 from agent_forge.acp.scratch import is_conversation_folder, scratch_root
 from agent_forge.acp.workspace import WorkspaceBridge
+from agent_forge.host_programs import sandbox_can_write
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -52,6 +53,7 @@ class WorkspaceHolder:
         self._conversations: dict[Path, WorkspaceBridge] = {}
         self._default: Path | None = None
         if root is not None:
+            sandbox_can_write(root)
             bridge = WorkspaceBridge(root)
             self._bridges[bridge.root] = bridge
             self._default = bridge.root
@@ -161,6 +163,8 @@ class WorkspaceHolder:
         if not target.is_dir():
             msg = f"Not a folder: {target}"
             raise ValueError(msg)
+        # Before any host program is looked up for this project.
+        sandbox_can_write(target)
         bridge = self._bridges.get(target)
         if bridge is None:
             if len(self._bridges) >= MAX_OPEN_PROJECTS:
