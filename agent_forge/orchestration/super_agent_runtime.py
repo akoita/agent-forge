@@ -149,6 +149,7 @@ def build_super_dispatcher(
         auto_integrate=sa.auto_integrate if auto_integrate is None else auto_integrate,
         verify_command=verify_command if verify_command is not None else sa.verify_command,
         sandbox_config=build_sandbox_config(cfg, repo_path=repo_str) if build_worker else None,
+        verify_rules=cfg.verify,
         worktree_root=sa.worktree_root or None,
         worktree_branch_prefix=sa.worktree_branch_prefix,
         thread_network=sa.thread_network,

@@ -57,6 +57,15 @@ import {
   STAGED_METHOD,
   REWIND_METHOD,
   USAGE_NOTIFICATION,
+  TURN_NOTIFICATION,
+  PRESENCE_NOTIFICATION,
+  APPROVAL_NOTIFICATION,
+  type ACPPresenceListener,
+  type ACPApprovalListener,
+  type ApprovalSettled,
+  type PresenceNotice,
+  type ACPTurnListener,
+  type TurnNotice,
 } from "../types/acp";
 
 const ACP_PROTOCOL_VERSION = 1;
@@ -207,6 +216,11 @@ export class WebSocketACPClient implements ACPTransport {
   private pendingRequests = new Map<number, PendingRpc>();
   private updateListeners = new Set<ACPUpdateListener>();
   private usageListeners = new Set<ACPUsageListener>();
+  private turnListeners = new Set<ACPTurnListener>();
+  private presenceListeners = new Set<ACPPresenceListener>();
+  private approvalListeners = new Set<ACPApprovalListener>();
+  /** The digest each waiting approval must repeat, by request id (RFC-018). */
+  private approvalDigests = new Map<number, string>();
   private permissionListeners = new Set<ACPPermissionListener>();
   private connectionListeners = new Set<ACPConnectionListener>();
   private readFileHandler: ACPReadFileHandler | null = null;
@@ -241,6 +255,32 @@ export class WebSocketACPClient implements ACPTransport {
     this.usageListeners.add(listener);
     return () => {
       this.usageListeners.delete(listener);
+    };
+  }
+
+  onPresence(listener: ACPPresenceListener): () => void {
+    this.presenceListeners.add(listener);
+    return () => {
+      this.presenceListeners.delete(listener);
+    };
+  }
+
+  onApprovalSettled(listener: ACPApprovalListener): () => void {
+    this.approvalListeners.add(listener);
+    return () => {
+      this.approvalListeners.delete(listener);
+    };
+  }
+
+  async takeOver(sessionId: string): Promise<{ driver: string }> {
+    return this.call<{ driver: string }>("_agentforge/session/take_over", { sessionId });
+  }
+
+  /** Hear when another connection starts or ends a turn of a followed session. */
+  onTurn(listener: ACPTurnListener): () => void {
+    this.turnListeners.add(listener);
+    return () => {
+      this.turnListeners.delete(listener);
     };
   }
 
@@ -542,10 +582,18 @@ export class WebSocketACPClient implements ACPTransport {
   }
 
   respondToPermission(requestId: number, outcome: PermissionOutcome): void {
+    // The answer names the exact action it is for; the bridge ignores one that does not.
+    const digest = this.approvalDigests.get(requestId);
+    this.approvalDigests.delete(requestId);
+    const named = outcome as PermissionOutcome & { _meta?: { agentForge?: Record<string, unknown> } };
+    const signed =
+      digest && outcome.outcome === "selected"
+        ? { ...named, _meta: { agentForge: { ...named._meta?.agentForge, digest } } }
+        : outcome;
     this.sendFrame({
       jsonrpc: "2.0",
       id: requestId,
-      result: { outcome },
+      result: { outcome: signed },
     });
   }
 
@@ -629,6 +677,36 @@ export class WebSocketACPClient implements ACPTransport {
       }
       return;
     }
+    if (frame.method === APPROVAL_NOTIFICATION) {
+      const params = frame.params ?? {};
+      if (typeof params.sessionId === "string" && typeof params.toolCallId === "string") {
+        for (const listener of this.approvalListeners) {
+          listener(params as unknown as ApprovalSettled);
+        }
+      }
+      return;
+    }
+    if (frame.method === PRESENCE_NOTIFICATION) {
+      const params = frame.params ?? {};
+      if (typeof params.sessionId === "string" && Array.isArray(params.participants)) {
+        for (const listener of this.presenceListeners) {
+          listener(params as unknown as PresenceNotice);
+        }
+      }
+      return;
+    }
+    if (frame.method === TURN_NOTIFICATION) {
+      const params = frame.params ?? {};
+      const state = params.state;
+      if (typeof params.sessionId === "string" && (state === "started" || state === "ended")) {
+        // The turn's text comes before its end, so show it first.
+        this.flushBufferedDeltas();
+        for (const listener of this.turnListeners) {
+          listener(params as unknown as TurnNotice);
+        }
+      }
+      return;
+    }
     if (frame.method === "session/update") {
       const params = frame.params ?? {};
       const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
@@ -691,6 +769,9 @@ export class WebSocketACPClient implements ACPTransport {
       const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
       const toolCallRaw = (params.toolCall as Record<string, unknown> | undefined) ?? {};
       const optionsRaw = Array.isArray(params.options) ? (params.options as PermissionOption[]) : [];
+      const approval = (params._meta as { agentForge?: { approval?: { digest?: unknown; needs?: unknown } } })
+        ?.agentForge?.approval;
+      if (typeof approval?.digest === "string") this.approvalDigests.set(reqId, approval.digest);
       for (const listener of this.permissionListeners) {
         listener({
           requestId: reqId,
@@ -705,6 +786,9 @@ export class WebSocketACPClient implements ACPTransport {
           },
           options: optionsRaw,
           policy: parsePolicy(params._meta),
+          ...(typeof approval?.needs === "number" && approval.needs > 1
+            ? { approvalsNeeded: approval.needs }
+            : {}),
         });
       }
       return;

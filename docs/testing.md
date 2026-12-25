@@ -355,9 +355,17 @@ Triggered manually via GitHub Actions UI:
 - Builds sandbox Docker image
 - Runs all e2e tests
 
+## A test that hangs
+
+`make test-unit` gives each test 300 seconds. A test that runs longer fails, and its output shows where every thread and task was waiting. The other tests still run.
+
+- **Change the limit for one run:** `make test-unit TEST_TIMEOUT=60`.
+- **Reproduce a hang CI reported on Python 3.11:** create a 3.11 environment, then run that test with `python -m pytest <test> --timeout=30`.
+- **Code that waits with a time limit:** use `async with asyncio.timeout(...)`, not `asyncio.wait_for(...)`. On Python 3.11, `wait_for` can swallow a cancellation, and the cancelled task then never ends.
+
 ## Coverage
 
-`make test-unit` fails when line coverage of `agent_forge` and `agent_forge_cloud` drops below the floor in the `Makefile` (`COVERAGE_FLOOR`, 86%). CI runs it on every pull request. The target is 90%.
+`make test-unit` fails when line coverage of `agent_forge` and `agent_forge_cloud` drops below the floor in the `Makefile` (`COVERAGE_FLOOR`, 86%). CI runs it on every pull request, on Python 3.11 and 3.13. The target is 90%.
 
 - **A PR fails the floor:** add tests for the code it adds, or for the uncovered lines the report lists.
 - **Coverage rose well above the floor:** raise `COVERAGE_FLOOR` in the same PR, so the gain is kept.

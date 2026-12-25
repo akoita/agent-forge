@@ -27,6 +27,7 @@ A repository's own `agent-forge.toml` is read from a folder you may have just cl
 | `verify` | `allow_check_changes`, `compare_original_tests` |
 | `plugins` | the whole section: plugin servers and hooks run on your machine |
 | `security` | the whole section |
+| `multiplayer` | the whole section: it decides who else reaches your Studio |
 | `evidence` | the whole section: it chooses the key that signs your run reports |
 
 A value equal to the one your user config or the defaults already give is dropped without a warning. Hooks keep their own opt-in, `hooks.allow_project`.
@@ -198,7 +199,7 @@ on_thread_ready = "ask"         # Studio threads: "ask", "merge", or "pull_reque
 thread_network = "off"          # Studio threads' sandbox network: "off" or "registries" (package registries only)
 approval_mode = "prompt"        # "auto", "prompt", or "deny"
 person = ""                      # your login in the per-person queue; empty shows every decision
-risk_lanes = false               # route tickets through risk lanes; .agent-forge/lanes.toml turns them on too
+risk_lanes = false               # route tickets through risk lanes; .agent-forge/lanes.toml or [lanes] in policy.toml turns them on too
 intake_label = "agent-forge"    # `agent-forge super intake` reads GitHub issues with this label
 github_api_url = "https://api.github.com"  # GitHub REST API root for the issue intake
 swarms_enabled = false          # opt-in agent swarms (experimental, RFC-007); Studio's Swarms chip overrides it per folder
@@ -224,6 +225,21 @@ test_paths = []                 # what else counts as a test, besides usual name
 ```
 
 Lists from your user config, the project file, the environment and `--protect-path` are added together.
+
+### Sharing Studio with other people
+
+Off by default. Set it in your user config; a project file cannot. Restart Studio after a change. See [Invite someone to a chat](guide/projects-and-chats.md#invite-someone-to-a-chat).
+
+```toml
+# ~/.agent-forge/config.toml
+[multiplayer]
+enabled = true            # let invited people sign in
+viewer_can_stop = true    # a viewer may stop a running turn
+behind_tls_proxy = false  # true when an HTTPS proxy or tunnel sits in front of Studio
+two_person = []           # approval kinds that need two different people, such as ["git_push"]
+```
+
+An approval's kind is the `category` shown under **Rule** on its card and in the turn receipt.
 
 ### Logging and hosted service
 
@@ -319,6 +335,7 @@ An environment variable always wins. When it is unset or empty, Agent Forge fall
 | `AGENT_FORGE_ACP_PREFERENCES_FILE` | `~/.agent-forge/acp-preferences.json` | Where Studio, editors and terminal chat remember the last picked provider and model, so new conversations start with it in all of them. |
 | `AGENT_FORGE_STUDIO_LAYOUT_FILE` | `~/.agent-forge/studio-layout.json` | Where Studio saves pane sizes and focus mode for each folder, and the theme and the state of the activity bar. `studio-open-projects.json`, the projects Studio opens again after a restart, sits in the same folder. |
 | `AGENT_FORGE_STUDIO_CONVERSATIONS_DIR` | `~/.local/share/agent-forge/conversations` | Holds one private folder for each of the [conversations without a project](features/studio-projects.md#conversations-without-a-project). The default follows `XDG_DATA_HOME`. |
+| `AGENT_FORGE_PEOPLE_FILE` | `~/.agent-forge/people.json` | Where Agent Forge keeps the people you invited to Studio and the invites nobody used yet, as hashes ([Invite someone to a chat](guide/projects-and-chats.md#invite-someone-to-a-chat)). |
 | `AGENT_FORGE_STUDIO_BROWSERS_FILE` | `~/.agent-forge/studio-browsers.json` | Where Studio remembers signed-in browsers, as hashes ([Staying signed in](features/acp-and-studio.md#staying-signed-in)). |
 | `AGENT_FORGE_STAGING_DIR` | `~/.agent-forge/staging` | Where staged mode keeps the scratch copy the agent works in until you accept its changes ([ADR-034](adr/034-checkpoints-rewind-and-staged-mode.md)). |
 | `AGENT_FORGE_MCP_SERVE_TOKEN` | generated per start | Bearer token HTTP clients send to `agent-forge mcp serve --transport http`; required for a non-loopback `--host` ([ADR-045](adr/045-mcp-server-for-verified-runs.md)). |

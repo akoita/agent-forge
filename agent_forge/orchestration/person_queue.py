@@ -7,7 +7,8 @@ three groups (an approval, a review or a question) and names its owners:
 - ``owners`` in the input's metadata, such as the assignees of an issue the
   intake read (#840);
 - ``owners`` in a ticket's metadata, such as the owners of the risk-lane rule
-  that routed it (#841).
+  that routed it (#841);
+- owners someone assigned by hand, which replace the others (#876).
 
 An item with no owner is for anyone. The terminal and Studio both read the
 queue through :func:`person_queue`.
@@ -28,6 +29,9 @@ QueueGroup = Literal["approval", "review", "question"]
 
 OWNERS_KEY = "owners"
 """Input and ticket metadata: the people who answer for this work."""
+
+ASSIGNMENT_KEY = "owners_assigned"
+"""Ticket metadata: who set the owners by hand, and when (#876). Then they replace the others."""
 
 GROUP_OF_KIND: dict[str, QueueGroup] = {
     "approval": "approval",
@@ -70,7 +74,14 @@ def _add(owners: list[str], values: object) -> None:
 def item_owners(ledger: TicketLedger, item: InboxItem) -> tuple[str, ...]:
     """Return the owners of *item*: those of its tickets and of their inputs, in order."""
     owners: list[str] = []
-    for ticket in item_tickets(ledger, item):
+    tickets = item_tickets(ledger, item)
+    if any(ticket.metadata.get(ASSIGNMENT_KEY) for ticket in tickets):
+        # Someone assigned the item: their choice replaces the issue's and the lane's.
+        for ticket in tickets:
+            if ticket.metadata.get(ASSIGNMENT_KEY):
+                _add(owners, ticket.metadata.get(OWNERS_KEY))
+        return tuple(owners)
+    for ticket in tickets:
         _add(owners, ticket.metadata.get(OWNERS_KEY))
         try:
             _add(owners, ledger.get_input(ticket.parent_input_id).metadata.get(OWNERS_KEY))
@@ -117,6 +128,7 @@ def current_person(config: ForgeConfig) -> str:
 
 
 __all__ = [
+    "ASSIGNMENT_KEY",
     "GROUP_OF_KIND",
     "OWNERS_KEY",
     "QueueEntry",

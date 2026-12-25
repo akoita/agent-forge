@@ -19,6 +19,8 @@ import type {
   SessionMoveResult,
   SessionRole,
   SessionUpdate,
+  PresenceNotice,
+  SessionPresence,
   AgentErrorInfo,
   TurnReceipt,
   UsageReport,
@@ -29,6 +31,7 @@ import type {
   SessionMergeResult,
   SessionWorktreeInfo,
 } from "../types/acp";
+import { WATCHING_NOTE } from "../types/acp";
 import { AcpRequestError } from "../services/acpClient";
 import { genericAgentError, parseAgentError } from "../utils/agentError";
 import { contextBlocks } from "../utils/mentions";
@@ -124,6 +127,10 @@ export function useAcpSession({
   const [timelines, setTimelines] = useState<Record<string, TimelineEntry[]>>({});
   /** Sessions with a turn in flight. */
   const [running, setRunning] = useState<Record<string, boolean>>({});
+  /** Who is in each session, as the bridge last said. */
+  const [presences, setPresences] = useState<Record<string, PresenceNotice>>({});
+  /** This connection's name in those notices. */
+  const [connectionId, setConnectionId] = useState("");
   const [diffs, setDiffs] = useState<PendingDiffItem[]>([]);
   const [verification, setVerification] = useState<VerificationSummary>({
     status: "idle",
@@ -138,6 +145,9 @@ export function useAcpSession({
   const [network, setNetwork] = useState<NetworkStatus | null>(null);
   const [agentError, setAgentError] = useState("");
   const [imageInputSupported, setImageInputSupported] = useState(false);
+  /** Signed in through a viewer's invite: this window reads and may stop, nothing more. */
+  const [watching, setWatching] = useState(false);
+  const watchingRef = useRef(false);
   const [modelHealth, setModelHealth] = useState<ModelHealth>({ status: "unknown" });
   const [healthNonce, setHealthNonce] = useState(0);
 
@@ -194,7 +204,11 @@ export function useAcpSession({
     setWorktrees((all) => ({ ...all, [sessionId]: tree }));
     const folder = result._meta?.cwd || workspaceRootRef.current;
     setFolders((all) => (all[sessionId] === folder ? all : { ...all, [sessionId]: folder }));
-  }, []);
+    const me = result._meta?.agentForge?.stream?.connectionId;
+    if (me) setConnectionId(me);
+    // Opened while someone else's turn runs: show it as working.
+    if (result._meta?.agentForge?.stream?.turnRunning) setSessionRunning(sessionId, true);
+  }, [setSessionRunning]);
 
   /** The folder a session's paths are in; known from the list before it loads. */
   const folderOf = useCallback(
@@ -411,6 +425,36 @@ export function useAcpSession({
           setUsage(report);
         }
       }) ?? (() => {});
+    const unsubTurn =
+      acp.onTurn?.((notice) => {
+        // A turn another window or teammate sent: its steps arrive as updates.
+        const { sessionId } = notice;
+        if (notice.state === "started") {
+          setSessionRunning(sessionId, true);
+          return;
+        }
+        setSessionRunning(sessionId, false);
+        const receipt = parseReceipt(notice._meta);
+        const runError = parseAgentError(notice._meta);
+        updateTimeline(sessionId, (prev) => [
+          ...settleUnfinishedSteps(prev),
+          ...(receipt ? [{ kind: "receipt" as const, id: nextId("rcpt"), receipt }] : []),
+          ...(runError ? [{ kind: "error" as const, id: nextId("err"), error: runError, prompt: "" }] : []),
+        ]);
+      }) ?? (() => {});
+    const unsubPresence =
+      acp.onPresence?.((notice) => {
+        setPresences((all) => ({ ...all, [notice.sessionId]: notice }));
+      }) ?? (() => {});
+    // Someone else answered a question that also waits here, or it ran out.
+    const unsubApproval =
+      acp.onApprovalSettled?.((notice) => {
+        setPermissionQueue((prev) =>
+          prev.filter(
+            (item) => item.sessionId !== notice.sessionId || item.toolCall.toolCallId !== notice.toolCallId,
+          ),
+        );
+      }) ?? (() => {});
     const unsubConn = acp.onConnectionChange((state) => {
       setConnectionState(state);
       if ((state === "disconnected" || state === "error") && wantConnectedRef.current) {
@@ -435,9 +479,12 @@ export function useAcpSession({
       unsubUpdate();
       unsubPerm();
       unsubUsage();
+      unsubTurn();
+      unsubPresence();
+      unsubApproval();
       unsubConn();
     };
-  }, [acp, applySessionUpdate]);
+  }, [acp, applySessionUpdate, nextId, setSessionRunning, updateTimeline]);
 
   // Check the model whenever the session, model or provider changes, so a bad
   // key shows up before the first prompt rather than after it.
@@ -508,6 +555,9 @@ export function useAcpSession({
         | { image?: unknown }
         | undefined;
       setImageInputSupported(promptCaps?.image === true);
+      const viewer = init?._meta?.agentForge?.person?.role === "viewer";
+      watchingRef.current = viewer;
+      setWatching(viewer);
 
       const listResp = await acp.listSessions(workspaceRoot || undefined);
       setSessions(listed(listResp.sessions));
@@ -624,6 +674,10 @@ export function useAcpSession({
       const trimmed = text.trim();
       const sessionId = activeSessionRef.current;
       if ((!trimmed && images.length === 0 && context.length === 0) || !sessionId) {
+        return null;
+      }
+      if (watchingRef.current) {
+        setAgentError(WATCHING_NOTE);
         return null;
       }
       if (context.length > 0) {
@@ -1083,6 +1137,34 @@ export function useAcpSession({
     if (sessionId) setPickedRoles((all) => ({ ...all, [sessionId]: next }));
   }, []);
   const promptRunning = Boolean(activeSessionId && running[activeSessionId]);
+  const activePresence = activeSessionId ? presences[activeSessionId] : undefined;
+  const presence: SessionPresence | null = useMemo(() => {
+    if (!activePresence || !connectionId) return null;
+    const rest = activePresence.participants.filter((p) => p.id !== connectionId);
+    const others = rest.length;
+    if (others === 0) return null;
+    const driving = activePresence.driver === connectionId;
+    const who = rest.filter((p) => p.role).map((p) => (p.name ? `${p.name} (${p.role})` : `${p.role}`));
+    const role = activePresence.participants.find((p) => p.id === connectionId)?.role;
+    return {
+      others,
+      driving,
+      taken: Boolean(activePresence.driver) && !driving,
+      ...(who.length > 0 ? { who } : {}),
+      ...(role ? { role } : {}),
+    };
+  }, [activePresence, connectionId]);
+  /** Take the open session's seat, so this window's messages are the ones taken. */
+  const takeOver = useCallback(async () => {
+    const sessionId = activeSessionRef.current;
+    if (!sessionId || !acp.takeOver) return;
+    try {
+      await acp.takeOver(sessionId);
+      setAgentError("");
+    } catch (err) {
+      setAgentError(err instanceof Error ? err.message : "Could not take over.");
+    }
+  }, [acp]);
   // Read from the open chat, so switching to one that is still working shows it.
   const shownVerification: VerificationSummary = promptRunning
     ? { status: "running", detail: "The agent is working" }
@@ -1124,6 +1206,9 @@ export function useAcpSession({
     network,
     turnNetworkOff,
     promptRunning,
+    presence,
+    watching,
+    takeOver,
     agentError,
     imageInputSupported,
     modelHealth,

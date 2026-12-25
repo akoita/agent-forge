@@ -85,6 +85,19 @@ A thread marked **Needs you** waits for an answer. Its card says why:
 
 **Update and start** never overwrites your uncommitted changes. If they are in the way, it changes nothing and says which files.
 
+## Protect your tests
+
+A thread can pass its check by weakening a test. Name the files it must not change in `~/.agent-forge/config.toml`:
+
+```toml
+[verify]
+protected_paths = ["tests/conftest.py", "tests/expected"]
+```
+
+A thread that changes one of them cannot land, even when its check passes. If you read the change and accept it, add `allow_check_changes = true` under `[verify]`, choose **Check again**, then remove that line.
+
+Most new features add tests, so name single files rather than your whole tests folder. [More about protected files](../features/check-integrity.md).
+
 ## When the check fails
 
 Choose **Open** on the thread and read **Check output**. Then pick one:
@@ -92,6 +105,8 @@ Choose **Open** on the thread and read **Check output**. Then pick one:
 - **The work looks right, and something else was missing**, such as a service that was not running: fix that, then choose **Check again**. It costs nothing, because no model runs.
 - **The work is wrong:** choose **Try to fix**, or send the thread a message with what to do. It continues from the work it already did.
 - **You do not want it:** choose **Cancel**. This deletes the thread's work.
+
+If it says that the change touches files that decide whether it passes, the thread changed a file you protected. **Try to fix** asks it to put the file back. To accept the change instead, see [Protect your tests](#protect-your-tests).
 
 You cannot apply or merge the work until its check passes. You can also ask the Super-Agent, for example "run only the check again".
 
@@ -112,9 +127,17 @@ When several people share a project, tell Agent Forge who you are, with the name
 person = "your-github-login"
 ```
 
-**Needs you**, above the threads, then lists **Yours** first: decisions assigned to you, and those nobody owns. **Everyone** shows the rest, each marked with who it waits on.
+**Needs you**, above the threads, then lists **Yours** first: decisions assigned to you, and those nobody owns. **Team** shows the rest, each marked with who it waits on.
 
-Work from a GitHub issue waits on the issue's assignees. A risk-lane rule can name owners too, such as a database team for migrations. In the terminal, `agent-forge super inbox` shows the same list; add `--everyone` for all of it.
+Work from a GitHub issue waits on the issue's assignees. A risk-lane rule can name owners too, such as a database team for migrations. In the terminal, `agent-forge super inbox` shows the same list; add `--team` for all of it.
+
+### Share the queue with a team
+
+People you [invite to Studio](projects-and-chats.md#invite-someone-to-a-chat) see the same **Needs you**. Studio knows each of them from their sign-in, so they need no `person` setting.
+
+- **Assign an item:** select **Assign** on its card, type the names separated by commas, and save. An empty box gives it back to anyone. The names you type replace the ones from the issue or the risk lane. Hover the **for ...** label to see who assigned it. In the terminal: `agent-forge super assign <item id> ben dee`.
+- **Who can answer:** you, and collaborators. A collaborator invited with `--ceiling review` can answer questions only: approving, or accepting a review, can land work. A viewer reads the queue only. The buttons are off for someone who cannot answer.
+- An answer given by an invited person is recorded with their name.
 
 ## When a thread could not download something
 

@@ -38,7 +38,7 @@ flowchart LR
 | `long` | `guarded` | when a person lands it | 40 steps, 1.6M tokens at least |
 | `always-human` | `strict` | when a person lands it | default |
 
-- **Turn it on:** `super_agent.risk_lanes = true`, or a `.agent-forge/lanes.toml` in the folder.
+- **Turn it on:** `super_agent.risk_lanes = true`, a `.agent-forge/lanes.toml` in the folder, or `[lanes]` in its [change policy](change-policy.md#lane-rules). Setting lanes in both files is an error.
 - **Rules:** path globs (`**` spans folders, `*` does not) and labels, case-insensitive. The strictest matching lane wins; no match means the default lane. Labels come from the input's `metadata.labels`, which the issue intake fills.
 - **Built-in rules** send to `always-human`: migrations (`**/migrations/**`, `**/*.sql`), sign-in and secrets (`**/auth/**`, `**/*secret*`, `**/.env*`), billing, dependency manifests and lock files, and CI workflows.
 - **Admission** routes on the planned `scope_globs`. A scope of `**` says nothing, so it does not match.
@@ -73,8 +73,18 @@ Every open inbox item is an approval, a review or a question, with owners (#842)
 - **Owners** come from `metadata.owners` on the input (the issue intake writes the issue's assignees) and on tickets (a lane rule's `owners`, added at admission and again at landing).
 - **Who you are:** `super_agent.person`. Matching ignores case and a leading `@`. An item with no owner is for anyone.
 - **Terminal:** `agent-forge super inbox` lists your queue, `--person NAME` someone else's, `--everyone` all; JSON adds `group` and `owners`. Answer with `agent-forge super approve`.
-- **Studio:** the threads response's `inbox` entries carry `group`, `owners` and `mine` (`null` when no person is set). **Needs you** shows **Yours** and **Everyone**.
+- **Studio:** the threads response's `inbox` entries carry `group`, `owners` and `mine` (`null` when no person is set). **Needs you** shows **Yours** and **Team**.
 - Both read `person_queue()`, a view of unresolved items, so an item appears once and leaves when answered.
+
+### The team's queue
+
+With [invited people](../guide/projects-and-chats.md#invite-someone-to-a-chat), the same queue serves a team (#876). Code: [`team_queue.py`](../../agent_forge/orchestration/team_queue.py).
+
+- **Who asks** is the signed-in person; `super_agent.person` stays for one user and the terminal.
+- **Assignment:** `assign()` writes `owners` and `owners_assigned: {by, role, at}` on the item's tickets, a ledger record. Assigned owners replace those from the issue and the lane. `POST /workspace/super/threads/inbox/{item_id}/assign` with `{owners}`; `agent-forge super assign ITEM_ID [NAME...]`.
+- **Answering:** `may_answer(person, kind)`. The owner answers everything. A collaborator answers questions, and approvals and reviews when their ceiling is above `review`, because both can land work. A viewer answers nothing. The resolve routes return 403 otherwise.
+- **Studio:** `inbox` entries also carry `can_answer`, `can_assign` and `assigned_by`. **Needs you** shows **Yours** and **Team**. `agent-forge super inbox --team` lists every open item with its owners.
+- Not yet: approvals waiting in a shared chat do not appear in the queue.
 
 ## Where it runs
 

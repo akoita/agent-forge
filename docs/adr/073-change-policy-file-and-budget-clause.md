@@ -11,7 +11,7 @@ Limits on what a run may change lived in several places: `--protect-path`, `[ver
 
 ## Decision
 
-1. **Files:** `~/.agent-forge/policy.toml` and the repository's `.agent-forge/policy.toml`, `version = 1`, with `protected_paths` and `[budget]` (`max_files`, `max_added_lines`, `max_deleted_lines`, `max_changed_lines`). Unknown keys are errors. `[lanes]` is reserved and refused until lanes exist.
+1. **Files:** `~/.agent-forge/policy.toml` and the repository's `.agent-forge/policy.toml`, `version = 1`, with `protected_paths` and `[budget]` (`max_files`, `max_added_lines`, `max_deleted_lines`, `max_changed_lines`). Unknown keys are errors. `[lanes]` in the repository's file holds the risk lanes and their rules, in the lanes file's format; the user's file may not set it, and setting lanes in both the policy and `.agent-forge/lanes.toml` is an error.
 2. **Merge:** protected paths add up with every other source; for each budget rule the smaller limit wins. A repository can tighten the user's policy, never loosen it.
 3. **Protected paths reuse check integrity (#827):** a change to one ends `check_tampered`. No second mechanism.
 4. **The budget is a completion-contract clause, `change_budget`,** added to a verified run's contract. A violation fails the contract with the rule, its measured value and its limit; with retries allowed, the agent gets the same message first. Verification itself is unchanged.
