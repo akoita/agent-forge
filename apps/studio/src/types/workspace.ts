@@ -777,6 +777,9 @@ export interface ThreadFolder {
   /** Without git: what the threads' private copy leaves out, at most 50 names. */
   skipped?: string[];
   skipped_count?: number;
+  /** Without git: folders that are repositories; threads get their files, not their history. At most 50 names. */
+  repositories?: string[];
+  repositories_count?: number;
   /** Without git: too many files to copy, so threads cannot start here. */
   too_big?: boolean;
 }

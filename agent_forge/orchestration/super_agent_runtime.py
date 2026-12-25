@@ -87,6 +87,8 @@ def build_super_dispatcher(
     Raises:
         RuntimeError: Workers need an API key that is not set.
     """
+    from pathlib import Path
+
     from agent_forge.agent.approvals import ApprovalGate
     from agent_forge.agent.permission_levels import WORKSPACE_REVERSIBLE_CATEGORIES
     from agent_forge.sandbox.factory import create_sandbox
@@ -117,6 +119,7 @@ def build_super_dispatcher(
             event_bus=event_bus,
             session_store=session_store,
             thread_network=sa.thread_network,
+            repo_root=Path(repo_str),
         )
 
     if approval_gate is None:
@@ -129,8 +132,6 @@ def build_super_dispatcher(
         window_seconds=sa.interrupt_window_seconds,
         max_interrupts_per_window=sa.max_interrupts_per_window,
     )
-    from pathlib import Path
-
     from agent_forge.orchestration.lanes import lane_policy_for
 
     dispatcher = SuperAgentDispatcher(

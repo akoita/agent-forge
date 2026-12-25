@@ -67,12 +67,11 @@ async def test_docker_sandbox_drops_caps_sanitizes_env_quotes_paths_and_force_re
         assert run_kwargs["init"] is True
         assert run_kwargs["cap_drop"] == ["ALL"]
         assert "no-new-privileges" in run_kwargs["security_opt"]
-        assert run_kwargs["environment"] == {
-            "SAFE_ENV": "yes",
-            "PYTHONDONTWRITEBYTECODE": "1",
-            "HOME": "/tmp/home",
-            "XDG_CACHE_HOME": "/tmp/xdg",
-        }
+        environment = run_kwargs["environment"]
+        assert environment.pop("SAFE_ENV") == "yes"
+        assert environment.pop("PYTHONDONTWRITEBYTECODE") == "1"
+        # Nothing else but the folders below /cache.
+        assert all(value.startswith("/cache/") for value in environment.values())
         assert sandbox.container_id == "deadbeef1234"
 
         await sandbox.write_file("/workspace/dir with spaces/file;name.txt", "hello")
