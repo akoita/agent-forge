@@ -30,6 +30,8 @@ _O_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
 _O_PATH = getattr(os, "O_PATH", 0)
 _ROOT_FLAGS = os.O_RDONLY | _O_DIRECTORY | _O_CLOEXEC
 _FOLDER_FLAGS = _ROOT_FLAGS | _O_NOFOLLOW
+#: Open a file to read it. Non-blocking, so a pipe in its place cannot hang the host.
+FILE_FLAGS = os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK | _O_CLOEXEC
 
 
 class UnsafePathError(PermissionError):
@@ -214,10 +216,8 @@ def read_file(root: str | os.PathLike[str], rel: str, *, max_bytes: int | None =
         ValueError: It is larger than *max_bytes*.
     """
     with open_parent(root, rel) as (folder, name):
-        # Non-blocking, so a pipe put in the file's place cannot hang the host.
-        flags = os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK | _O_CLOEXEC
         try:
-            descriptor = os.open(name, flags, dir_fd=folder)
+            descriptor = os.open(name, FILE_FLAGS, dir_fd=folder)
         except OSError as exc:
             if exc.errno in (errno.ELOOP, errno.ENXIO):
                 msg = f"{rel} is not a regular file."
@@ -263,6 +263,7 @@ def remove_empty_parents(root: str | os.PathLike[str], rel: str) -> None:
 
 
 __all__ = [
+    "FILE_FLAGS",
     "UnsafePathError",
     "file_mode",
     "make_folder",
