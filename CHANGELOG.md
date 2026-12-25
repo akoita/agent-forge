@@ -4,6 +4,8 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-12-25
+
 ### Security
 - **The Docker sandbox checks its folders before it is used:** a new container is used only when every folder it shows is the one Agent Forge asked for. Otherwise it is stopped and the start reports why. Docker Desktop, a Docker daemon on another machine and a container image that Agent Forge does not ship cannot confirm everything: there the sandbox is shown as "folders not confirmed", and it does not start while another sandbox runs on the same folder or on a folder around it. Close running sandboxes before you update, because sandboxes of an older version are only seen when they run in Docker. This check was not tested on Docker Desktop.
 
