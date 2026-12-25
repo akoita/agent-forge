@@ -200,6 +200,7 @@ class ShellStartTool(Tool):
                 execution_time_ms=int((time.monotonic() - started) * 1000),
             )
         typed_input.opened(snapshot.session_id, command, pty=pty_enabled)
+        _note_ended(snapshot)
         return _format_snapshot(
             snapshot,
             elapsed_ms=int((time.monotonic() - started) * 1000),
@@ -288,6 +289,7 @@ class ShellPollTool(Tool):
                 exit_code=1,
                 execution_time_ms=int((time.monotonic() - started) * 1000),
             )
+        _note_ended(snapshot)
         return _format_snapshot(
             snapshot,
             elapsed_ms=int((time.monotonic() - started) * 1000),

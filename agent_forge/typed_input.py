@@ -69,17 +69,30 @@ def _runs_a_shell(command: str) -> bool:
 
 
 def _session(session_id: str) -> _Session:
-    """The record of *session_id*. An unknown session counts as a shell."""
-    return _sessions.get(session_id) or _Session()
+    """The record of *session_id*.
+
+    An unknown session counts as a shell whose line is not known.
+    """
+    return _sessions.get(session_id) or _Session(uncertain=True)
 
 
 def _store(session_id: str, session: _Session) -> None:
     _sessions[session_id] = session
     _sessions.move_to_end(session_id)
     while len(_sessions) > _MAX_SESSIONS:
-        # Ended sessions go first: a live one may hold part of a line.
-        done = next((key for key, held in _sessions.items() if held.ended), None)
-        del _sessions[done if done is not None else next(iter(_sessions))]
+        del _sessions[_droppable()]
+
+
+def _droppable() -> str:
+    """The record to forget: an ended session, else one holding no part of a line."""
+    older = list(_sessions.items())[:-1]
+    for key, held in older:
+        if held.ended:
+            return key
+    for key, held in older:
+        if not (held.pending or held.kept or held.overflowed or held.uncertain):
+            return key
+    return older[0][0]
 
 
 def opened(session_id: str, command: str, *, pty: bool) -> None:
@@ -188,15 +201,17 @@ def sent(session_id: str, data: str, *, delivered: bool = True) -> None:
     # Whether a line ended after the last Ctrl-C.
     ended_line = len(_LINE_END_RE.split(_normalized(data.rsplit("\x03", 1)[-1]))) > 1
     uncleared = _uncleared(session, data)
-    session.kept = (
+    kept = (
         None
         if uncleared is None or (ended_line and delivered)
-        else _LINE_END_RE.split(uncleared)[-1][-_MAX_PENDING_CHARS:]
+        else _LINE_END_RE.split(uncleared)[-1]
     )
+    session.kept = None if kept is None else kept[-_MAX_PENDING_CHARS:]
     pending = _LINE_END_RE.split(_joined(session, data))[-1]
     entered = "\n" in data or "\r" in data
-    session.overflowed = len(pending) > _MAX_PENDING_CHARS or (
-        session.overflowed and not entered and "\x03" not in data
+    # The mark stays while either reading of the line is cut.
+    session.overflowed = max(len(pending), len(kept or "")) > _MAX_PENDING_CHARS or (
+        session.overflowed and (kept is not None or (not entered and "\x03" not in data))
     )
     session.uncertain = not delivered or (session.uncertain and not entered)
     session.pending = pending[-_MAX_PENDING_CHARS:]

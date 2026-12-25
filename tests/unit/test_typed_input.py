@@ -13,13 +13,15 @@ from agent_forge.agent.approvals import (
     ApprovalGate,
     classify_destructive_tool_call,
 )
+from agent_forge.sandbox.sessions import OutputPage, SessionSnapshot
 from agent_forge.tools.sandbox_permission import is_session_grantable
-from agent_forge.tools.terminal import ShellWriteTool
+from agent_forge.tools.terminal import ShellPollTool, ShellWriteTool
 
 
 @pytest.fixture(autouse=True)
-def _no_sessions() -> None:
+def _one_shell() -> None:
     typed_input._sessions.clear()
+    typed_input.opened("s", "bash", pty=True)
 
 
 def _category(data: str, session_id: str = "s") -> str | None:
@@ -197,3 +199,48 @@ def test_ended_sessions_are_forgotten_first() -> None:
         typed_input.sent(f"more{number}", "x")
     assert "live" in typed_input._sessions
     assert "done" not in typed_input._sessions
+
+
+def test_the_record_of_an_open_session_is_kept() -> None:
+    typed_input.sent("s", "git reset --ha")
+    for number in range(typed_input._MAX_SESSIONS):
+        typed_input.opened(f"more{number}", "bash", pty=True)
+        typed_input.ended(f"more{number}")
+    assert _category("rd\n") == "git_reset_hard"
+
+
+def test_a_session_holding_part_of_a_line_is_dropped_last() -> None:
+    typed_input.sent("s", "git reset --ha")
+    for number in range(typed_input._MAX_SESSIONS):
+        typed_input.opened(f"more{number}", "bash", pty=True)
+    assert _category("rd\n") == "git_reset_hard"
+
+
+def test_a_session_without_a_record_asks() -> None:
+    assert _category("ls\n", session_id="other") == UNREADABLE_INPUT_CATEGORY
+
+
+def test_a_line_too_long_to_keep_still_asks_after_ctrl_c() -> None:
+    typed_input.sent("s", "a" * (typed_input._MAX_PENDING_CHARS + 1))
+    typed_input.sent("s", "\x03")
+    assert _category("\n") == UNREADABLE_INPUT_CATEGORY
+    typed_input.sent("s", "\n")
+    assert _category("ls\n") is None
+
+
+@pytest.mark.asyncio
+async def test_a_program_seen_ended_is_marked() -> None:
+    class _Ended:
+        async def poll_session(self, session_id: str, **_: Any) -> SessionSnapshot:
+            return SessionSnapshot(
+                session_id=session_id,
+                command="bash",
+                running=False,
+                exit_code=0,
+                pty=True,
+                page=OutputPage("", 0, 0, 0, 0, 0, 0, False, 0),
+                elapsed_seconds=0.0,
+            )
+
+    await ShellPollTool().execute({"session_id": "s"}, _Ended())
+    assert typed_input._sessions["s"].ended
