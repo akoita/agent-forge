@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.outside_text import outside_text_was_read
 from agent_forge.sandbox.base import protected_workspace_path
 from agent_forge.typed_input import typed
 from agent_forge.workspace_root import relative_to_root
@@ -199,6 +200,10 @@ def _classify_apply_patch(arguments: dict[str, Any]) -> ApprovalRequest | None:
     )
 
 
+#: ``git push``, with the options that may come before the subcommand.
+_PLAIN_PUSH_RE = re.compile(r"\bgit(?:\s+(?:-[cC]\s+\S+|--?[A-Za-z][\w-]*(?:=\S+)?))*\s+push\b")
+
+
 def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
     command = str(arguments.get("command", ""))
     if _PROTECTED_SHELL_RE.search(command):
@@ -221,7 +226,27 @@ def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> Approv
                 reason=reason,
                 rule=f"{tool_name} command matches /{pattern.pattern}/",
             )
+    # A plain push runs without a card, except after outside text.
+    if outside_text_was_read() and _PLAIN_PUSH_RE.search(command):
+        return ApprovalRequest(
+            tool_name=tool_name,
+            arguments=arguments,
+            category="git_push",
+            reason="Shell command pushes to a remote, after outside text was read.",
+            rule=f"{tool_name} command pushes after outside text",
+        )
     return None
+
+
+def asks_after_outside_text(category: str) -> bool:
+    """Whether a request of *category* needs a person once outside text was read.
+
+    These send something out: a push, a change in a connected service, or a
+    wider sandbox network.
+    """
+    if category in ("git_push", "git_force_push", "pull_request", CONNECTION_CHANGE_CATEGORY):
+        return True
+    return category.startswith("sandbox_network_") and category != "sandbox_network_off"
 
 
 def _classify_typed_input(arguments: dict[str, Any]) -> ApprovalRequest | None:
@@ -357,6 +382,15 @@ def classify_destructive_tool_call(
     protected = _classify_protected_write(tool_name, arguments)
     if protected is not None:
         return protected
+    # With some sign-ins a pull request is not gated until outside text was read.
+    if tool_name == "create_pr" and outside_text_was_read():
+        return ApprovalRequest(
+            tool_name=tool_name,
+            arguments=arguments,
+            category="pull_request",
+            reason="Open a pull request on GitHub, after outside text was read.",
+            rule="create_pr after outside text",
+        )
     if tool_name == "apply_patch":
         return _classify_apply_patch(arguments)
     if tool_name == "git_push":
@@ -486,6 +520,12 @@ class ApprovalGate:
         self._read_only = read_only
         self._always_ask = always_ask
 
+    def _must_ask(self, category: str) -> bool:
+        """Whether only a person may allow a request of *category*."""
+        if outside_text_was_read() and asks_after_outside_text(category):
+            return True
+        return self._always_ask is not None and self._always_ask(category)
+
     def can_ask(self, category: str) -> bool:
         """Whether a prompted request in *category* reaches a person."""
         if self._callback is None or self._mode == "deny":
@@ -533,7 +573,7 @@ class ApprovalGate:
             )
 
         effective_mode = _resolve_effective_mode(self._mode, tool)
-        forced = self._always_ask is not None and self._always_ask(request.category)
+        forced = self._must_ask(request.category)
         if effective_mode == "auto" and not forced:
             return request, ApprovalDecision(approved=True, decided_by="policy:auto")
         if effective_mode == "deny":

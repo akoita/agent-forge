@@ -1,0 +1,24 @@
+# ADR-079: A run that read outside text asks more before it sends anything out
+
+- **Status:** Accepted
+- **Date:** 2026-12-25
+- **Deciders:** `@akoita`
+
+## Context
+
+Text from outside the project, such as a web page or a tool's answer, can carry instructions aimed at the agent. Access levels and remembered answers were given before the agent read it. The Super-Agent already marked sessions that read outside text, for landing only.
+
+## Decision
+
+1. **One mark, in the core** (`agent_forge/outside_text.py`). Tools that declare `reads_outside_text` set it, and so does a command run while the sandbox has any network.
+2. **The mark stays** for the whole session. It survives a resume and context compaction, and passes to and from subagents.
+3. **Once set, a request that sends something out goes to a person:** a push, a pull request, a change in a connected service, or a wider sandbox network. No access level, remembered answer or `auto` mode allows it. With nobody to ask, it is refused.
+4. **Everything else is judged as before.** Deletes inside the project are covered by checkpoints.
+5. **No model judges the content.** The mark depends only on where text came from.
+
+## Consequences
+
+- At Full access and in unattended runs, a push or a pull request can now wait or be refused where it ran before.
+- It covers requests, not traffic. While a network is already open, any program can use it.
+- A thread the Super-Agent starts from a marked session does not inherit the mark yet.
+- Remembered answers for web and MCP tools are unchanged.

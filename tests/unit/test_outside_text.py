@@ -1,0 +1,183 @@
+"""After outside text is read, a request that sends data out goes to a person."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
+
+import pytest
+
+from agent_forge.agent.access import AccessAnswer, access_gate
+from agent_forge.agent.approvals import ApprovalGate, ApprovalRequest, asks_after_outside_text
+from agent_forge.agent.core import react_loop
+from agent_forge.agent.models import AgentConfig, AgentRun
+from agent_forge.agent.persistence import load_run, save_run
+from agent_forge.agent.session import DevSession
+from agent_forge.llm.base import LLMResponse, TokenUsage, ToolCall
+from agent_forge.outside_text import (
+    has_outside_text,
+    judging_after,
+    mark_outside_text,
+    note_tool_result,
+)
+from agent_forge.tools.base import ToolResult
+from tests.unit.test_approvals import _build_shell_registry
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+async def _decide(gate: ApprovalGate, command: str, *, after: bool) -> tuple[Any, Any]:
+    with judging_after(after):
+        return await gate.evaluate("run_shell", {"command": command})
+
+
+def _full_access(asked: list[ApprovalRequest], *, answer: bool) -> ApprovalGate:
+    async def _ask(request: ApprovalRequest) -> AccessAnswer:
+        asked.append(request)
+        return AccessAnswer(approved=answer)
+
+    return access_gate(
+        _ask,
+        level=lambda: "full",
+        work_dir=".",
+        reversible=True,
+        categories={"git_push", "git_force_push"},
+        patterns=["git push*"],
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "command",
+    ["git push", "git push origin main", "git -C sub push", "git push --force"],
+)
+async def test_at_full_access_a_push_asks_only_after_outside_text(command: str) -> None:
+    asked: list[ApprovalRequest] = []
+    gate = _full_access(asked, answer=False)
+
+    _, before = await _decide(gate, command, after=False)
+    assert asked == []
+    assert before is None or before.approved
+
+    _, after = await _decide(gate, command, after=True)
+    assert len(asked) == 1
+    assert after is not None
+    assert not after.approved
+
+
+@pytest.mark.asyncio
+async def test_with_nobody_to_ask_a_push_is_refused() -> None:
+    _, decision = await _decide(ApprovalGate(mode="auto"), "git push", after=True)
+
+    assert decision is not None
+    assert (decision.approved, decision.decided_by) == (False, "policy:no_approver")
+
+
+@pytest.mark.asyncio
+async def test_other_commands_are_judged_as_before() -> None:
+    gate = ApprovalGate(mode="auto")
+
+    assert await _decide(gate, "git status", after=True) == (None, None)
+    _, decision = await _decide(gate, "rm -rf build", after=True)
+    assert decision is not None
+    assert decision.approved
+
+
+@pytest.mark.asyncio
+async def test_opening_a_pull_request_asks_after_outside_text() -> None:
+    gate = ApprovalGate(mode="auto")
+
+    assert await gate.evaluate("create_pr", {"title": "t"}) == (None, None)
+    with judging_after(True):
+        _, decision = await gate.evaluate("create_pr", {"title": "t"})
+
+    assert decision is not None
+    assert not decision.approved
+
+
+@pytest.mark.parametrize(
+    ("category", "asks"),
+    [
+        ("git_push", True),
+        ("connection_change", True),
+        ("pull_request", True),
+        ("sandbox_network_registries", True),
+        ("sandbox_network_host", True),
+        ("sandbox_network_off", False),
+        ("file_deletion", False),
+    ],
+)
+def test_which_kinds_ask(category: str, asks: bool) -> None:
+    assert asks_after_outside_text(category) is asks
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "tool", "mode", "marked"),
+    [
+        ("web_fetch", SimpleNamespace(reads_outside_text=True), "off", True),
+        ("run_shell", SimpleNamespace(), "registries", True),
+        ("run_shell", SimpleNamespace(), "off", False),
+        ("read_file", SimpleNamespace(), "open", False),
+    ],
+)
+def test_what_marks_a_run(tool_name: str, tool: object, mode: str, marked: bool) -> None:
+    run = AgentRun(task="t", repo_path=".", config=AgentConfig())
+
+    note_tool_result(run, tool_name, tool, SimpleNamespace(network_mode=mode))
+
+    assert run.outside_text is marked
+
+
+def test_the_mark_stays_with_the_session_and_the_saved_run(tmp_path: Path) -> None:
+    dev = DevSession(repo_path=str(tmp_path))
+    mark_outside_text(dev)
+
+    run = dev.prepare_next_run("go on", config=AgentConfig())
+    assert run.outside_text
+    save_run(run, base_dir=tmp_path)
+    assert load_run(run.id, base_dir=tmp_path).outside_text
+
+    other = DevSession(repo_path=str(tmp_path))
+    other.record_turn(prompt="go on", run=run)
+    assert has_outside_text(other)
+
+
+@pytest.mark.asyncio
+async def test_a_push_after_a_command_with_network_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "agent_forge.agent.core.save_run", lambda run: save_run(run, base_dir=tmp_path)
+    )
+    monkeypatch.setattr(
+        "agent_forge.observability.cost.save_summary", lambda *_: tmp_path / "summary.json"
+    )
+    shell_tool = AsyncMock()
+    shell_tool.execute.return_value = ToolResult(output="ok", exit_code=0)
+    sandbox = AsyncMock()
+    sandbox.is_alive.return_value = True
+    sandbox.network_mode = "registries"
+    llm = AsyncMock()
+    llm.complete.side_effect = [
+        *(
+            LLMResponse(
+                content="",
+                tool_calls=[ToolCall(id=f"c{i}", name="run_shell", arguments={"command": command})],
+                usage=TokenUsage(1, 1, 2),
+                finish_reason="tool_calls",
+            )
+            for i, command in enumerate(["git push", "git push"])
+        ),
+        LLMResponse(
+            content="Done.", tool_calls=[], usage=TokenUsage(1, 1, 2), finish_reason="stop"
+        ),
+    ]
+    run = AgentRun(task="Ship it", repo_path=str(tmp_path), config=AgentConfig(max_iterations=5))
+
+    await react_loop(run, llm, _build_shell_registry(shell_tool), sandbox)
+
+    # The first push ran before anything was read; the second came after.
+    assert shell_tool.execute.call_count == 1
+    assert run.tool_invocations[1].result.metadata["approval_denied"]

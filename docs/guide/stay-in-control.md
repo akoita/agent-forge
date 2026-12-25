@@ -25,6 +25,14 @@ The level is saved with the chat. Only you can change it.
 
 Be careful with **Full access**. Text the agent reads, such as a web page or a file from someone else, can contain instructions meant to mislead it. With the internet open, it could send your files out.
 
+## After the agent reads outside text
+
+Once the agent has read something from outside your project, it asks more for the rest of the chat. Outside text is a web page or search, a connected service, an MCP server, or the output of a command run with the internet open.
+
+It then asks you before it opens the internet or pushes, whatever the level and whatever you allowed before. If nobody can answer, the request is refused.
+
+This covers what the agent asks for, not every connection: while the internet is already open, a program it runs can still use it. A chat started by the Super-Agent from such a chat does not carry this over yet.
+
 ## Answer a request
 
 ![A request to run "rm README.md", with four answers](images/approval.png)

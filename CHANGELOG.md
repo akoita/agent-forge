@@ -13,6 +13,9 @@ All notable changes to Agent Forge are documented in this file.
 ### Fixed
 - **Typed commands are checked:** text an agent types into a running terminal session is checked like any other command.
 
+### Changed
+- **More questions after outside text ([guide](docs/guide/stay-in-control.md#after-the-agent-reads-outside-text)):** once an agent has read a web page, a connected service, an MCP server or the output of a command run with the internet open, it asks you before it opens the internet or pushes, at every level. With nobody to answer, the request is refused.
+
 ## [0.25.3] - 2026-12-25
 
 ### Security

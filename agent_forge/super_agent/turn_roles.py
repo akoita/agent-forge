@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.llm.base import Role
+from agent_forge.outside_text import METADATA_KEY
 
 if TYPE_CHECKING:
     from agent_forge.agent.session import DevSession
@@ -25,7 +26,6 @@ SUPERVISOR_PROMPT_OPENING = "You are the Super-Agent in Agent Forge"
 """How every supervisor system prompt starts; tells it apart from the Agent's."""
 
 _ROLES_KEY = "turn_roles"
-_OUTSIDE_TEXT_KEY = "read_outside_text"
 #: Session metadata Studio keeps the access answers in; the terminal shares it.
 _ACCESS_KEY = "acp"
 _CATEGORIES_KEY = "supervisor_categories"
@@ -121,15 +121,10 @@ def keep_supervisor_categories(dev: DevSession, categories: set[str]) -> None:
     }
 
 
-def mark_outside_text(dev: DevSession) -> None:
-    """Remember that this chat holds text from a connected service (RFC 012)."""
-    dev.metadata[_OUTSIDE_TEXT_KEY] = True
-
-
 def landing_needs_answer(dev: DevSession, default_role: str) -> bool:
     """Whether landing work must ask each time, at every access level.
 
     True once the chat holds text the Super-Agent did not write and the user did
     not either: an Agent turn's pages and output, or a connected service's answer.
     """
-    return bool(dev.metadata.get(_OUTSIDE_TEXT_KEY)) or AGENT_ROLE in turn_roles(dev, default_role)
+    return bool(dev.metadata.get(METADATA_KEY)) or AGENT_ROLE in turn_roles(dev, default_role)

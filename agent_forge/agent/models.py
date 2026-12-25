@@ -134,6 +134,8 @@ class AgentRun:
     task_images: list[ImageContent] = field(default_factory=list)
     #: Actions refused in this run; not a constructor argument.
     refusals: Refusals = field(default_factory=Refusals, init=False)
+    #: The run holds text from outside the project; not a constructor argument.
+    outside_text: bool = field(default=False, init=False)
 
 
 def _zero_usage() -> TokenUsage:
