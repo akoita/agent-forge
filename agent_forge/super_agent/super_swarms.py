@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from agent_forge.agent.session import SessionStore
 from agent_forge.config import load_config
 from agent_forge.observability.cost import lookup_model_pricing
 from agent_forge.orchestration.events import Event, EventType
@@ -37,6 +38,7 @@ from agent_forge.orchestration.super_swarm import (
     SwarmUsage,
     split_order,
 )
+from agent_forge.orchestration.thread_outside_text import carried_from
 from agent_forge.orchestration.worktree import WorktreeError, WorktreeManager
 from agent_forge.super_agent.ownership import acts_on_threads, runs_elsewhere, spawn_holding
 from agent_forge.super_agent.super_threads import ThreadError, ThreadService
@@ -472,6 +474,8 @@ class SwarmService(SwarmFanInMixin):
         """
         member = swarm.members[index]
         metadata: dict[str, Any] = {
+            # A later member can be given what earlier ones reported.
+            **carried_from(self._member_tickets(ledger, swarm), SessionStore()),
             "swarm_id": swarm.swarm_id,
             "swarm_role": member.role,
             "swarm_member": index + 1,
@@ -774,7 +778,10 @@ class SwarmService(SwarmFanInMixin):
                 provider=first.provider,
                 model=first.model,
                 source="swarm",
-                metadata={"swarm_fix_of": swarm.swarm_id},
+                metadata={
+                    "swarm_fix_of": swarm.swarm_id,
+                    **carried_from(self._member_tickets(ledger, swarm), SessionStore()),
+                },
             )
             ledger = await asyncio.to_thread(self._load, root)
             swarm = ledger.update_swarm(

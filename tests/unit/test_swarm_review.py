@@ -10,6 +10,7 @@ import pytest
 from agent_forge.agent.subagent import build_read_only_registry
 from agent_forge.orchestration.super_agent import TicketKind, TicketState
 from agent_forge.orchestration.super_agent_store import load_super_ledger
+from agent_forge.outside_text import METADATA_KEY, judging_after
 from agent_forge.super_agent.super_swarms import SwarmError, SwarmService
 from agent_forge.super_agent.super_threads import ThreadService
 from agent_forge.super_agent.swarm_review import (
@@ -249,6 +250,23 @@ def test_report_becomes_one_fix_thread(repo: Path) -> None:
         assert fix["title"] == "Fix: Review"
         with pytest.raises(SwarmError):
             await swarms.start_fix_thread(repo, item["id"])
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("member_read", [True, False])
+def test_threads_started_from_a_marked_members_report_are_marked(
+    repo: Path, member_read: bool
+) -> None:
+    async def scenario() -> None:
+        texts = {"correctness review": _CLAIMS, "Check": '{"verdict": "holds", "reason": "ok"}'}
+        threads, swarms = _services(_Readers(), texts)
+        with judging_after(member_read):
+            item = await _review(swarms, repo, ["correctness"])
+        done = await swarms.start_fix_thread(repo, item["id"])
+
+        fix = threads.ledger(repo).get_ticket(done["selection"]["thread_id"])
+        assert bool(fix.metadata.get(METADATA_KEY)) is member_read
 
     asyncio.run(scenario())
 
