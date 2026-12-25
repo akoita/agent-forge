@@ -33,6 +33,7 @@ All notable changes to Agent Forge are documented in this file.
 - **Typed commands are checked:** text an agent types into a running terminal session is checked like any other command.
 
 ### Changed
+- **Threads remember outside text too ([guide](docs/guide/stay-in-control.md#after-the-agent-reads-outside-text)):** a thread started or messaged from a chat that read outside text asks as that chat does, and a chat that reads such a thread's report does too.
 - **Fewer repeated questions about new files ([guide](docs/guide/stay-in-control.md#answer-a-request)):** after you leave new editor settings or hooks out 3 times in one turn, more of them stay out without a question, and the turn receipt lists them.
 - **More questions after outside text ([guide](docs/guide/stay-in-control.md#after-the-agent-reads-outside-text)):** once an agent has read a web page, a connected service, an MCP server or the output of a command run with the internet open, it asks you before it opens the internet or pushes, at every level. With nobody to answer, the request is refused.
 

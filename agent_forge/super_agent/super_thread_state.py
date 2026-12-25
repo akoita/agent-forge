@@ -187,6 +187,10 @@ class _ThreadRuntime:
     progress_at: float = 0.0
     steps: int = 0
     pending_notes: list[str] = field(default_factory=list)
+    #: A message for this thread came from a run that had read outside text.
+    notes_outside: bool = False
+    #: The folder's network setting when the run started.
+    run_network: str = "off"
     error: str = ""
     provider: str | None = None
     model: str | None = None
@@ -212,6 +216,16 @@ class _ThreadRuntime:
     declined_hosts: list[str] = field(default_factory=list)
     #: A host request of this attempt was declined, or nobody answered it in time.
     host_refused: bool = False
+
+    def started_with(self, network: str) -> str:
+        """Keep the network setting this run starts with, and return it."""
+        self.run_network = network
+        return network
+
+    @property
+    def can_reach_hosts(self) -> bool:
+        """Whether this run started with a network or the user allowed it hosts."""
+        return self.run_network != "off" or bool(self.allowed_hosts)
 
     @property
     def live(self) -> bool:
