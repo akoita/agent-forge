@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from agent_forge.agent.refusals import CHILD_STOP_KEY
 from agent_forge.tools.base import Tool, ToolResult
 
 if TYPE_CHECKING:
@@ -105,5 +106,6 @@ class SpawnSubagentTool(Tool):
                 "files_modified": list(result.files_modified),
                 "branch": result.branch,
                 "read_outside_text": result.outside_text,
+                CHILD_STOP_KEY: result.refusal_stop,
             },
         )

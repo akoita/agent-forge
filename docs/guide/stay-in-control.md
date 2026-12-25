@@ -71,7 +71,8 @@ After 3 refused steps in a row, or 20 in one turn, the turn stops and says why. 
 - With nobody there to answer, the run stops at the third refused step.
 - **Leave them out** is not a refused step, and **Keep in the project** does not start the count over.
 - A thread that stopped this way is continued by you, not by the Super-Agent.
-- Calls made inside Code Mode are not counted yet.
+- Inside Code Mode, each refused call of a script counts.
+- A subagent that stops this way stops the turn too.
 
 **Allow package downloads?** means the agent needs the internet to install something your project uses. It opens only the usual package registries. While the internet is on, a line above the prompt box says so and has **Turn off**.
 
