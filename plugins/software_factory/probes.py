@@ -86,7 +86,7 @@ def sandbox_runner(timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS) -> ProbeRunne
             network_mode="off",
             timeout_seconds=timeout_seconds,
         )
-        sandbox = create_sandbox(config)
+        sandbox = create_sandbox(config, repo_path=str(tree))
         await sandbox.start(str(tree), config)
         try:
             result = await sandbox.exec(command, timeout_seconds=timeout_seconds)
