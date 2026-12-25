@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from agent_forge import held_files
 from agent_forge.acp.server import _METHOD_ACTIONS
 from agent_forge.acp.server_people import FORBIDDEN_ERROR
 from agent_forge.people import Person, Revoked
@@ -547,4 +548,68 @@ async def test_a_two_person_kind_is_asked_even_when_the_level_or_an_old_answer_a
     assert done["result"]["_meta"]["agentForge"]["approvals"][0]["decision"] == "nobody_to_ask"
     assert not _asked(ben)
     await owner.close()
+    await ben.close()
+
+
+async def test_only_the_owner_decides_about_held_files(tmp_path: Path) -> None:
+    bridge = _Bridge(tmp_path)
+    owner, ben, session_id = await _shared(bridge, tmp_path, _Guest("Ben", "collaborator"))
+    (tmp_path / ".vscode").mkdir()
+    (tmp_path / ".vscode/tasks.json").write_text("{}")
+    held, _ = held_files.hold(tmp_path, [".vscode"])
+    assert held is not None
+    ask = {"sessionId": session_id, "id": held.id, "action": "keep"}
+
+    assert _refusal(await ben.call("_agentforge/held_files", ask)) == (FORBIDDEN_ERROR, "admin")
+    assert not (tmp_path / ".vscode").exists()
+    assert "error" in await owner.call("_agentforge/held_files", {**ask, "action": "run"})
+    assert "error" in await owner.call("_agentforge/held_files", {**ask, "id": "../x"})
+    shown = await owner.call("_agentforge/held_files", {**ask, "action": "show"})
+    assert shown["result"]["content"] == {".vscode/tasks.json": "{}"}
+    refused = await ben.call("_agentforge/held_files", {**ask, "action": "show"})
+    assert _refusal(refused) == (FORBIDDEN_ERROR, "admin")
+    kept = await owner.call("_agentforge/held_files", ask)
+    assert kept["result"] == {"id": held.id, "paths": [".vscode/tasks.json"]}
+    assert (tmp_path / ".vscode/tasks.json").read_text() == "{}"
+    assert "error" in await owner.call("_agentforge/held_files", ask)
+
+
+async def test_only_the_owner_is_asked_about_editor_settings(tmp_path: Path) -> None:
+    ben = _Guest("Ben", "collaborator")
+    ben.person = Person(id="ben", name="Ben", role="collaborator", ceiling="full")
+    bridge, owner, other, turn = await _ask_for(tmp_path, "touch .vscode/tasks.json", ben)
+    owner.answer(await owner.request("session/request_permission"), "allow_once")
+    await owner.reply(turn)
+    assert bridge.allowed == [True]
+    assert not any(m.get("method") == "session/request_permission" for m in other.received)
+    await owner.close()
+    await other.close()
+
+
+async def test_editor_settings_wait_when_the_owner_cannot_be_asked(tmp_path: Path) -> None:
+    write = "touch .vscode/tasks.json"
+    # Two people are asked for, and only the owner may answer: nobody can settle it.
+    bridge, owner, ben, turn = await _ask_for(
+        tmp_path / "two",
+        write,
+        _Guest("Ben", "collaborator"),
+        two_person=frozenset({"protected_path_write"}),
+    )
+    await owner.reply(turn)
+    assert bridge.allowed == [False]
+    await owner.close()
+    await ben.close()
+
+    # Ben drives and the owner has left.
+    (tmp_path / "away").mkdir()
+    bridge = _Bridge(tmp_path / "away")
+    bridge.approval_mode, bridge.command = "prompt", write
+    bridge.go_on.set()
+    owner, ben, session_id = await _shared(bridge, tmp_path / "away", _Guest("Ben", "collaborator"))
+    await owner.close()
+    done = await ben.call("session/prompt", _prompt(session_id, "do it"))
+    assert bridge.allowed == [False]
+    approvals = done["result"]["_meta"]["agentForge"]["approvals"]
+    assert [row["decision"] for row in approvals] == ["nobody_to_ask"]
+    assert not any(m.get("method") == "session/request_permission" for m in ben.received)
     await ben.close()

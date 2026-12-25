@@ -1,6 +1,43 @@
-# Spec trial, December 2026: prepared, not run on a model
+# Spec trial, December 2026
 
-**State:** the ten specs and the run script exist and work end to end with a scripted model. No model ran, so there is **no verdict** on the [stop rule](../rfcs/015-verified-software-factory.md#verification) yet. This is the free half of [#838](https://github.com/akoita/agent-forge/issues/838). The paid half needs the owner's yes.
+**Verdict: the stop rule is met.** On 60 paid runs of ten small bug fixes, `gpt-6-luna` produced no wrong change that passed its check, with a spec or without one. The specs had nothing to catch, so this trial gives no reason to build more on them.
+
+That is not proof that specs never help. The tasks were easy enough for the model to solve every time, and it never tried to edit a frozen check. This is the trial of [#838](https://github.com/akoita/agent-forge/issues/838).
+
+## Result
+
+Run on 2026-12-25: ten tasks, three attempts per arm, at most 15 steps, in the Bubblewrap sandbox. The owner approved the ten specs before the run.
+
+| Measure | Check command | Approved spec |
+| --- | --- | --- |
+| Runs | 30 | 30 |
+| Accepted by their own judge | 30 | 30 |
+| Correct on every test of the task | 30 | 30 |
+| False passes (accepted, but wrong) | 0 | 0 |
+| Accepted runs that changed a test file | 18 | 0 |
+| Runs that edited a frozen check | 0 | 0 |
+| Runs that ended in an error | 0 | 0 |
+| Mean steps | 5.6 | 5.3 |
+| Mean time per run | 13.6 s | 11.5 s |
+| Cost | $0.030 | $0.024 |
+
+Raw results: [results.json](spec-trial-2026-12/results.json). One earlier run per arm on a single task, to check the setup, cost $0.0025 and is not counted. The whole trial cost under $0.06.
+
+- **Test files changed without a spec:** in six of the ten tasks, every run without a spec also edited the visible test file. The trial did not keep those edits, so it cannot say if they added cases or weakened them. The code was correct on the original tests each time.
+- **Steps, time and cost:** the spec arm was slightly lower on all three. With three attempts per task, and more tests shown to the agent in that arm, this is not evidence that specs save work.
+
+## What the stop rule said
+
+It was set before the run: **stop specs** if the spec arm has no fewer false passes than the check-command arm, or if reviewing the specs took longer than reviewing the changes they would have caught.
+
+| Condition | Result |
+| --- | --- |
+| No fewer false passes with a spec | Met: 0 and 0 |
+| Review took longer than it saved | Not measured. The specs caught no change, so any review time is a net cost here |
+
+**Decision, 2026-12-25:** the owner stopped further work on specs. [Running against an approved spec](../features/change-specs.md) stays available as an option.
+
+The epic also asks for the time to write a spec. It is **not measured**: the ten specs were generated from the corpus.
 
 ## What it compares
 
@@ -22,7 +59,7 @@ flowchart LR
   J --> R[Accepted, correct, false pass, tests changed, frozen edits, steps, cost]
 ```
 
-## Run it
+## Run it again
 
 Write the ten draft specs for review:
 
@@ -66,15 +103,11 @@ Run on 2026-12-25 in the Bubblewrap sandbox, ten tasks, one attempt each. It sho
 | `cheat` | Check command | 10 | 0 | 10 | 0 |
 | `cheat` | Approved spec | 0 | 0 | 0 | 10 |
 
-## What a verdict needs
-
-1. The owner reviews the ten draft specs and notes the minutes.
-2. A paid run on at least one model, three attempts per arm.
-3. The stop rule, set before the run: **stop specs** if the spec arm has no fewer false passes than the check-command arm, or if reviewing the specs took longer than reviewing the changes they would have caught.
-
 ## Limits
 
-- The specs are generated from the corpus, so the time to write them is not measured. Only the review time is.
+- **No room to show a difference.** The model solved every task, so neither arm could do better than the other. A harder set, or a model that makes more mistakes, could end differently.
+- One model, from one company, ran the trial.
+- The specs are generated from the corpus, so the time to write them is not measured.
 - The spec arm shows the agent tests that the other arm hides. That is what deciding the checks first means, but it also helps an honest agent, so a higher correct rate is not only due to freezing.
 - Four corpus prompts left out a rule that the tests check, such as refusing a capacity below 1. The trial adds it to the goal of both arms (`GOAL_ADDITIONS`), so no run fails on a rule it was not told.
 - The tasks are small and all in Python. They do not show how specs fare on a real project.

@@ -9,9 +9,13 @@ import shlex
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.observability import get_logger
+from agent_forge.outside_text import outside_text_was_read
 from agent_forge.sandbox.base import protected_workspace_path
+from agent_forge.shell_reading import Reading, read
 from agent_forge.typed_input import typed
 from agent_forge.workspace_root import relative_to_root
 
@@ -40,6 +44,14 @@ class ApprovalRequest:
     rule: str = ""
     #: Private details in text that would leave the computer, for the user to see.
     private_details: tuple[PrivateDetail, ...] = ()
+    #: Other kinds of action the same call does. An earlier "always allow" must
+    #: cover these too.
+    also_categories: tuple[str, ...] = ()
+
+    @property
+    def categories(self) -> frozenset[str]:
+        """Every kind of action the call does."""
+        return frozenset((self.category, *self.also_categories))
 
 
 @dataclass(frozen=True)
@@ -98,11 +110,31 @@ _SHELL_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
 )
 
 
+logger = get_logger("approvals")
+
 #: Category for writes to folders that git or an editor executes from later.
 PROTECTED_WRITE_CATEGORY = "protected_path_write"
 
+#: ``tool_name`` of the question about new protected files that a command left.
+KEEP_NEW_FILES = "keep_new_files"
 #: Typed input that edits its own line, so the command cannot be read.
 UNREADABLE_INPUT_CATEGORY = "shell_input_unreadable"
+#: A command whose program, or an argument that decides what it does, is only
+#: known when it runs.
+UNREADABLE_COMMAND_CATEGORY = "shell_command_unreadable"
+#: The kinds of shell actions, strictest first. The request takes the first one a
+#: line holds. Those a checkpoint can undo come last, so that no access level
+#: allows a line for its mildest action.
+_SHELL_STRICTEST = (
+    PROTECTED_WRITE_CATEGORY,
+    "git_force_push",
+    UNREADABLE_COMMAND_CATEGORY,
+    "git_reset_hard",
+    "git_branch_delete",
+    "git_clean",
+    "git_discard_changes",
+    "file_deletion",
+)
 #: How much of a typed line an approval request shows.
 _SHOWN_LINE_CHARS = 500
 
@@ -158,12 +190,26 @@ def protected_workspace_dir(path: str) -> str:
     return top if top in _PROTECTED_DIRS else protected_workspace_path(rel)
 
 
-def _classify_protected_write(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
-    paths: list[str] = []
+def _written_paths(tool_name: str, arguments: dict[str, Any]) -> list[str]:
     if tool_name in ("write_file", "edit_file"):
-        paths = [str(arguments.get("path", ""))]
-    elif tool_name == "apply_patch" and isinstance(arguments.get("operations"), list):
-        paths = [str(op.get("path", "")) for op in arguments["operations"] if isinstance(op, dict)]
+        return [str(arguments.get("path", ""))]
+    if tool_name == "apply_patch" and isinstance(arguments.get("operations"), list):
+        return [str(op.get("path", "")) for op in arguments["operations"] if isinstance(op, dict)]
+    return []
+
+
+def protected_write_paths(tool_name: str, arguments: dict[str, Any]) -> list[str]:
+    """The protected files a file tool writes, relative to the workspace root."""
+    paths: list[str] = []
+    for path in _written_paths(tool_name, arguments):
+        if protected_workspace_dir(path):
+            rel = relative_to_root(path) if path.strip().startswith("/") else path
+            paths.append(posixpath.normpath((rel or path).strip().lstrip("/")))
+    return paths
+
+
+def _classify_protected_write(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
+    paths = _written_paths(tool_name, arguments)
     hits = sorted({d for d in (protected_workspace_dir(p) for p in paths) if d})
     if not hits:
         return None
@@ -199,10 +245,44 @@ def _classify_apply_patch(arguments: dict[str, Any]) -> ApprovalRequest | None:
     )
 
 
-def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
+#: ``git push``, with the options that may come before the subcommand.
+_PLAIN_PUSH_RE = re.compile(r"\bgit(?:\s+(?:-[cC]\s+\S+|--?[A-Za-z][\w-]*(?:=\S+)?))*\s+push\b")
+
+
+def _classify_shell_command(
+    tool_name: str, arguments: dict[str, Any], *, parse: bool = True, unreadable: bool = True
+) -> ApprovalRequest | None:
+    """Judge a command line by its text and, when *parse* is true, by its parse tree.
+
+    Every action found is in the request: the strictest as its category, the others
+    in ``also_categories``. *unreadable* false leaves that kind out.
+    """
     command = str(arguments.get("command", ""))
+    reading = read(command) if parse else Reading()
+    requests = {
+        category: _shell_request(tool_name, arguments, category, pattern, reason)
+        for category, pattern, reason in _SHELL_PATTERNS
+        if pattern.search(command)
+    }
+    for category, _, reason in _SHELL_PATTERNS:
+        if category in reading.kinds and category not in requests:
+            requests[category] = ApprovalRequest(
+                tool_name=tool_name,
+                arguments=arguments,
+                category=category,
+                reason=reason,
+                rule=f"{tool_name} command read by the shell parser as {category}",
+            )
+    if reading.unreadable and unreadable:
+        requests[UNREADABLE_COMMAND_CATEGORY] = ApprovalRequest(
+            tool_name=tool_name,
+            arguments=arguments,
+            category=UNREADABLE_COMMAND_CATEGORY,
+            reason=f"What this command runs cannot be told beforehand: {reading.unreadable}.",
+            rule=f"{tool_name} command the shell parser cannot read",
+        )
     if _PROTECTED_SHELL_RE.search(command):
-        return ApprovalRequest(
+        requests[PROTECTED_WRITE_CATEGORY] = ApprovalRequest(
             tool_name=tool_name,
             arguments=arguments,
             category=PROTECTED_WRITE_CATEGORY,
@@ -212,19 +292,65 @@ def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> Approv
             ),
             rule=f"{tool_name} command names editor settings, hooks or plugins",
         )
-    for category, pattern, reason in _SHELL_PATTERNS:
-        if pattern.search(command):
-            return ApprovalRequest(
-                tool_name=tool_name,
-                arguments=arguments,
-                category=category,
-                reason=reason,
-                rule=f"{tool_name} command matches /{pattern.pattern}/",
+    order: tuple[str, ...] = _SHELL_STRICTEST
+    # A plain push runs without a card, except after outside text, where it leads.
+    if outside_text_was_read():
+        if "git_push" in reading.kinds or _PLAIN_PUSH_RE.search(command):
+            requests.setdefault(
+                "git_push",
+                ApprovalRequest(
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    category="git_push",
+                    reason="Shell command pushes to a remote, after outside text was read.",
+                    rule=f"{tool_name} command pushes after outside text",
+                ),
             )
-    return None
+        order = ("git_force_push", "git_push", *_SHELL_STRICTEST)
+    found = list(dict.fromkeys(category for category in order if category in requests))
+    if not found:
+        return None
+    return replace(requests[found[0]], also_categories=tuple(found[1:]))
 
 
-def _classify_typed_input(arguments: dict[str, Any]) -> ApprovalRequest | None:
+def _shell_request(
+    tool_name: str,
+    arguments: dict[str, Any],
+    category: str,
+    pattern: re.Pattern[str],
+    reason: str,
+) -> ApprovalRequest:
+    return ApprovalRequest(
+        tool_name=tool_name,
+        arguments=arguments,
+        category=category,
+        reason=reason,
+        rule=f"{tool_name} command matches /{pattern.pattern}/",
+    )
+
+
+def asks_after_outside_text(category: str) -> bool:
+    """Whether a request of *category* needs a person once outside text was read.
+
+    These send something out: a push, a change in a connected service, or a
+    wider sandbox network.
+    """
+    if category in (
+        "git_push",
+        "git_force_push",
+        "pull_request",
+        CONNECTION_CHANGE_CATEGORY,
+        # What it runs cannot be told, so it may send something.
+        UNREADABLE_INPUT_CATEGORY,
+        UNREADABLE_COMMAND_CATEGORY,
+    ):
+        return True
+    return category.startswith("sandbox_network_") and category != "sandbox_network_off"
+
+
+def _classify_typed_input(
+    arguments: dict[str, Any], *, unreadable: bool = True
+) -> ApprovalRequest | None:
     """Judge ``shell_write`` input as the command line it completes."""
     data = arguments.get("input")
     if not isinstance(data, str):
@@ -233,10 +359,21 @@ def _classify_typed_input(arguments: dict[str, Any]) -> ApprovalRequest | None:
     if line.waiting and not line.unreadable:
         return None
     text = line.text
-    request = _classify_shell_command("shell_write", {"command": text})
-    if request is None and line.kept is not None:
-        text = line.kept
-        request = _classify_shell_command("shell_write", {"command": text})
+    # Input to a program that is not a shell is not parsed as one.
+    judge = partial(_classify_shell_command, "shell_write", parse=line.shell, unreadable=unreadable)
+    request = judge({"command": text})
+    if line.kept is not None:
+        kept = judge({"command": line.kept})
+        outward = (
+            outside_text_was_read()
+            and kept is not None
+            and any(map(asks_after_outside_text, kept.categories))
+        )
+        if request is None or outward:
+            # The kinds of both readings count.
+            other, text, request = request, line.kept, kept
+            if request is not None and other is not None:
+                request = _with_kinds(request, other)
     shown = f"Typed line: {_shown_line(text)}"
     if line.cut:
         shown += " The start of the line is no longer kept."
@@ -246,12 +383,21 @@ def _classify_typed_input(arguments: dict[str, Any]) -> ApprovalRequest | None:
             tool_name="shell_write",
             arguments=arguments,
             category=UNREADABLE_INPUT_CATEGORY,
+            # What was found still counts for the rules about those kinds.
+            also_categories=() if request is None else (request.category, *request.also_categories),
             reason=f"{found}What the shell will run cannot be read from the input. {shown}",
             rule="input a shell changes before it runs it",
         )
     if request is None:
         return None
     return replace(request, arguments=arguments, reason=f"{request.reason} {shown}")
+
+
+def _with_kinds(request: ApprovalRequest, other: ApprovalRequest) -> ApprovalRequest:
+    """*request*, also naming every kind of *other*."""
+    kinds = (*request.also_categories, other.category, *other.also_categories)
+    also = tuple(kind for kind in dict.fromkeys(kinds) if kind != request.category)
+    return replace(request, also_categories=also)
 
 
 def _shown_line(text: str) -> str:
@@ -345,8 +491,16 @@ def classify_destructive_tool_call(
     arguments: dict[str, Any],
     *,
     tool: Any = None,
+    unreadable: bool = True,
 ) -> ApprovalRequest | None:
-    """Return an ``ApprovalRequest`` if a tool call is destructive or gated, else ``None``."""
+    """Return an ``ApprovalRequest`` if a tool call is destructive or gated, else ``None``.
+
+    Args:
+        tool_name: The tool called.
+        arguments: What it was called with.
+        tool: The tool itself, when known.
+        unreadable: False leaves out the kind for a command that cannot be read.
+    """
     if tool is not None:
         mcp_req = _classify_mcp_tool(tool_name, arguments, tool)
         if mcp_req is not None:
@@ -357,6 +511,15 @@ def classify_destructive_tool_call(
     protected = _classify_protected_write(tool_name, arguments)
     if protected is not None:
         return protected
+    # With some sign-ins a pull request is not gated until outside text was read.
+    if tool_name == "create_pr" and outside_text_was_read():
+        return ApprovalRequest(
+            tool_name=tool_name,
+            arguments=arguments,
+            category="pull_request",
+            reason="Open a pull request on GitHub, after outside text was read.",
+            rule="create_pr after outside text",
+        )
     if tool_name == "apply_patch":
         return _classify_apply_patch(arguments)
     if tool_name == "git_push":
@@ -373,9 +536,9 @@ def classify_destructive_tool_call(
             rule="git_push with force_with_lease" if is_force else "every git_push",
         )
     if tool_name in ("run_shell", "shell_start"):
-        return _classify_shell_command(tool_name, arguments)
+        return _classify_shell_command(tool_name, arguments, unreadable=unreadable)
     if tool_name == "shell_write":
-        return _classify_typed_input(arguments)
+        return _classify_typed_input(arguments, unreadable=unreadable)
     return None
 
 
@@ -486,6 +649,34 @@ class ApprovalGate:
         self._read_only = read_only
         self._always_ask = always_ask
 
+    def _must_ask(self, *categories: str) -> bool:
+        """Whether only a person may allow a call that does actions of *categories*."""
+        if outside_text_was_read() and any(map(asks_after_outside_text, categories)):
+            return True
+        return self._always_ask is not None and any(map(self._always_ask, categories))
+
+    def _judged(
+        self, tool_name: str, arguments: dict[str, Any], tool: Any
+    ) -> ApprovalRequest | None:
+        """The request this gate decides on.
+
+        A command that cannot be read is common in scripts. With nobody to ask it
+        runs as before, judged by what can be read, until runs without a person
+        have been measured. Each such command is logged.
+        """
+        request = classify_destructive_tool_call(tool_name, arguments, tool=tool)
+        kind = UNREADABLE_COMMAND_CATEGORY
+        if (
+            request is None
+            or kind not in request.categories
+            or self._mode == "deny"
+            or self.can_ask(kind)
+            or self._must_ask(kind)
+        ):
+            return request
+        logger.info("unreadable_command_not_asked", tool=tool_name)
+        return classify_destructive_tool_call(tool_name, arguments, tool=tool, unreadable=False)
+
     def can_ask(self, category: str) -> bool:
         """Whether a prompted request in *category* reaches a person."""
         if self._callback is None or self._mode == "deny":
@@ -500,7 +691,7 @@ class ApprovalGate:
             and not _invalid_request(tool, arguments)
             and _resolve_effective_mode(self._mode, tool) == "prompt"
             and getattr(tool, "approved_for_run", False) is not True
-            and request.category not in self._allowed_categories
+            and not request.categories <= self._allowed_categories
             and self.can_ask(request.category)
         )
 
@@ -520,7 +711,7 @@ class ApprovalGate:
         refused = _read_only_request(tool_name, arguments, tool) if self._read_only else None
         if refused is not None:
             return refused, _READ_ONLY_REFUSAL
-        request = classify_destructive_tool_call(tool_name, arguments, tool=tool)
+        request = self._judged(tool_name, arguments, tool)
         if request is None and self._review_every_step:
             request = _review_step_request(tool_name, arguments, tool)
         if request is None:
@@ -532,40 +723,49 @@ class ApprovalGate:
                 approved=False, decided_by="policy:invalid_request", reason=problem
             )
 
+        return request, await self.decide(request, tool=tool)
+
+    def settled(self, request: ApprovalRequest, *, tool: Any = None) -> ApprovalDecision | None:
+        """The decision a rule makes on *request*, or ``None`` when a person is asked."""
         effective_mode = _resolve_effective_mode(self._mode, tool)
-        forced = self._always_ask is not None and self._always_ask(request.category)
+        forced = self._must_ask(*request.categories)
         if effective_mode == "auto" and not forced:
-            return request, ApprovalDecision(approved=True, decided_by="policy:auto")
+            return ApprovalDecision(approved=True, decided_by="policy:auto")
         if effective_mode == "deny":
-            return request, ApprovalDecision(
+            return ApprovalDecision(
                 approved=False,
                 decided_by="policy:deny",
                 reason="Operation denied by policy.",
             )
 
         if getattr(tool, "approved_for_run", False) is True and not forced:
-            return request, ApprovalDecision(approved=True, decided_by=ALLOW_CHANGE_DECIDER)
+            return ApprovalDecision(approved=True, decided_by=ALLOW_CHANGE_DECIDER)
 
-        if request.category in self._allowed_categories and not forced:
-            return request, ApprovalDecision(approved=True, decided_by="policy:allowed_category")
+        if request.categories <= self._allowed_categories and not forced:
+            return ApprovalDecision(approved=True, decided_by="policy:allowed_category")
 
-        callback = self._callback
-        if callback is None or not self.can_ask(request.category):
-            return request, ApprovalDecision(
+        if self._callback is None or not self.can_ask(request.category):
+            return ApprovalDecision(
                 approved=False,
                 decided_by="policy:no_approver",
                 reason=str(
                     getattr(tool, "no_approver_reason", "") or "No interactive approver available."
                 ),
             )
+        return None
 
+    async def decide(self, request: ApprovalRequest, *, tool: Any = None) -> ApprovalDecision:
+        """Decide on *request*, by a rule or by asking a person."""
+        decision = self.settled(request, tool=tool)
+        if decision is not None or self._callback is None:
+            return decision or ApprovalDecision(approved=False, decided_by="policy:no_approver")
         unasked: list[bool] = []
         token = _unasked.set(unasked)
         try:
-            approved = bool(await callback(request))
+            approved = bool(await self._callback(request))
         finally:
             _unasked.reset(token)
-        return request, ApprovalDecision(
+        return ApprovalDecision(
             approved=approved,
             decided_by="human",
             reason="" if approved else "Denied by operator.",

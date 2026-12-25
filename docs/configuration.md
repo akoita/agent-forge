@@ -20,7 +20,7 @@ A repository's own `agent-forge.toml` is read from a folder you may have just cl
 | --- | --- |
 | `providers.*`, `model_profiles.*` | `base_url`, `api_key_env`, `api_key_required` (and `http_referer` for providers) |
 | `mcp` | the whole section: stdio servers run on your machine |
-| `sandbox` | `backend`, `runtime`, `image_registry`, `extra_ro_binds`, `network_enabled`, `network_mode`, `allowed_egress_domains`, `published_ports`, `allow_local_servers`, `remote_*` |
+| `sandbox` | `backend`, `runtime`, `launcher`, `image_registry`, `extra_ro_binds`, `network_enabled`, `network_mode`, `allowed_egress_domains`, `published_ports`, `allow_local_servers`, `remote_*` |
 | `agent` | `approval_mode`, `system_prompt_path` |
 | `web` | `search_provider`, `search_url`, `search_api_key_env` |
 | `logging`, `queue`, `super_agent`, `skills`, `service` | `log_file`; `backend`, `redis_url`, `worktree_root`; `approval_mode`, `ledger_dir`, `worktree_root`; `extra_dirs`; `host`, `root_dir`, `auth_enabled`, `clients_path`, `allow_local_path_sources` |
@@ -43,6 +43,18 @@ trusted_projects = ["~/code/my-service"]
 ```bash
 export AGENT_FORGE_SECURITY_TRUSTED_PROJECTS="$HOME/code/my-service"
 ```
+
+### Protect more paths
+
+Agent Forge asks before it keeps new files in `.vscode`, `.idea` or the Git hooks, because programs on your computer run what these hold. Add the paths your own tools run, relative to a project's top folder:
+
+```toml
+# ~/.agent-forge/config.toml
+[security]
+protected_paths = [".envrc", ".husky"]
+```
+
+The list adds to the built-in one and cannot shorten it. Only your user config or the environment can set it; a project's own file is ignored. Patterns, absolute paths and `..` are refused. What happens to such files: [protected paths](configuration-recipes.md#protected-paths).
 
 ## Config File Format
 
@@ -82,6 +94,7 @@ judge_max_iterations = 8        # judge step cap (1..50)
 backend = "auto"                # native sandbox (bubblewrap), else Docker
 image = "agent-forge-sandbox:latest"
 runtime = ""                    # "runsc" runs Docker sandboxes under gVisor; see features/gvisor-runtime.md
+launcher = "bwrap"              # "forge": start Linux OS sandbox commands with forge-sandbox (experimental); see features/forge-sandbox.md
 # backend = "remote"            # microVM from a provider; see features/remote-sandbox.md
 remote_provider = ""            # "e2b" with backend = "remote"
 remote_template = ""            # provider template; "" uses its default
@@ -96,7 +109,7 @@ check_timeout_seconds = 1800    # longest the check of finished work, or one com
 network_enabled = false
 network_mode = ""               # "off", "registries", "allowlist" or "open"; see Network Modes
 allow_local_servers = false     # macOS: let servers listen on any port; user config only
-writable_cache_mounts = true
+writable_cache_mounts = true    # package cache of the native Linux sandbox; a Docker sandbox always has one
 # allowed_egress_domains = ["docs.python.org"]  # also the only hosts web tools may reach
 
 [web]                           # web_fetch / web_search: profiles with the "web" capability, and Studio's Super-Agent at Full access
@@ -363,7 +376,7 @@ export AGENT_FORGE_SERVICE_PORT=8000
 
 ### Experimental: the Rust sandbox launcher
 
-`AGENT_FORGE_FORGE_SANDBOX` is the path of the `forge-sandbox` binary (RFC-016, [#907](https://github.com/akoita/agent-forge/pull/907)). Only the sandbox evals use it today: `--backend forge` in the containment eval and `--right forge` in the differential eval. Sessions always use bubblewrap on Linux. Without the variable, the evals look for `forge-sandbox` on `PATH`.
+Set `launcher = "forge"` under `[sandbox]`, or `AGENT_FORGE_SANDBOX_LAUNCHER=forge`, and `forge-sandbox` starts each command of the Linux OS sandbox ([feature page](features/forge-sandbox.md)). Bubblewrap is the default, and the fallback when the binary is missing or cannot run. `AGENT_FORGE_FORGE_SANDBOX` is the full path of the binary; without it, Agent Forge uses the copy in the installed Linux wheel, and never searches `PATH`. A binary inside a project is not used. The sandbox evals use the same lookup: `--backend forge` in the containment eval and `--right forge` in the differential eval.
 
 ### Log output
 

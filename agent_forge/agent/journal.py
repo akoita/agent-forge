@@ -52,6 +52,7 @@ JournalEntryKind = Literal[
     "attempt_result",
     "hook_decision",
     "change_allowed_for_run",
+    "protected_files",
 ]
 
 
@@ -513,6 +514,8 @@ def _apply_recovered_artifacts(
             original_tests=latest_verification.get("original_tests"),
             spec=latest_verification.get("spec"),
             named_like_command=latest_verification.get("named_like_command"),
+            notes=[str(note) for note in latest_verification.get("notes") or []],
+            sandbox=latest_verification.get("sandbox"),
         )
     if run.contract_evaluation is None and latest_contract is not None:
         run.contract_evaluation = ContractEvaluation.model_validate(latest_contract)
@@ -566,6 +569,9 @@ def reconcile_run_from_journal(
 
     entries, _ = load_journal_entries(journal_path, allow_truncated_tail=True)
     _reconcile_messages(run, entries)
+    # The mark is never cleared, so one marked result is enough, even before a reset.
+    if any(e.kind == "action_result" and e.data.get("outside_text") is True for e in entries):
+        run.outside_text = True
     by_key, ordered_keys, ordered_call_ids = _reconcile_actions(run, entries)
     _reconcile_tokens_and_state(run, entries)
     return by_key, ordered_keys, ordered_call_ids

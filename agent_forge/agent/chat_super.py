@@ -22,6 +22,7 @@ from agent_forge.agent.runner import build_agent_config
 from agent_forge.agent.session import SessionStore
 from agent_forge.connections import ConnectionOptions
 from agent_forge.orchestration.super_agent_store import load_ticket_diff_files
+from agent_forge.outside_text import mark_outside_text
 from agent_forge.super_agent.shadow_repo import thread_root
 from agent_forge.super_agent.super_dispatch import run_admitted_tickets
 from agent_forge.super_agent.super_thread_state import ThreadError, ThreadSignInError
@@ -32,7 +33,6 @@ from agent_forge.super_agent.turn_roles import (
     SUPERVISOR_ROLE,
     keep_supervisor_categories,
     keep_turn_role,
-    mark_outside_text,
     supervisor_categories,
 )
 from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY

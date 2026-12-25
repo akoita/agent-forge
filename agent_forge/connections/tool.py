@@ -40,6 +40,7 @@ class ServiceTool(Tool):
     stop_grace_seconds = 5.0
 
     is_connection_tool = True
+    reads_outside_text = True
 
     def __init__(
         self,

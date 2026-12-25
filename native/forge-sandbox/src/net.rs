@@ -13,7 +13,7 @@ pub fn loopback_up() -> Result<()> {
         *dst = *src as libc::c_char;
     }
     let result = (|| {
-        if unsafe { libc::ioctl(sock, libc::SIOCGIFFLAGS, &mut req) } < 0 {
+        if unsafe { libc::ioctl(sock, libc::SIOCGIFFLAGS as libc::Ioctl, &mut req) } < 0 {
             return Err(format!(
                 "read loopback flags: {}",
                 std::io::Error::last_os_error()
@@ -22,7 +22,7 @@ pub fn loopback_up() -> Result<()> {
         unsafe {
             req.ifr_ifru.ifru_flags |= (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_short;
         }
-        if unsafe { libc::ioctl(sock, libc::SIOCSIFFLAGS, &req) } < 0 {
+        if unsafe { libc::ioctl(sock, libc::SIOCSIFFLAGS as libc::Ioctl, &req) } < 0 {
             return Err(format!(
                 "bring loopback up: {}",
                 std::io::Error::last_os_error()

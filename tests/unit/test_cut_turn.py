@@ -22,11 +22,13 @@ from agent_forge.agent.cut_turn import (
     end_turn,
     turn_in_flight,
 )
+from agent_forge.agent.journal import RunJournal
 from agent_forge.agent.models import AgentConfig
 from agent_forge.agent.open_calls import UNFINISHED_STEP_TEXT
 from agent_forge.agent.persistence import save_run
 from agent_forge.agent.session import DevSession, SessionStore
 from agent_forge.llm.base import Message, Role
+from agent_forge.outside_text import has_outside_text
 from agent_forge.testing import init_repo
 
 PROGRAM = Path(__file__).parent / "programs" / "cut_turn_program.py"
@@ -247,3 +249,24 @@ class TestRecovery:
         )
         store.save(dev)
         assert [t.prompt for t in store.load(dev.id).turns] == ["Run it"]
+
+
+def test_a_turn_killed_after_outside_text_stays_marked(tmp_path: Path, store: SessionStore) -> None:
+    dev = DevSession(repo_path=str(tmp_path))
+    begin_turn(dev, "Read it")
+    run = dev.prepare_next_run("Read it", config=AgentConfig())
+    # The run as saved at its start: nothing read yet. The journal has what came next.
+    save_run(run)
+    RunJournal(run.id).append(
+        "action_result",
+        {
+            "tool_call_id": "c1",
+            "idempotency_key": "k1",
+            "tool_name": "web_fetch",
+            "outside_text": True,
+            "result": {"output": "A page.", "exit_code": 0},
+        },
+        iteration=1,
+    )
+
+    assert has_outside_text(_killed(store, dev))

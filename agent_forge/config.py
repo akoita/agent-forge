@@ -114,6 +114,10 @@ class SandboxSettings(BaseModel):
     """``auto`` (native sandbox, else Docker), ``native``, ``bwrap``, ``seatbelt``,
     ``docker`` (ADR-039) or ``remote`` (ADR-047; never chosen by ``auto``)."""
     image: str = DEFAULT_SANDBOX_IMAGE
+    launcher: Literal["bwrap", "forge"] = "bwrap"
+    """What starts each command of the Linux OS sandbox: ``bwrap`` (bubblewrap), or
+    ``forge`` for the ``forge-sandbox`` binary (experimental, RFC-016). ``forge``
+    falls back to bubblewrap when the binary is missing or cannot run here."""
     runtime: str = ""
     """Docker container runtime: empty for Docker's default, ``runsc`` for gVisor (#295).
     Setting it selects the Docker backend and fails closed when the runtime is missing."""
@@ -663,6 +667,19 @@ class SecuritySettings(BaseModel):
     trusted_projects: list[str] = Field(default_factory=list)
     """Folders whose ``agent-forge.toml`` may set every key in
     :data:`PROJECT_HOST_KEYS` (hooks still need ``hooks.allow_project``)."""
+    protected_paths: list[str] = Field(default_factory=list)
+    """Files and folders, relative to a project, that Agent Forge asks about when a
+    command creates or changes them. They add to the built-in editor, git and plugin paths."""
+
+    @field_validator("protected_paths")
+    @classmethod
+    def _validate_protected_paths(cls, value: list[str]) -> list[str]:
+        paths = [path.strip().removeprefix("./").rstrip("/") for path in value]
+        for path in paths:
+            if not path or path.startswith(("/", "~")) or ".." in path.split("/") or "*" in path:
+                msg = f"security.protected_paths: {path!r} must be a path inside a project"
+                raise ValueError(msg)
+        return paths
 
 
 class MultiplayerSettings(BaseModel):
@@ -966,6 +983,7 @@ PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
         {
             "backend",
             "runtime",
+            "launcher",
             "image_registry",
             "extra_ro_binds",
             "network_enabled",

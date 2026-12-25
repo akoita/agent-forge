@@ -1,16 +1,102 @@
 import { ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Receipt, ShieldCheck } from "lucide-react";
 import { useId, useState } from "react";
-import type { PlanCheckResult, TurnReceipt } from "../types/acp";
+import type { HeldFiles, HeldFilesAction, HeldFilesContent, PlanCheckResult, TurnReceipt } from "../types/acp";
 
 const PLAN_CHECK_LABEL: Record<PlanCheckResult, string> = { met: "Met", failed: "Not met", not_run: "Not run" };
-import { COMMAND_FILES_NOTE, receiptMarkdown, receiptSummary } from "../utils/receipt";
+import { COMMAND_FILES_NOTE, checkSandbox, receiptMarkdown, receiptSummary } from "../utils/receipt";
 import { formatDuration } from "../utils/toolSummary";
+import { HeldContent } from "./HeldContent";
+import { visibleText } from "../utils/visibleText";
 
 interface TurnReceiptCardProps {
   receipt: TurnReceipt;
   onOpenLocation: (path: string, line: number | null) => void;
   /** The turn can be rewound from its prompt. */
   canRewind?: boolean;
+  onReadHeldFiles?: (id: string) => Promise<HeldFilesContent>;
+  /** Keep or remove held files; resolves to an error, or "". */
+  onHeldFiles?: (id: string, action: HeldFilesAction) => Promise<string>;
+}
+
+/** New files kept outside the project, with the two answers. */
+interface HeldFilesNoteProps {
+  held: HeldFiles;
+  onRead: TurnReceiptCardProps["onReadHeldFiles"];
+  onAnswer: TurnReceiptCardProps["onHeldFiles"];
+}
+
+function HeldFilesNote({ held, onRead, onAnswer }: HeldFilesNoteProps) {
+  const [state, setState] = useState<"" | "busy" | HeldFilesAction>("");
+  const [error, setError] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [content, setContent] = useState<HeldFilesContent | null>(null);
+
+  const read = async (): Promise<void> => {
+    if (content || !onRead) return setContent(null);
+    try {
+      setContent(await onRead(held.id));
+      setError("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The files could not be read.");
+    }
+  };
+
+  const answer = async (action: HeldFilesAction): Promise<void> => {
+    setState("busy");
+    const problem = (await onAnswer?.(held.id, action)) ?? "";
+    setError(problem);
+    setConfirming(false);
+    setState(problem ? "" : action);
+  };
+
+  const rest = held.count - held.paths.length;
+  return (
+    <div className="turn-receipt-protected" role="group" aria-label="Held files">
+      <strong>
+        {state === "keep"
+          ? "These files are back in the project."
+          : state === "remove"
+            ? "These files were removed."
+            : "These new files are held outside the project."}
+      </strong>
+      {state === "keep" || state === "remove"
+        ? null
+        : " Your editor, git or Agent Forge can run them on your machine, so they need your answer."}
+      {content && !state ? (
+        <HeldContent files={content} />
+      ) : (
+        <ul>
+          {held.paths.map((path) => (
+            <li key={path}>
+              <code>{visibleText(path)}</code>
+            </li>
+          ))}
+          {rest > 0 ? <li>{rest} more</li> : null}
+        </ul>
+      )}
+      {error ? <div role="alert">{visibleText(error)}</div> : null}
+      {onAnswer && state !== "keep" && state !== "remove" ? (
+        <div className="turn-receipt-held-actions">
+          {onRead ? (
+            <button type="button" className="btn-secondary" aria-expanded={content !== null} onClick={() => void read()}>
+              {content ? "Hide the content" : "Read them"}
+            </button>
+          ) : null}
+          <button type="button" className="btn-secondary" disabled={state === "busy"} onClick={() => void answer("keep")}>
+            Keep in the project
+          </button>
+          <button
+            type="button"
+            className="btn-danger"
+            disabled={state === "busy"}
+            onClick={() => (confirming ? void answer("remove") : setConfirming(true))}
+          >
+            {!confirming ? "Remove" : held.repository ? "Remove for good, with its commits" : "Remove for good"}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /** Whether the turn left something to look at, so its receipt starts open. */
@@ -19,6 +105,8 @@ function needsReading(receipt: TurnReceipt): boolean {
     receipt.files.length > 0 ||
     receipt.verification?.passed === false ||
     receipt.protectedChanges.length > 0 ||
+    Boolean(receipt.heldFiles?.length) ||
+    Boolean(receipt.stuckFiles?.length) ||
     Boolean(receipt.problems?.length) ||
     Boolean(receipt.modelFallback) ||
     Boolean(receipt.planChecks?.some((row) => row.result === "failed" || row.unproven))
@@ -30,7 +118,7 @@ function needsReading(receipt: TurnReceipt): boolean {
  * verification result, cost and time. One line until there is something to
  * read. Copies as Markdown for a PR.
  */
-export function TurnReceiptCard({ receipt, onOpenLocation, canRewind = false }: TurnReceiptCardProps) {
+export function TurnReceiptCard({ receipt, onOpenLocation, canRewind = false, onReadHeldFiles, onHeldFiles }: TurnReceiptCardProps) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(() => needsReading(receipt));
   const bodyId = useId();
@@ -72,6 +160,22 @@ export function TurnReceiptCard({ receipt, onOpenLocation, canRewind = false }: 
 
       {open ? (
         <div id={bodyId}>
+          {receipt.heldFiles?.map((held) => <HeldFilesNote key={held.id} held={held} onRead={onReadHeldFiles} onAnswer={onHeldFiles} />)}
+
+          {receipt.stuckFiles?.length ? (
+            <div className="turn-receipt-protected" role="alert">
+              <strong>Look at these files before you open this folder in an editor.</strong> Agent Forge could not move them
+              out of the project, or put the earlier version back:
+              <ul>
+                {receipt.stuckFiles.map((path) => (
+                  <li key={path}>
+                    <code>{visibleText(path)}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           {receipt.protectedChanges.length ? (
             <div className="turn-receipt-protected" role="alert">
               <strong>Check before you commit or open this folder in an editor.</strong> This turn changed files that git or
@@ -79,11 +183,24 @@ export function TurnReceiptCard({ receipt, onOpenLocation, canRewind = false }: 
               <ul>
                 {receipt.protectedChanges.map((path) => (
                   <li key={path}>
-                    <code>{path}</code>
+                    <code>{visibleText(path)}</code>
                   </li>
                 ))}
               </ul>
               {canRewind ? "Rewind this turn, from its prompt, to undo them." : null}
+            </div>
+          ) : null}
+
+          {receipt.hiddenFiles?.length ? (
+            <div className="turn-receipt-problems" role="note" aria-label="New hidden files">
+              <div className="turn-receipt-label">New hidden files or folders</div>
+              <ul>
+                {receipt.hiddenFiles.map((path) => (
+                  <li key={path}>
+                    <code>{visibleText(path)}</code>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
 
@@ -140,6 +257,7 @@ export function TurnReceiptCard({ receipt, onOpenLocation, canRewind = false }: 
                     {verification.reason && !verification.passed ? (
                       <span className="turn-receipt-verify-reason">{verification.reason}</span>
                     ) : null}
+                    <span className="turn-receipt-verify-sandbox">{checkSandbox(verification.sandbox)}</span>
                   </div>
                 ) : null}
                 {receipt.commands.length ? (

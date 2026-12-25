@@ -18,11 +18,14 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | The agent's sandbox could not start | [Prepare the sandbox](install.md#2-prepare-the-sandbox), then **Try again**. |
 | `setting up uid map: Permission denied` | Ubuntu blocks the sandbox. [Allow it once](../getting-started.md#bubblewrap-fails-on-ubuntu). |
 | Docker is not running | Start Docker, then **Try again**. |
+| A command or a check says `command not found`, and the project has a devcontainer | Its setup steps, such as `postCreateCommand`, do not run in the sandbox. [Install the tools in its image](../configuration-recipes.md#a-devcontainers-setup-steps-do-not-run). |
 | The folder is on a disk that ignores upper and lower case | The sandbox cannot protect a project there, such as one on a Windows drive under `/mnt/c`. Move the project to your Linux home folder, for example `~/projects`, and open it from there. With Docker on a Mac, the default disk is such a disk: use a case-sensitive volume. |
 | A command such as `node` or `java` is not found | Install that tool on your computer. On Windows, install it in Ubuntu. If it already works in your terminal, close Studio and open it again: Studio reads where your tools are when it starts. |
 | A program such as `git` was "found only inside the project" | Agent Forge does not start a program from a folder the agent can write. Install it outside the project, or start Agent Forge from a terminal where the project's own environment is not active. |
-| The work "created a git repository inside the project" and nothing was committed | An agent's commit cannot hold a repository inside your project. Ask the agent again, and tell it not to create one. |
+| A build in one project of a folder shows another version than on your computer | Your folder holds several repositories. Threads get their files but not their history or tags. Check the version in your own folder after you apply the work |
+| The work "created a git repository inside the project" and nothing was committed | An agent's commit cannot hold a repository inside your project. Ask the agent again, and tell it not to create one. A Super-Agent thread saves such a folder as plain files instead, and says so in its activity. |
 | The agent cannot commit or fetch inside a submodule | A submodule's git data is read-only for the agent. Do that step yourself, or open the submodule as its own project. |
+| `No space left on device`, or `The command was killed`, in a Docker sandbox | The sandbox keeps its caches and temporary files in memory. Ask the agent to delete what it no longer needs there, or to use fewer parallel jobs. For a large build, raise `memory_limit` under `[sandbox]` in `~/.agent-forge/config.toml`. |
 | A thread could not download something and never asked you | Update the app: a thread now asks you to allow the site. If you declined or missed the question, tell the thread to try again. |
 
 ## Model and key
@@ -34,6 +37,8 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | The model's quota is used up | Free keys have a daily limit. Wait, choose another model, or pay for a plan. |
 | The provider is rate limiting requests | Wait a minute, then **Try again**. |
 | The provider could not be reached | Check your internet connection or company network. |
+| Stopped at agent-forge's step limit for one run (or token, cost or time limit) | This is a [limit in your own settings](stay-in-control.md#limit-the-cost), not your account. The work so far is kept. Choose **Continue with more budget**, or write `continue` in the terminal chat. For longer turns, raise `max_iterations` (steps) or `max_tokens_per_run` under `[agent]` in `~/.agent-forge/config.toml`. |
+| Stopped after refused actions | You refused 3 steps in a row, or 20 in one turn. Send a message that says what the agent should do instead. See [stay in control](stay-in-control.md#answer-a-request). |
 | The conversation no longer fits the model's context | Choose **Start a new conversation**, and say briefly where you were. |
 
 ## GitHub

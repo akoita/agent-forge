@@ -147,3 +147,4 @@ pytest tests/unit/test_frozen_spec.py tests/unit/test_super_spec.py tests/unit/t
 
 - [Protect the check from the agent](check-integrity.md)
 - [Verified coding runs](verified-coding-runs.md)
+- [Trial of ten specs on a real model](../eval/spec-trial-2026-12.md): no wrong change passed, with or without a spec

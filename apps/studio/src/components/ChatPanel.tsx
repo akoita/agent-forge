@@ -300,6 +300,12 @@ export function ChatPanel({
                   {folder.skipped_count > 3 ? ` and ${folder.skipped_count - 3} more` : ""}.
                 </span>
               ) : null}
+              {folder.repositories_count ? (
+                <span className="folder-skipped" title={(folder.repositories ?? []).join("\n")}>
+                  {` Copied without their git history: ${(folder.repositories ?? []).slice(0, 3).join(", ")}`}
+                  {folder.repositories_count > 3 ? ` and ${folder.repositories_count - 3} more` : ""}.
+                </span>
+              ) : null}
             </p>
           )}
           {onMakeGitRepository ? (

@@ -281,6 +281,8 @@ class WebAccess:
 class _WebTool(Tool):
     """Shared policy and approval behaviour of the web tools."""
 
+    reads_outside_text = True
+
     def __init__(self, access: WebAccess) -> None:
         self._access = access
 

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.observability import get_logger
+from agent_forge.protected_files import sandbox_stopped
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
@@ -95,6 +96,9 @@ class WarmSandbox:
             if current is not None and (self._key != key or not await _is_alive(current)):
                 await self._stop_locked(reason="settings changed or sandbox died")
             if self._sandbox is None:
+                from agent_forge.host_programs import sandbox_can_write
+
+                sandbox_can_write(repo_path)  # before the factory's own checks
                 sandbox = (factory or _create_default_sandbox)(config)
                 try:
                     await sandbox.start(repo_path=repo_path, config=config)
@@ -161,6 +165,7 @@ class WarmSandbox:
             logger.exception("warm_sandbox_close_sessions_failed", name=self.name)
         finally:
             await sandbox.stop()
+            await sandbox_stopped(sandbox)
 
 
 async def _is_alive(sandbox: Sandbox) -> bool:
