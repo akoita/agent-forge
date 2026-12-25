@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
+from agent_forge import typed_input
 from agent_forge.tools.base import Tool, ToolResult
 from agent_forge.tools.run_shell import check_shell_blocklist
 
@@ -193,6 +194,7 @@ class ShellStartTool(Tool):
                 exit_code=1,
                 execution_time_ms=int((time.monotonic() - started) * 1000),
             )
+        typed_input.opened(snapshot.session_id, command, pty=pty_enabled)
         return _format_snapshot(
             snapshot,
             elapsed_ms=int((time.monotonic() - started) * 1000),
@@ -337,6 +339,11 @@ class ShellWriteTool(Tool):
         if not isinstance(data, str):
             return ToolResult(output="", error="Missing required argument: input", exit_code=1)
 
+        line = typed_input.typed(session_id, data)
+        blocked = check_shell_blocklist(line.text) if line.shell else None
+        if blocked is not None:
+            return ToolResult(output="", error=blocked, exit_code=1)
+
         wait_seconds = _clamp_float(arguments.get("wait_seconds"), 0.5, 0.0, 10.0)
         max_bytes = _clamp_int(
             arguments.get("max_bytes"),
@@ -359,6 +366,7 @@ class ShellWriteTool(Tool):
                 exit_code=1,
                 execution_time_ms=int((time.monotonic() - started) * 1000),
             )
+        typed_input.sent(session_id, data)
         return _format_snapshot(
             snapshot,
             elapsed_ms=int((time.monotonic() - started) * 1000),

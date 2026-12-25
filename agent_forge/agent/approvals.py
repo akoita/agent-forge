@@ -7,10 +7,11 @@ import posixpath
 import re
 import shlex
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.sandbox.base import protected_workspace_path
+from agent_forge.typed_input import typed
 from agent_forge.workspace_root import relative_to_root
 
 if TYPE_CHECKING:
@@ -85,6 +86,9 @@ _SHELL_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
 
 #: Category for writes to folders that git or an editor executes from later.
 PROTECTED_WRITE_CATEGORY = "protected_path_write"
+
+#: Typed input that edits its own line, so the command cannot be read.
+UNREADABLE_INPUT_CATEGORY = "shell_input_unreadable"
 
 #: Any call that could change something while the session is in a read-only mode.
 READ_ONLY_CATEGORY = "read_only_mode"
@@ -204,6 +208,33 @@ def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> Approv
     return None
 
 
+def _classify_typed_input(arguments: dict[str, Any]) -> ApprovalRequest | None:
+    """Judge ``shell_write`` input as the command line it completes."""
+    data = arguments.get("input")
+    if not isinstance(data, str):
+        return None
+    line = typed(str(arguments.get("session_id", "")), data)
+    if line.waiting and not line.unreadable:
+        return None
+    request = _classify_shell_command("shell_write", {"command": line.text})
+    reversible = ("file_deletion", "git_clean", "git_discard_changes")
+    if line.unreadable and (request is None or request.category in reversible):
+        return ApprovalRequest(
+            tool_name="shell_write",
+            arguments=arguments,
+            category=UNREADABLE_INPUT_CATEGORY,
+            reason=(
+                "The input edits the line it is typed on, so the command cannot be read. "
+                f"Typed line: {line.text[-500:]!r}"
+            ),
+            rule="control characters typed into a shell",
+        )
+    if request is None:
+        return None
+    reason = f"{request.reason} Typed line: {line.text[-500:]!r}"
+    return replace(request, arguments=arguments, reason=reason)
+
+
 def _classify_mcp_tool(
     tool_name: str,
     arguments: dict[str, Any],
@@ -315,6 +346,8 @@ def classify_destructive_tool_call(
         )
     if tool_name in ("run_shell", "shell_start"):
         return _classify_shell_command(tool_name, arguments)
+    if tool_name == "shell_write":
+        return _classify_typed_input(arguments)
     return None
 
 
