@@ -150,21 +150,30 @@ class SwarmFanInMixin(_SwarmServiceState):
             self._changed(swarm)
             return self._summary(ledger, swarm)
 
-    @acts_on_threads
-    async def host_run_files(self, root: Path, swarm_id: str) -> list[str]:
-        """Files that merging this swarm would add and the user's own programs may run."""
-        ledger = await asyncio.to_thread(self._load, root)
-        swarm = self._get(ledger, swarm_id)
-        winner = str(swarm.selection.get("thread_id") or "")
+    def _landing_ids(self, ledger: Any, swarm: Any) -> list[str]:
+        """The threads that merging this swarm would land."""
         if swarm.pattern == "split":
-            landing = [
+            return [
                 ticket.ticket_id
                 for ticket in self._member_tickets(ledger, swarm)
                 if ticket.state == TicketState.READY_FOR_REVIEW
             ]
-        else:
-            landing = [winner] if winner else []
+        winner = str(swarm.selection.get("thread_id") or "")
+        return [winner] if winner else []
+
+    @acts_on_threads
+    async def host_run_files(self, root: Path, swarm_id: str) -> list[str]:
+        """Files that merging this swarm would add and the user's own programs may run."""
+        ledger = await asyncio.to_thread(self._load, root)
+        landing = self._landing_ids(ledger, self._get(ledger, swarm_id))
         return await self._threads.host_run_files(root, landing)
+
+    @acts_on_threads
+    async def held_for_person(self, root: Path, swarm_id: str) -> list[str]:
+        """What the threads this swarm would land add that a person should look at first."""
+        ledger = await asyncio.to_thread(self._load, root)
+        landing = self._landing_ids(ledger, self._get(ledger, swarm_id))
+        return await self._threads.held_for_person(root, landing)
 
     async def integrate(
         self,

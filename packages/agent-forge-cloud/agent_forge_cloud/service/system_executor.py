@@ -367,6 +367,8 @@ class SystemRunExecutor:
             max_verification_retries=self._max_verification_retries,
             target_branch="main",
             auto_integrate=True,
+            # Nobody answers an inbox here: the caller reviews the patch and each step's summary.
+            hold_listed_changes=False,
             verify_command=spec.eval_contract.verify_command,
             sandbox_config=agent_sandbox_config(spec.agents[0]),
             sandbox_factory=self._sandbox_factory,

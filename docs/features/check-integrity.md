@@ -111,12 +111,23 @@ flowchart LR
   T -->|yes| X[check_tampered]
 ```
 
+## New files named like the check command
+
+A passing result lists apart each file or folder the change adds under a name the check commands use, so you can open it before you trust the result. Agent Forge takes the names from the commands' text, an approved spec's commands included, and from the scripts they name, one level deep. A script is read as it was before the change and as it is after. Extensions and letter case are ignored.
+
+`agent-forge run --verify` shows a row `Look before you trust` and a line in the receipt. A Super-Agent thread, in Studio or `agent-forge super`, ends its check summary with the sentence.
+
+The result stays `verified`, since most such files are ordinary. A Super-Agent change with a listed file does not land by itself, however it would land: `agent-forge super` puts it in your inbox, and a Studio thread set to merge or apply when done waits for you. The Super-Agent cannot land such a change with its own tools either: you land it from its card or with `/threads`. A pull request is still opened, with the sentence in its description. The same holds when the added files could not be listed, or when the change made a check script unreadable. A hosted system run has no inbox, so there the change stays in the patch and its step names the files.
+
+The list names 20 paths, the shallowest first, counts the rest, and names a script whose words could not be read, for example one larger than 64 KB. On the last 300 changes merged in this repository, 3 were listed with `python -m pytest tests/unit -q`, all new `tests` folders. Nothing needs to be turned on.
+
 ## Limits
 
 - Nothing is protected until you name it. A pattern that matches no file is not reported, so check the spelling.
 - Protected paths see that a file changed, not whether the change weakened it.
 - The original tests cannot show a new file, or changed test runner settings, that turn tests off. Protect those paths.
 - A change that renames code and weakens its test in one step is reported as `cannot judge`, not as a failure. The reason names the code, so check that the rename was asked for.
+- The list of new files is a help for the reader, not proof that the check ran every test. It reads names only, and a last dotted part of up to three letters counts as a file extension.
 - Neither guard covers the check of several threads applied together, or the whole-goal check of a swarm. Each thread was checked alone before.
 - In a thread with an approved spec, a frozen check file goes back to its approved version before the check. An edit to one is reported by the spec, not by these guards.
 - With `--output`, only the declared outputs are compared with protected paths, and the original tests are not run.
