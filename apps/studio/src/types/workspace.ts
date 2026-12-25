@@ -76,6 +76,29 @@ export interface MergedChangesResponse {
   note: string;
 }
 
+/** One month of factory metrics for the open project (`agent_forge/factory_metrics.py`). */
+export interface FactoryReportResponse {
+  /** The month, as YYYY-MM. */
+  month: string;
+  branch: string;
+  verified: number;
+  unverified: number;
+  failed: number;
+  merged: number;
+  cost_usd: number;
+  /** Null when no change finished verified. */
+  cost_per_verified_change_usd: number | null;
+  /** Tokens of models without a known price. */
+  unpriced_tokens: number;
+  interruptions: number;
+  answered: number;
+  /** How long answered requests waited for a person, in minutes. */
+  waiting_minutes: number;
+  still_waiting: number;
+  rollbacks: { id: string; title: string; commit: string; reverted_by: string; date: string }[];
+  notes: string[];
+}
+
 export interface GitStatusResponse {
   /** False when the open folder is not inside a git repository. Older bridges omit it. */
   is_repo?: boolean;
@@ -1047,6 +1070,8 @@ export interface WorkspaceTransport {
   /** Ask the branch's remote for newer commits, then read the git status. */
   checkGitRemote?(): Promise<GitStatusResponse>;
   getMergedChanges?(): Promise<MergedChangesResponse>;
+  /** This month's cost, requests to people and rollbacks. */
+  getFactoryReport?(): Promise<FactoryReportResponse>;
   /** Fast-forward your branch from its remote. Threads that wait for it start. */
   pullBranch?(): Promise<ThreadsResponse>;
   /** Turn a plain folder into a git repository with a first commit. */
