@@ -117,3 +117,25 @@ def mock_llm() -> LLMProvider:
 def tool_registry() -> ToolRegistry:
     """A fully populated tool registry with all built-in tools."""
     return create_default_registry(load_plugins=False)
+
+
+@pytest.fixture(autouse=True)
+def _docker_mounts_accepted(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Accept a mocked container's mounts: a mock cannot answer the mount check.
+
+    A test that is about the check asks for the ``real_mount_check`` fixture.
+    Tests under ``integration`` and ``e2e`` use a real daemon and keep the check.
+    """
+    real_docker = {"integration", "e2e"} & set(request.node.path.parts)
+    if real_docker or "real_mount_check" in request.fixturenames:
+        return
+    monkeypatch.setattr(
+        "agent_forge.sandbox.docker.DockerSandbox._confirm_mounts", AsyncMock(return_value=None)
+    )
+
+
+@pytest.fixture
+def real_mount_check() -> None:
+    """Keep the Docker sandbox's mount check in this test."""

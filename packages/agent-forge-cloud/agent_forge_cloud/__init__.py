@@ -3,4 +3,4 @@
 It imports the core ``agent_forge`` package; the core never imports it.
 """
 
-__version__ = "0.25.1"
+__version__ = "0.25.2"
