@@ -73,7 +73,7 @@ flowchart LR
 
 | Field | Type | Meaning | bwrap equivalent |
 | --- | --- | --- | --- |
-| `version` | int | Contract version, `1`. The binary refuses any other. | none |
+| `version` | int | Contract version, `2` (`1` had no `source_id` on a mount). The binary refuses any other. | none |
 | `namespace_holder_pid` | int or null | Join this process's user and network namespaces first. | `nsenter --target --user --net --preserve-credentials` |
 | `unshare` | list | `user`, `pid`, `ipc`, `uts`, `cgroup`, optional `net`. | `--unshare-*` |
 | `disable_nested_userns` | bool | Commands cannot create user namespaces. | `--disable-userns` |

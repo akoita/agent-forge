@@ -7,7 +7,7 @@
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-pub const SPEC_VERSION: u32 = 1;
+pub const SPEC_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -141,7 +141,7 @@ mod tests {
 
     fn base() -> serde_json::Value {
         serde_json::json!({
-            "version": 1,
+            "version": 2,
             "namespace_holder_pid": null,
             "unshare": ["user", "pid", "ipc", "uts", "cgroup"],
             "disable_nested_userns": true,
@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn refuses_other_versions() {
         let mut v = base();
-        v["version"] = 2.into();
+        v["version"] = 1.into();
         assert!(parse(&v).unwrap_err().contains("not supported"));
     }
 

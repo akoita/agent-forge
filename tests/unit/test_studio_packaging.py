@@ -98,3 +98,38 @@ def test_checkout_without_a_build_may_start(
     (tmp_path / "package.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr(studio, "_REPO_STUDIO_APP", tmp_path)
     studio._require_studio_ui(None)
+
+
+def test_build_hook_puts_forge_sandbox_in_a_platform_wheel(
+    tmp_path: Path, hook_class: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    binary = tmp_path / "forge-sandbox"
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setenv("FORGE_SANDBOX_WHEEL_BINARY", str(binary))
+    monkeypatch.setenv("FORGE_SANDBOX_WHEEL_PLATFORM", "manylinux_2_17_x86_64")
+
+    data: dict[str, Any] = {"force_include": {}}
+    hook_class(tmp_path, "wheel").initialize("standard", data)
+    assert data == {
+        "force_include": {str(binary): "agent_forge/sandbox/bin/forge-sandbox"},
+        "pure_python": False,
+        "tag": "py3-none-manylinux_2_17_x86_64",
+    }
+
+    for target, version in (("sdist", "standard"), ("wheel", "editable")):
+        data = {"force_include": {}}
+        hook_class(tmp_path, target).initialize(version, data)
+        assert data == {"force_include": {}}
+
+
+def test_build_hook_refuses_half_a_forge_sandbox_setting(
+    tmp_path: Path, hook_class: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FORGE_SANDBOX_WHEEL_BINARY", raising=False)
+    monkeypatch.setenv("FORGE_SANDBOX_WHEEL_PLATFORM", "manylinux_2_17_x86_64")
+    with pytest.raises(ValueError, match="Set both"):
+        hook_class(tmp_path, "wheel").initialize("standard", {"force_include": {}})
+    monkeypatch.setenv("FORGE_SANDBOX_WHEEL_BINARY", str(tmp_path / "missing"))
+    with pytest.raises(ValueError, match="does not name an executable"):
+        hook_class(tmp_path, "wheel").initialize("standard", {"force_include": {}})

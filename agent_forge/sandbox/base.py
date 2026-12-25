@@ -484,6 +484,9 @@ class SandboxConfig:
     check_timeout_seconds: int = 0
     """Longest the check of finished work may run; 0 means ``timeout_seconds``."""
 
+    launcher: str = "bwrap"
+    """Linux OS sandbox only: ``bwrap``, or ``forge`` for the Rust launcher (RFC-016)."""
+
     @property
     def check_timeout_cap_seconds(self) -> int:
         """Longest the check of finished work may run: never less than a command."""

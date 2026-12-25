@@ -47,7 +47,7 @@ fn base_spec(command: &str) -> Value {
         }
     }
     json!({
-        "version": 1,
+        "version": 2,
         "namespace_holder_pid": null,
         "unshare": ["user", "pid", "ipc", "uts", "cgroup"],
         "disable_nested_userns": true,
@@ -249,7 +249,8 @@ fn binds_the_source_it_opened() {
         std::thread::spawn(move || {
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 unsafe {
-                    libc::renameat2(
+                    libc::syscall(
+                        libc::SYS_renameat2,
                         libc::AT_FDCWD,
                         a.as_ptr(),
                         libc::AT_FDCWD,
@@ -368,7 +369,8 @@ fn a_nested_mount_never_lands_beside_the_path_it_names() {
         std::thread::spawn(move || {
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 unsafe {
-                    libc::renameat2(
+                    libc::syscall(
+                        libc::SYS_renameat2,
                         libc::AT_FDCWD,
                         a.as_ptr(),
                         libc::AT_FDCWD,
@@ -421,7 +423,8 @@ fn a_nested_mount_never_shows_another_folder_than_the_one_it_is_on() {
         std::thread::spawn(move || {
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 unsafe {
-                    libc::renameat2(
+                    libc::syscall(
+                        libc::SYS_renameat2,
                         libc::AT_FDCWD,
                         a.as_ptr(),
                         libc::AT_FDCWD,
