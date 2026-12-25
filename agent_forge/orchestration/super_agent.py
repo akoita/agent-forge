@@ -27,6 +27,7 @@ from agent_forge.orchestration.super_swarm import (
     SwarmState,
     check_swarm_transition,
 )
+from agent_forge.outside_text import carrying_mark
 from agent_forge.private_text import ticket_without_secrets
 from agent_forge.token_budget import (
     DEFAULT_SUPER_AGENT_TOKENS,
@@ -1297,7 +1298,7 @@ class SuperAgentRouter:
                 risk_level=draft.risk_level,
                 requires_external_action=draft.requires_external_action,
                 budget=draft.budget,
-                metadata=dict(draft.metadata),
+                metadata=carrying_mark(draft.metadata),
             )
             for draft in drafts
         ]

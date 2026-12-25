@@ -8,6 +8,7 @@ edits files, and never answers another thread's approval (RFC-006).
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,8 +16,11 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.approvals import LANDING_CATEGORY
 from agent_forge.agent.frozen_spec import SpecError
+from agent_forge.agent.session import SessionStore
 from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY
 from agent_forge.orchestration.super_spec import read_thread_spec, spec_line
+from agent_forge.orchestration.thread_outside_text import report_read_outside
+from agent_forge.outside_text import METADATA_KEY
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
 from agent_forge.super_agent.checkout_git import (
     CheckoutGitError,
@@ -177,6 +181,8 @@ class _ThreadTool(Tool):
         self._always_ask = always_ask
         # Asked on every call: the answer changes when a turn reads outside text.
         self._confirm_landing = confirm_landing or (lambda: False)
+        #: Whether an output holds the words of a thread that read outside text.
+        self.holds_outside_text: Callable[[str], bool] = lambda _output: False
 
     @property
     def name(self) -> str:
@@ -222,9 +228,11 @@ class _ThreadTool(Tool):
     async def execute(self, arguments: dict[str, Any], sandbox: Sandbox) -> ToolResult:  # noqa: ARG002
         """Run the action and turn thread errors into tool errors."""
         try:
-            return ToolResult(output=await self._action(arguments))
+            output = await self._action(arguments)
         except (ThreadError, CheckoutGitError) as exc:
             return ToolResult(output="", error=str(exc), exit_code=1)
+        marked = await asyncio.to_thread(self.holds_outside_text, output)
+        return ToolResult(output=output, metadata={METADATA_KEY: True} if marked else {})
 
 
 def _str_arg(arguments: dict[str, Any], key: str) -> str:
@@ -1284,7 +1292,25 @@ def create_supervisor_registry(
         )
     )
     _register_checkout_tools(registry, acts, confirm_landing)
+    _mark_thread_reports(registry, service, acts.workspace)
     return registry
+
+
+def _mark_thread_reports(registry: ToolRegistry, service: ThreadService, workspace: Path) -> None:
+    """Make each thread tool say when its output can hold a marked thread's words."""
+
+    def _holds(report: str) -> bool:
+        return report_read_outside(
+            report,
+            service.ledger(workspace),
+            SessionStore(),
+            network=service.network(workspace),
+        )
+
+    for definition in registry.list_definitions():
+        tool = registry.get(definition.name)
+        if isinstance(tool, _ThreadTool):
+            tool.holds_outside_text = _holds
 
 
 def _landing_summary(acts: _Actions, what: str) -> Callable[[dict[str, Any]], str]:

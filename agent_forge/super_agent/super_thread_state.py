@@ -187,6 +187,8 @@ class _ThreadRuntime:
     progress_at: float = 0.0
     steps: int = 0
     pending_notes: list[str] = field(default_factory=list)
+    #: A message for this thread came from a run that had read outside text.
+    notes_outside: bool = False
     error: str = ""
     provider: str | None = None
     model: str | None = None
