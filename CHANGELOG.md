@@ -4,6 +4,12 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+Version 0.25.0 was tagged but never published: its release run stopped on the fault fixed here. This version carries everything listed under 0.25.0.
+
+### Fixed
+
+- **Leaving a terminal chat no longer hangs on Python 3.11** when it was following Super-Agent threads. The wait for thread news now stops as soon as the chat closes.
+
 ## [0.25.0] - 2026-12-24
 
 ### Added
