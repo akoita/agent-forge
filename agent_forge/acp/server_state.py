@@ -57,8 +57,11 @@ if TYPE_CHECKING:
     )
     from agent_forge.agent.context import ContextEngine
     from agent_forge.llm.base import ImageContent
+    from agent_forge.orchestration.session_hub import Position, SessionHub
+    from agent_forge.people import Person
     from agent_forge.sandbox.base import Sandbox
     from agent_forge.sandbox.warm import WarmSandboxPool
+    from agent_forge.shared_approvals import Answerer
     from agent_forge.super_agent.super_swarms import SwarmService
     from agent_forge.super_agent.super_threads import ThreadService
 
@@ -140,6 +143,10 @@ class ACPSession:
     permission_level: str = DEFAULT_PERMISSION_LEVEL
     #: Effort from the composer picker; empty uses ``agent.reasoning_effort``.
     reasoning_effort: str = ""
+    #: Id of the person whose prompt started the turn in progress (RFC-018).
+    turn_person: str = ""
+    #: Who answered each approval of the turn, for the turn receipt.
+    approval_log: list[dict[str, Any]] = field(default_factory=list)
     #: Requests the access level allowed without asking, for the turn receipt.
     auto_grants: list[dict[str, str]] = field(default_factory=list)
     #: Protected workspace files at turn start, to report what the turn changed there.
@@ -149,6 +156,8 @@ class ACPSession:
     active_run_task: asyncio.Task[None] | None = None
     cancellation_token: CancellationToken | None = None
     pending_permission_ids: set[int] = field(default_factory=set)
+    pending_answers: set[asyncio.Future[dict[str, Any]]] = field(default_factory=set)
+    """Questions put to a client and not answered yet, whichever connection asked."""
     turn_images: list[ImageContent] = field(default_factory=list)
     """Images attached to the prompt of the turn in flight; cleared when it ends."""
     turn_dry_run: bool = False
@@ -462,6 +471,7 @@ class _ServerState:
     _enable_client_fs_read: bool
     _run_executor: RunExecutor
     _sessions: dict[str, ACPSession]
+    _hub: SessionHub
     _model_checks: ModelCheckCache
     _checkpoints: SessionCheckpoints
     _background_tasks: set[asyncio.Task[None]]
@@ -481,7 +491,39 @@ class _ServerState:
 
     if TYPE_CHECKING:
 
-        async def _send_json(self, message: dict[str, Any]) -> None: ...
+        async def _send_json(
+            self, message: dict[str, Any], *, exclude_self: bool = False
+        ) -> None: ...
+
+        async def _send_direct(self, message: dict[str, Any]) -> None: ...
+
+        def _allows(self, action: str) -> bool: ...
+
+        def _identity(self) -> dict[str, str]: ...
+
+        def _is_guest(self) -> bool: ...
+
+        async def _send_followed(self, message: dict[str, Any]) -> None: ...
+
+        def _guest_may_open(self, folder: str) -> bool: ...
+
+        async def _handle_session_cancel(self, params: dict[str, Any]) -> None: ...
+
+        def _options_for_me(self, params: dict[str, Any]) -> dict[str, Any]: ...
+
+        def _person(self) -> Person | None: ...
+
+        def _answerer(self) -> Answerer | None: ...
+
+        async def _request_client(
+            self, method: str, params: dict[str, Any], *, session: ACPSession, timeout: float
+        ) -> dict[str, Any]: ...
+
+        async def _follow(
+            self, session_id: str, *, after: int | None = None, from_turn_start: bool = False
+        ) -> Position: ...
+
+        def _stream_meta(self, position: Position, *, resumed: bool = False) -> dict[str, Any]: ...
 
         async def send_plan(self, session: ACPSession, plan: dict[str, Any]) -> None: ...
 
