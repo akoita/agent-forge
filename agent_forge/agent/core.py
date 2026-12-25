@@ -1080,6 +1080,9 @@ async def _finish_run(
                 if run.verification.original_tests is not None
                 else None,
                 "spec": asdict(run.verification.spec) if run.verification.spec else None,
+                "named_like_command": asdict(run.verification.named_like_command)
+                if run.verification.named_like_command
+                else None,
             },
             iteration=run.iterations,
         )

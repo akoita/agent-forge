@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.check_integrity import CheckIntegrity
+from agent_forge.agent.command_names import NamedLikeCommand
 from agent_forge.agent.frozen_spec import SpecOutcome
 from agent_forge.agent.original_tests import OriginalTests
 from agent_forge.llm.base import TokenUsage
@@ -148,6 +149,9 @@ def _verification(data: Mapping[str, Any]) -> dict[str, Any]:
     spec = SpecOutcome.from_record(data.get("spec"))
     if spec is not None:
         check["spec"] = [f"{label}: {text}" for label, text in spec.summary()]
+    alike = NamedLikeCommand.from_record(data.get("named_like_command"))
+    if alike:
+        check["named_like_command"] = alike.summary()
     return check
 
 
@@ -297,6 +301,8 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
         if check.get("original_tests"):
             lines.append(f"- Original versions of the edited tests: {check['original_tests']}")
         lines += [f"- {line}" for line in check.get("spec") or []]
+        if check.get("named_like_command"):
+            lines.append(f"- {check['named_like_command']}.")
     else:
         lines.append("No independent check ran.")
     if receipt["problems"]:

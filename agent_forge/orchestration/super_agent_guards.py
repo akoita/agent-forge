@@ -12,6 +12,7 @@ import subprocess
 from typing import TYPE_CHECKING
 
 from agent_forge.agent.check_integrity import CheckIntegrity, match_paths
+from agent_forge.agent.command_names import NamedLikeCommand, named_like_command_in
 from agent_forge.agent.original_tests import OriginalTests, compare_original_tests, edited_tests
 from agent_forge.agent.removed_code import RemovedCode, removed_code_in
 from agent_forge.host_git import isolated_git_env, safe_git_argv
@@ -121,6 +122,23 @@ def _edited_tests(changed: dict[str, str], rules: VerifySettings) -> list[str]:
     if not rules.compare_original_tests:
         return []
     return edited_tests(changed, [*rules.test_paths, *rules.protected_paths])
+
+
+def named_like_command(
+    changed: dict[str, str], commands: list[str], checkout: Path, base_revision: str
+) -> NamedLikeCommand | None:
+    """Return what the change adds under a name its check *commands* use, if anything.
+
+    Call it before a check runs in *checkout*. An empty *changed* means the
+    files of the change could not be listed, which is said too.
+    """
+    if not any(commands):
+        return None
+    if not changed:
+        return NamedLikeCommand(unknown=True)
+    return named_like_command_in(
+        checkout, commands, changed, lambda *args: _git(checkout, *args), base_revision
+    )
 
 
 def removed_code(

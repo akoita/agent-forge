@@ -31,6 +31,7 @@ from agent_forge.agent.check_integrity import (
     match_paths,
     normalize_protected_paths,
 )
+from agent_forge.agent.command_names import NamedLikeCommand, named_like_command_in
 from agent_forge.agent.frozen_spec import (
     FrozenSpec,
     SpecOutcome,
@@ -92,12 +93,15 @@ class VerificationResult:
     """Whether edited tests also pass as they were; ``None`` when no comparison was needed."""
     spec: SpecOutcome | None = None
     """How the change did against a frozen spec; ``None`` when the run had none."""
+    named_like_command: NamedLikeCommand | None = None
+    """What a passing change adds under a name the check command uses; ``None`` when nothing."""
 
     def __post_init__(self) -> None:
         """Accept the saved form of the nested records, plain mappings."""
         self.integrity = CheckIntegrity.from_record(self.integrity)
         self.original_tests = OriginalTests.from_record(self.original_tests)
         self.spec = SpecOutcome.from_record(self.spec)
+        self.named_like_command = NamedLikeCommand.from_record(self.named_like_command)
 
     @property
     def passed(self) -> bool:
@@ -532,6 +536,17 @@ class VerificationWorkspace:
             _git(self._verifier, "apply", "-", patch=patch)
         return statuses
 
+    def _named_like_command(self, statuses: dict[str, str]) -> NamedLikeCommand | None:
+        """List the added paths named like a word of the check commands."""
+        commands = [check.command for check in self._spec.commands] if self._spec else []
+        return named_like_command_in(
+            self._verifier,
+            [*commands, self._own_command or ""],
+            statuses,
+            lambda *args: _git(self._verifier, *args),
+            self.base_revision,
+        )
+
     def _removed_code(self, statuses: dict[str, str]) -> RemovedCode | None:
         """Read what the change removed, before any check can alter the checkout."""
         edited = edited_tests(statuses, [*self._test_paths, *self._protected_paths])
@@ -635,6 +650,8 @@ class VerificationWorkspace:
                     return replace(result, reason="empty_patch")
             self._write_extra_verifier_files(self._verifier)
             removed = self._removed_code(statuses)
+            # Read before the check runs: the check could alter the files.
+            alike = self._named_like_command(statuses)
             verification_config = replace(
                 config,
                 network_enabled=False,
@@ -673,6 +690,7 @@ class VerificationWorkspace:
                 )
             return replace(
                 result,
+                named_like_command=alike if reason == "verified" else None,
                 reason=reason,
                 exit_code=exit_code,
                 stdout=stdout,
