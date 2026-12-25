@@ -12,6 +12,7 @@ from agent_forge.eval.deterministic import SubprocessEvalSandbox
 from agent_forge.orchestration.incident_intake import _incident_planner, incident_drafts
 from agent_forge.orchestration.issue_intake import Issue, IssueSource, sync_issues
 from agent_forge.orchestration.super_agent import (
+    START_SNAPSHOT_KEY,
     AdmissionPolicy,
     SuperAgentRouter,
     Ticket,
@@ -488,3 +489,57 @@ async def test_a_fixture_incident_ends_with_a_failing_test_and_a_verified_fix(
     between = _git(project, "rev-list", "--first-parent", f"{start}..main").split()
     for revision in between:
         assert _git(project, "show", f"{revision}:calc.py") == FIXED
+
+
+@pytest.mark.parametrize("from_snapshot", [False, True])
+async def test_an_incident_thread_continued_from_kept_work_still_counts_its_test(
+    project: Path, tmp_path: Path, from_snapshot: bool
+) -> None:
+    """A thread that starts from an earlier attempt's commit is measured from the
+    code that attempt began from, so the earlier attempt's test is still new."""
+    began = _git(project, "rev-parse", "main").strip()
+    _git(project, "checkout", "-q", "-b", "earlier-attempt")
+    (project / "tests" / "test_empty_mean.py").write_text(NEW_TEST)
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "earlier attempt: the test, no fix yet")
+    kept = _git(project, "rev-parse", "HEAD").strip()
+    _git(project, "checkout", "-q", "main")
+
+    router = _router(project, tmp_path)
+    await sync_issues(
+        router,
+        _Source([_issue(9, "incident")]),
+        label=LABEL,
+        incident_label="incident",
+        verify_command=CHECK,
+    )
+    (ticket,) = router.ledger.list_tickets()
+    start = {"resume_from": kept}
+    if from_snapshot:  # as Studio does, for a thread that began from the user's files
+        start[START_SNAPSHOT_KEY] = began
+    router.ledger.update_ticket_metadata(ticket.ticket_id, start)
+
+    async def only_the_fix(ctx: TicketExecutionContext) -> WorkerExecutionResult:
+        assert (ctx.worktree_path / "tests" / "test_empty_mean.py").read_text() == NEW_TEST
+        (ctx.worktree_path / "calc.py").write_text(FIXED)
+        return WorkerExecutionResult(success=True, session_id="s")
+
+    dispatcher = SuperAgentDispatcher(
+        repo_path=project,
+        ledger=router.ledger,
+        worker_fn=only_the_fix,
+        verify_command=CHECK,
+        sandbox_factory=lambda _config: SubprocessEvalSandbox(),
+        worktree_root=tmp_path / "worktrees",
+        target_branch="main",
+    )
+
+    await dispatcher.run_until_idle()
+
+    (done,) = router.ledger.list_tickets()
+    assert done.state == TicketState.INTEGRATED, done.verification_summary or done.blocked_reason
+    assert done.verification_summary.startswith(
+        "New tests, which fail on the code as it is: tests/test_empty_mean.py. "
+    )
+    assert _git(project, "show", "main:tests/test_empty_mean.py") == NEW_TEST
+    assert _git(project, "show", "main:calc.py") == FIXED
