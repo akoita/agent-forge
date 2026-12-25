@@ -364,9 +364,16 @@ def _classify_typed_input(
     request = judge({"command": text})
     if line.kept is not None:
         kept = judge({"command": line.kept})
-        outward = outside_text_was_read() and kept and asks_after_outside_text(kept.category)
+        outward = (
+            outside_text_was_read()
+            and kept is not None
+            and any(map(asks_after_outside_text, kept.categories))
+        )
         if request is None or outward:
-            text, request = line.kept, kept
+            # The kinds of both readings count.
+            other, text, request = request, line.kept, kept
+            if request is not None and other is not None:
+                request = _with_kinds(request, other)
     shown = f"Typed line: {_shown_line(text)}"
     if line.cut:
         shown += " The start of the line is no longer kept."
@@ -376,12 +383,21 @@ def _classify_typed_input(
             tool_name="shell_write",
             arguments=arguments,
             category=UNREADABLE_INPUT_CATEGORY,
+            # What was found still counts for the rules about those kinds.
+            also_categories=() if request is None else (request.category, *request.also_categories),
             reason=f"{found}What the shell will run cannot be read from the input. {shown}",
             rule="input a shell changes before it runs it",
         )
     if request is None:
         return None
     return replace(request, arguments=arguments, reason=f"{request.reason} {shown}")
+
+
+def _with_kinds(request: ApprovalRequest, other: ApprovalRequest) -> ApprovalRequest:
+    """*request*, also naming every kind of *other*."""
+    kinds = (*request.also_categories, other.category, *other.also_categories)
+    also = tuple(kind for kind in dict.fromkeys(kinds) if kind != request.category)
+    return replace(request, also_categories=also)
 
 
 def _shown_line(text: str) -> str:

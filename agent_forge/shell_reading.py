@@ -118,8 +118,11 @@ _GIT_DECIDING = frozenset(
 
 
 _FILE_NAME_RE = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,4}$")
+#: A name of a release line, such as ``2.x``, which is a branch.
+_RELEASE_LINE_RE = re.compile(r"\d\.x$")
 #: An unquoted brace expansion, which makes several words of one.
-_BRACE_RE = re.compile(r"(?<![\\$])\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
+# What comes before the comma or the dots cannot hold them, so matching stays linear.
+_BRACE_RE = re.compile(r"(?<![\\$])\{(?:[^{}\s,.]|\.(?!\.))*(?:,|\.\.)[^{}\s]*\}")
 
 
 @dataclass(frozen=True)
@@ -733,4 +736,6 @@ def _checks_out_files(options: _GitArgs) -> bool:
     if set("bB") & set(short) or has("--orphan", "--track"):
         return False
     # One name may be a branch or a file; a file extension says it is a file.
-    return len(operands) > 1 or any(_FILE_NAME_RE.search(a) for a in operands)
+    return len(operands) > 1 or any(
+        _FILE_NAME_RE.search(a) and not _RELEASE_LINE_RE.search(a) for a in operands
+    )
