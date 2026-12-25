@@ -375,13 +375,13 @@ class TestTwoPhaseSetupDockerAndBwrap:
             assert phase1_kwargs["network"] == "agent-forge-egress-test"
             assert "HTTPS_PROXY" in phase1_kwargs["environment"]
             assert sandbox._egress_proxy is None
-            assert phase1_kwargs["volumes"][cache_dir] == {"bind": "/cache", "mode": "rw"}
+            assert _mount_from(phase1_kwargs, cache_dir) == ("/cache", False)
             assert "/cache" not in phase1_kwargs["tmpfs"]
             assert phase1_kwargs["environment"]["MISE_DATA_DIR"] == "/cache/mise"
 
             assert phase2_kwargs["image"] == expected_tag
             assert phase2_kwargs["network_mode"] == "none"
-            assert phase2_kwargs["volumes"][cache_dir] == {"bind": "/cache", "mode": "rw"}
+            assert _mount_from(phase2_kwargs, cache_dir) == ("/cache", False)
             assert "/cache" not in phase2_kwargs["tmpfs"]
             assert phase2_kwargs["environment"]["HOME"] == "/cache/home"
             assert phase2_kwargs["environment"]["MISE_DATA_DIR"] == "/cache/mise"
@@ -523,3 +523,8 @@ def _egress_network() -> MagicMock:
     network.name = "agent-forge-egress-test"
     network.attrs = {"IPAM": {"Config": [{"Gateway": "127.0.0.1"}]}}
     return network
+
+
+def _mount_from(run_kwargs: dict[str, Any], source: str) -> tuple[str, bool]:
+    (mount,) = [m for m in run_kwargs["mounts"] if m["Source"] == source]
+    return mount["Target"], bool(mount["ReadOnly"])
