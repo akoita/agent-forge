@@ -36,7 +36,7 @@ All four fixes are generic and merged in [#915](https://github.com/akoita/agent-
 
 ## Docker sandbox and folders with several projects
 
-**Result:** a folder with several projects lands in the native sandbox, as one repository and as a folder of repositories: 4 of 4 runs. In the Docker sandbox, 6 of 14 runs land, and each failure has an issue below. No model was called. This part answers [#979](https://github.com/akoita/agent-forge/issues/979).
+**Result:** a folder with several projects lands in the native sandbox, as one repository and as a folder of repositories: 4 of 4 runs. In the Docker sandbox, 8 of 14 runs land, and each failure has a reason below. No model was called. This part answers [#979](https://github.com/akoita/agent-forge/issues/979).
 
 Run on 2026-12-25 on the same machine. A folder holds the Python, Go and Rust projects of the list, each in its own subfolder. One thread changes all three, and its check runs each project's own command.
 
@@ -44,10 +44,8 @@ Run on 2026-12-25 on the same machine. A folder holds the Python, Go and Rust pr
 | --- | --- | --- | --- | --- |
 | One repository | native | registries, off | landed, landed | |
 | Folder of repositories | native | registries, off | landed, landed | |
-| One repository | Docker | registries | landed | |
-| | | off | **needs_you** | [#981](https://github.com/akoita/agent-forge/issues/981) |
-| Folder of repositories | Docker | registries | landed | |
-| | | off | **needs_you** | [#981](https://github.com/akoita/agent-forge/issues/981) |
+| One repository | Docker | registries, off | landed, landed | |
+| Folder of repositories | Docker | registries, off | landed, landed | |
 
 In a folder that is not a repository, the thread works on Studio's private copy and its change is applied to the folder's files, not committed.
 
@@ -68,13 +66,13 @@ Containers started normally after the folder check of 0.25.2: 20 on the stock im
 | Go tests in Docker | Tests are compiled into the temporary folder and run from there. `/tmp` is 128 MB and its files cannot be run | `TMPDIR` is `/cache/tmp` when the package cache is mounted. Files could already be run from `/cache` |
 | cobra in Docker | The thread failed with no reason: a reason that quotes a command with its flags was dropped as command-line advice | A reason with nothing else in it is kept |
 | commons-csv in Docker | The build tool takes its home from the user database, which named a read-only folder | The container's `/etc/passwd` names the sandbox `$HOME` |
+| Several projects in Docker, network off at the start | Home and temporary folder were in the 128 MB `/tmp`, too small for the downloads and builds after a host was allowed | Every Docker sandbox has the 1 GB `/cache`. The two offline runs were made again and land |
 
 ### Open problems
 
 | Problem | Issue |
 | --- | --- |
 | Docker: a build tool that ignores `HTTPS_PROXY` reaches no host until the project configures it | Known limit |
-| Docker: a thread that starts offline has only `/tmp` for downloads and builds | [#981](https://github.com/akoita/agent-forge/issues/981) |
 | Docker: the oldest version a `go.mod` supports is installed as a pinned toolchain | [#982](https://github.com/akoita/agent-forge/issues/982) |
 | Docker: a devcontainer's lifecycle commands are not run, and nothing says so | [#983](https://github.com/akoita/agent-forge/issues/983) |
 | A folder of repositories: threads do not see the nested repositories, so a build that looks for `.git` fails | [#984](https://github.com/akoita/agent-forge/issues/984) |

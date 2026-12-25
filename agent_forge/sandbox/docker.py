@@ -66,6 +66,7 @@ from agent_forge.sandbox.ports import (
     relay_env,
 )
 from agent_forge.sandbox.project_toolchains import ToolchainPlan, plan_from_specs
+from agent_forge.sandbox.scratch_space import CACHE_SIZE, TMP_SIZE, explain_full_sandbox
 from agent_forge.sandbox.sessions import SessionLimits, SessionSnapshot
 
 if TYPE_CHECKING:
@@ -116,7 +117,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
     - Read-only root filesystem (``--read-only``)
     - No new privileges (``--security-opt no-new-privileges``)
     - PID limit (``--pids-limit 256``)
-    - Tmpfs for ``/tmp`` (``noexec``, ``nosuid``, 64m)
+    - Tmpfs for ``/tmp`` (``noexec``, ``nosuid``, 128m) and ``/cache`` (``nosuid``, 1g)
     - CPU and memory limits from config
     """
 
@@ -745,10 +746,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
 
     def _write_passwd(self, cfg: SandboxConfig) -> str:
         """Write the user database that the setup container and the sandbox both show."""
-        use_cache = bool(
-            cfg.setup_command.strip() or cfg.toolchain_pins or cfg.writable_cache_mounts
-        )
-        home = self._build_environment(cfg, use_cache=use_cache)["HOME"]
+        home = self._build_environment(cfg)["HOME"]
         try:
             workspaces = live_workspaces.live_paths(None)
         except OSError as exc:
@@ -962,7 +960,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             command,
             timeout_seconds=timeout_seconds,
         )
-        return result
+        return explain_full_sandbox(result, self._config.memory_limit)
 
     async def read_file(self, path: str) -> str:
         """Read a file from the sandbox filesystem."""
@@ -1057,15 +1055,9 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         # configuration (no mode, no allowlist) gets the unproxied bridge network.
         legacy_open = network_enabled and not cfg.network_mode and not cfg.allowed_egress_domains
         effective_network = legacy_open or proxy_active
-        # Mount the writable, executable /cache even with the network off: a live
-        # network switch (RFC-008) installs packages there, and /tmp is noexec.
-        use_cache = setup_cache_dir is not None or cfg.writable_cache_mounts
-        tmpfs = self._build_tmpfs(
-            cfg,
-            network_enabled=True,
-            mount_cache_tmpfs=setup_cache_dir is None,
-        )
-        environment = self._build_environment(cfg, use_cache=use_cache)
+        # /cache is a folder kept from setup or a tmpfs of its own, never both.
+        tmpfs = self._build_tmpfs(mount_cache_tmpfs=setup_cache_dir is None)
+        environment = self._build_environment(cfg)
         binds = self._binds(cfg, repo_path, setup_cache_dir)
         self._requested_binds = binds
 
@@ -1321,45 +1313,29 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             outside=list(verdict.unknown_outside),
         )
 
-    def _build_environment(
-        self,
-        cfg: SandboxConfig,
-        *,
-        use_cache: bool | None = None,
-    ) -> dict[str, str]:
+    def _build_environment(self, cfg: SandboxConfig) -> dict[str, str]:
         environment = sanitize_sandbox_env(cfg.env_vars)
-        effective_cache = (
-            use_cache
-            if use_cache is not None
-            else (cfg.network_enabled and cfg.writable_cache_mounts)
-        )
-        apply_sandbox_cache_env(environment, use_cache=effective_cache)
-        if effective_cache:
-            # /tmp is small and its files cannot be run. Build tools compile into the
-            # temporary folder and run the result, so it sits next to the caches,
-            # where both already hold.
-            environment.setdefault("TMPDIR", CACHE_TEMP_DIR)
+        apply_sandbox_cache_env(environment, use_cache=True)
+        # /tmp is small and its files cannot be run. Build tools compile into the
+        # temporary folder and run the result, so it sits next to the caches,
+        # where both already hold.
+        environment.setdefault("TMPDIR", CACHE_TEMP_DIR)
         if self._egress_proxy is not None and self._egress_proxy.bound_port is not None:
             environment.update(build_proxy_env_vars(self._egress_proxy.proxy_url))
         return environment
 
-    def _build_tmpfs(
-        self,
-        cfg: SandboxConfig,
-        *,
-        network_enabled: bool | None = None,
-        mount_cache_tmpfs: bool = True,
-    ) -> dict[str, str]:
-        """Build tmpfs mounts for scratch space and optional package caches."""
-        net_enabled = cfg.network_enabled if network_enabled is None else network_enabled
-        tmpfs = {
-            "/tmp": self._tmpfs_options(size="128m", executable=False),  # noqa: S108
-        }
-        if mount_cache_tmpfs and net_enabled and cfg.writable_cache_mounts:
-            tmpfs["/cache"] = self._tmpfs_options(size="1g", executable=True)
+    def _build_tmpfs(self, *, mount_cache_tmpfs: bool) -> dict[str, str]:
+        """Build the in-memory folders, which count against the container's memory.
+
+        ``/cache`` is there with the network off too: the network can open while the
+        sandbox runs, and downloads and builds then need the room (#981).
+        """
+        tmpfs = {"/tmp": self._tmpfs_options(size=TMP_SIZE, executable=False)}  # noqa: S108
+        if mount_cache_tmpfs:
+            tmpfs["/cache"] = self._tmpfs_options(size=CACHE_SIZE, executable=True)
             # TMPDIR must exist before the first command, and nothing can create a
             # folder in a tmpfs before the container starts.
-            tmpfs[CACHE_TEMP_DIR] = self._tmpfs_options(size="1g", executable=True)
+            tmpfs[CACHE_TEMP_DIR] = self._tmpfs_options(size=CACHE_SIZE, executable=True)
         return tmpfs
 
     def _tmpfs_options(self, *, size: str, executable: bool) -> str:
