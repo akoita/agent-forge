@@ -9,7 +9,12 @@ from typing import TYPE_CHECKING
 import click
 
 from agent_forge.agent.access import AccessAnswer, can_remember, shell_command
-from agent_forge.agent.approvals import CONNECTION_CHANGE_CATEGORY, suggest_command_pattern
+from agent_forge.agent.approvals import (
+    CONNECTION_CHANGE_CATEGORY,
+    KEEP_NEW_FILES,
+    suggest_command_pattern,
+)
+from agent_forge.agent.new_protected_files import question_lines
 from agent_forge.visible_text import one_line, quoted_lines, visible_text
 
 if TYPE_CHECKING:
@@ -87,6 +92,8 @@ def _show(request: ApprovalRequest) -> None:
     click.echo(one_line(f"{request.tool_name}: {request.reason}"), err=True)
     if command := shell_command(request):
         click.echo("\n".join(quoted_lines(command)), err=True)
+    elif request.tool_name == KEEP_NEW_FILES:
+        click.echo("\n".join(question_lines(request.arguments)), err=True)
 
 
 def _ask(request: ApprovalRequest) -> AccessAnswer:

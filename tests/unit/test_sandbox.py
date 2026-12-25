@@ -109,17 +109,23 @@ class TestSandboxLifecycle:
             assert "noexec" in call_kwargs["tmpfs"]["/tmp"]
 
     @pytest.mark.asyncio
-    async def test_start_without_caches_keeps_the_default_temporary_folder(
+    async def test_an_offline_start_has_the_same_scratch_space(
         self, mock_docker_client: MagicMock
     ) -> None:
+        """The network can open while it runs, and downloads then need the room (#981)."""
         with patch("agent_forge.sandbox.docker.docker") as mock_docker:
             mock_docker.from_env.return_value = mock_docker_client
             sandbox = DockerSandbox()
-            await sandbox.start("/tmp/repo")
+            config = SandboxConfig(network_mode="off", writable_cache_mounts=False)
+            await sandbox.start("/tmp/repo", config=config)
 
             call_kwargs = mock_docker_client.containers.run.call_args[1]
-            assert "TMPDIR" not in call_kwargs["environment"]
-            assert "/cache/tmp" not in call_kwargs["tmpfs"]
+            assert call_kwargs["network_mode"] == "none"
+            assert call_kwargs["environment"]["HOME"] == "/cache/home"
+            assert call_kwargs["environment"]["TMPDIR"] == "/cache/tmp"
+            options = call_kwargs["tmpfs"]["/cache"].split(",")
+            assert {"exec", "nosuid", "nodev", "size=1g"} <= set(options)
+            assert {"noexec", "size=128m"} <= set(call_kwargs["tmpfs"]["/tmp"].split(","))
 
     @pytest.mark.asyncio
     async def test_start_with_custom_config(self, mock_docker_client: MagicMock) -> None:

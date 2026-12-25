@@ -7,9 +7,11 @@ import posixpath
 import re
 import shlex
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.outside_text import outside_text_was_read
 from agent_forge.sandbox.base import protected_workspace_path
 from agent_forge.typed_input import typed
 from agent_forge.workspace_root import relative_to_root
@@ -48,9 +50,22 @@ class ApprovalDecision:
     approved: bool
     decided_by: str
     reason: str = ""
+    #: The callback said yes by a rule or an earlier answer, without asking anyone.
+    by_rule: bool = False
 
 
 ApprovalCallback = Callable[[ApprovalRequest], Awaitable[bool]]
+
+#: Filled by a callback that allowed a request without putting it to anyone.
+_unasked: ContextVar[list[bool] | None] = ContextVar("agent_forge_unasked", default=None)
+
+
+def note_allowed_without_asking() -> None:
+    """Tell the gate that the callback answers by a rule, not by asking a person."""
+    notes = _unasked.get()
+    if notes is not None:
+        notes.append(True)
+
 
 # Irreversible categories come first: a rule may allow a reversible one without
 # asking, so "rm x && git push --force" must classify as the force push (#754).
@@ -87,6 +102,8 @@ _SHELL_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
 #: Category for writes to folders that git or an editor executes from later.
 PROTECTED_WRITE_CATEGORY = "protected_path_write"
 
+#: ``tool_name`` of the question about new protected files that a command left.
+KEEP_NEW_FILES = "keep_new_files"
 #: Typed input that edits its own line, so the command cannot be read.
 UNREADABLE_INPUT_CATEGORY = "shell_input_unreadable"
 #: How much of a typed line an approval request shows.
@@ -144,12 +161,26 @@ def protected_workspace_dir(path: str) -> str:
     return top if top in _PROTECTED_DIRS else protected_workspace_path(rel)
 
 
-def _classify_protected_write(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
-    paths: list[str] = []
+def _written_paths(tool_name: str, arguments: dict[str, Any]) -> list[str]:
     if tool_name in ("write_file", "edit_file"):
-        paths = [str(arguments.get("path", ""))]
-    elif tool_name == "apply_patch" and isinstance(arguments.get("operations"), list):
-        paths = [str(op.get("path", "")) for op in arguments["operations"] if isinstance(op, dict)]
+        return [str(arguments.get("path", ""))]
+    if tool_name == "apply_patch" and isinstance(arguments.get("operations"), list):
+        return [str(op.get("path", "")) for op in arguments["operations"] if isinstance(op, dict)]
+    return []
+
+
+def protected_write_paths(tool_name: str, arguments: dict[str, Any]) -> list[str]:
+    """The protected files a file tool writes, relative to the workspace root."""
+    paths: list[str] = []
+    for path in _written_paths(tool_name, arguments):
+        if protected_workspace_dir(path):
+            rel = relative_to_root(path) if path.strip().startswith("/") else path
+            paths.append(posixpath.normpath((rel or path).strip().lstrip("/")))
+    return paths
+
+
+def _classify_protected_write(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
+    paths = _written_paths(tool_name, arguments)
     hits = sorted({d for d in (protected_workspace_dir(p) for p in paths) if d})
     if not hits:
         return None
@@ -185,8 +216,16 @@ def _classify_apply_patch(arguments: dict[str, Any]) -> ApprovalRequest | None:
     )
 
 
+#: ``git push``, with the options that may come before the subcommand.
+_PLAIN_PUSH_RE = re.compile(r"\bgit(?:\s+(?:-[cC]\s+\S+|--?[A-Za-z][\w-]*(?:=\S+)?))*\s+push\b")
+
+
 def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
     command = str(arguments.get("command", ""))
+    if outside_text_was_read():
+        push = _classify_push(tool_name, arguments, command)
+        if push is not None:
+            return push
     if _PROTECTED_SHELL_RE.search(command):
         return ApprovalRequest(
             tool_name=tool_name,
@@ -200,14 +239,63 @@ def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> Approv
         )
     for category, pattern, reason in _SHELL_PATTERNS:
         if pattern.search(command):
-            return ApprovalRequest(
-                tool_name=tool_name,
-                arguments=arguments,
-                category=category,
-                reason=reason,
-                rule=f"{tool_name} command matches /{pattern.pattern}/",
-            )
+            return _shell_request(tool_name, arguments, category, pattern, reason)
     return None
+
+
+def _shell_request(
+    tool_name: str,
+    arguments: dict[str, Any],
+    category: str,
+    pattern: re.Pattern[str],
+    reason: str,
+) -> ApprovalRequest:
+    return ApprovalRequest(
+        tool_name=tool_name,
+        arguments=arguments,
+        category=category,
+        reason=reason,
+        rule=f"{tool_name} command matches /{pattern.pattern}/",
+    )
+
+
+def _classify_push(
+    tool_name: str, arguments: dict[str, Any], command: str
+) -> ApprovalRequest | None:
+    """A push in *command*, whatever else the line does.
+
+    Without the outside-text mark a plain push runs without a card.
+    """
+    for category, pattern, reason in _SHELL_PATTERNS:
+        if category == "git_force_push" and pattern.search(command):
+            return _shell_request(tool_name, arguments, category, pattern, reason)
+    if not _PLAIN_PUSH_RE.search(command):
+        return None
+    return ApprovalRequest(
+        tool_name=tool_name,
+        arguments=arguments,
+        category="git_push",
+        reason="Shell command pushes to a remote, after outside text was read.",
+        rule=f"{tool_name} command pushes after outside text",
+    )
+
+
+def asks_after_outside_text(category: str) -> bool:
+    """Whether a request of *category* needs a person once outside text was read.
+
+    These send something out: a push, a change in a connected service, or a
+    wider sandbox network.
+    """
+    if category in (
+        "git_push",
+        "git_force_push",
+        "pull_request",
+        CONNECTION_CHANGE_CATEGORY,
+        # What it runs cannot be told, so it may send something.
+        UNREADABLE_INPUT_CATEGORY,
+    ):
+        return True
+    return category.startswith("sandbox_network_") and category != "sandbox_network_off"
 
 
 def _classify_typed_input(arguments: dict[str, Any]) -> ApprovalRequest | None:
@@ -220,9 +308,11 @@ def _classify_typed_input(arguments: dict[str, Any]) -> ApprovalRequest | None:
         return None
     text = line.text
     request = _classify_shell_command("shell_write", {"command": text})
-    if request is None and line.kept is not None:
-        text = line.kept
-        request = _classify_shell_command("shell_write", {"command": text})
+    if line.kept is not None:
+        kept = _classify_shell_command("shell_write", {"command": line.kept})
+        outward = outside_text_was_read() and kept and asks_after_outside_text(kept.category)
+        if request is None or outward:
+            text, request = line.kept, kept
     shown = f"Typed line: {_shown_line(text)}"
     if line.cut:
         shown += " The start of the line is no longer kept."
@@ -343,6 +433,15 @@ def classify_destructive_tool_call(
     protected = _classify_protected_write(tool_name, arguments)
     if protected is not None:
         return protected
+    # With some sign-ins a pull request is not gated until outside text was read.
+    if tool_name == "create_pr" and outside_text_was_read():
+        return ApprovalRequest(
+            tool_name=tool_name,
+            arguments=arguments,
+            category="pull_request",
+            reason="Open a pull request on GitHub, after outside text was read.",
+            rule="create_pr after outside text",
+        )
     if tool_name == "apply_patch":
         return _classify_apply_patch(arguments)
     if tool_name == "git_push":
@@ -472,6 +571,12 @@ class ApprovalGate:
         self._read_only = read_only
         self._always_ask = always_ask
 
+    def _must_ask(self, category: str) -> bool:
+        """Whether only a person may allow a request of *category*."""
+        if outside_text_was_read() and asks_after_outside_text(category):
+            return True
+        return self._always_ask is not None and self._always_ask(category)
+
     def can_ask(self, category: str) -> bool:
         """Whether a prompted request in *category* reaches a person."""
         if self._callback is None or self._mode == "deny":
@@ -518,38 +623,53 @@ class ApprovalGate:
                 approved=False, decided_by="policy:invalid_request", reason=problem
             )
 
+        return request, await self.decide(request, tool=tool)
+
+    def settled(self, request: ApprovalRequest, *, tool: Any = None) -> ApprovalDecision | None:
+        """The decision a rule makes on *request*, or ``None`` when a person is asked."""
         effective_mode = _resolve_effective_mode(self._mode, tool)
-        forced = self._always_ask is not None and self._always_ask(request.category)
+        forced = self._must_ask(request.category)
         if effective_mode == "auto" and not forced:
-            return request, ApprovalDecision(approved=True, decided_by="policy:auto")
+            return ApprovalDecision(approved=True, decided_by="policy:auto")
         if effective_mode == "deny":
-            return request, ApprovalDecision(
+            return ApprovalDecision(
                 approved=False,
                 decided_by="policy:deny",
                 reason="Operation denied by policy.",
             )
 
         if getattr(tool, "approved_for_run", False) is True and not forced:
-            return request, ApprovalDecision(approved=True, decided_by=ALLOW_CHANGE_DECIDER)
+            return ApprovalDecision(approved=True, decided_by=ALLOW_CHANGE_DECIDER)
 
         if request.category in self._allowed_categories and not forced:
-            return request, ApprovalDecision(approved=True, decided_by="policy:allowed_category")
+            return ApprovalDecision(approved=True, decided_by="policy:allowed_category")
 
-        callback = self._callback
-        if callback is None or not self.can_ask(request.category):
-            return request, ApprovalDecision(
+        if self._callback is None or not self.can_ask(request.category):
+            return ApprovalDecision(
                 approved=False,
                 decided_by="policy:no_approver",
                 reason=str(
                     getattr(tool, "no_approver_reason", "") or "No interactive approver available."
                 ),
             )
+        return None
 
-        approved = bool(await callback(request))
-        return request, ApprovalDecision(
+    async def decide(self, request: ApprovalRequest, *, tool: Any = None) -> ApprovalDecision:
+        """Decide on *request*, by a rule or by asking a person."""
+        decision = self.settled(request, tool=tool)
+        if decision is not None or self._callback is None:
+            return decision or ApprovalDecision(approved=False, decided_by="policy:no_approver")
+        unasked: list[bool] = []
+        token = _unasked.set(unasked)
+        try:
+            approved = bool(await self._callback(request))
+        finally:
+            _unasked.reset(token)
+        return ApprovalDecision(
             approved=approved,
             decided_by="human",
             reason="" if approved else "Denied by operator.",
+            by_rule=approved and bool(unasked),
         )
 
 

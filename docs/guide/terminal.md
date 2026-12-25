@@ -37,6 +37,17 @@ Type your request and press **Enter**. The agent edits the files in this folder.
 | `/help` | See every command |
 | `/exit` | Leave. The chat is saved |
 
+When a command creates editor settings or Git hooks, the chat shows them and asks whether to keep them. If you say no, or do not answer, they stay outside your project:
+
+```bash
+agent-forge held              # list them
+agent-forge held show <id>    # read them
+agent-forge held keep <id>    # put them in the project
+agent-forge held remove <id>  # delete them for good
+```
+
+`agent-forge run` works on a copy and names such files in its summary. With `--approval-mode prompt` it asks as well, and holds them when nobody is at the terminal. With `auto` they stay in the copy and are only listed.
+
 Continue later, here or in Studio:
 
 ```bash
@@ -108,7 +119,7 @@ A spec is a page that says what a change must do and which checks prove it. You 
 agent-forge run --repo . --task "Fix the cart total" --spec cart-total.md
 ```
 
-**Spec** in the summary says how many checks passed. **Check by hand** lists what only you can judge. In a chat, `/check cart-total.md` checks the work so far.
+**Spec** in the summary says how many checks passed. If the agent only edited your check files, the run ends with no change, and the summary names those files. **Check by hand** lists what only you can judge. In a chat, `/check cart-total.md` checks the work so far.
 
 For a bigger change, `agent-forge super run --spec cart-total.md "Fix the cart total and show it on the receipt"` splits the work into tickets. Each one must pass its part of your checks, and all of them run once more on the merged result. [How to write and approve one](../features/change-specs.md).
 
@@ -137,6 +148,15 @@ agent-forge super intake --repo .
 Each issue becomes one ticket the first time, linked to the issue. Run it again whenever you like: issues it already took are left alone. Close an issue and its work is cancelled, unless a thread already started on it.
 
 Expected result: a line per new issue, such as `Issue #12: 1 ticket(s), 1 admitted, 0 waiting on you.` See the tickets with `agent-forge super status`, and what waits on you with `agent-forge super inbox`.
+
+### Report an incident
+
+Something broke? Give its issue a second label, `incident`. Its work must then bring two things in one change:
+
+1. **A new test that fails because of the incident.** Your check must pass on your code as it is, and fail once only the new test is added.
+2. **The fix.** Your check must pass with the whole change, and no existing test may be edited or deleted.
+
+So you get a fix that is proven against a test that failed first, and your main branch never holds a failing test. The result starts with the new test's file name: read that test before you trust the fix. This needs `verify_command` under `[super_agent]`: without it the issue is left alone and the intake says so. [How it decides](../features/incident-to-fix.md).
 
 To tell each issue how its work went, run:
 

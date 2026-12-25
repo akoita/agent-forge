@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -21,6 +22,7 @@ from agent_forge.agent.cut_turn import begin_turn, end_turn
 from agent_forge.agent.frozen_spec import write_frozen_files
 from agent_forge.agent.models import AgentConfig, RunState
 from agent_forge.agent.prompts import build_system_prompt
+from agent_forge.agent.refusals import refusal_stop
 from agent_forge.agent.session import DevSession, SessionStore
 from agent_forge.agent.subagent import (
     _collect_modified_files,
@@ -30,6 +32,7 @@ from agent_forge.agent.subagent import (
     build_worker_registry,
 )
 from agent_forge.host_git import isolated_git_env, safe_git_argv
+from agent_forge.orchestration.inner_git import describe_repositories, inner_git
 from agent_forge.orchestration.super_agent import (
     _READ_ONLY_KINDS,
     InboxItem,
@@ -37,9 +40,15 @@ from agent_forge.orchestration.super_agent import (
     TicketKind,
 )
 from agent_forge.orchestration.super_agent_guards import (
+    TEST_FIRST,
     GuardError,
+    GuardVerdict,
     changed_files,
+    check_mode,
+    edited_existing_tests,
     named_like_command,
+    new_tests,
+    new_tests_fail_first,
     original_tests,
     removed_code,
     restore_originals,
@@ -140,12 +149,14 @@ def _worker_scope(
     thread_network: str,
     can_request_hosts: bool = False,
     command_limit_seconds: int = 300,
+    repositories_note: str = "",
 ) -> str:
     """Return the prompt scope of a thread's worker for its kind and network."""
     if is_read_only:
         return _READ_ONLY_SCOPE
     scope = _INVESTIGATE_SCOPE if is_investigation else _WORKER_SCOPE
     scope += _long_command_note(command_limit_seconds)
+    scope += repositories_note
     if thread_network == "off":
         scope += _OFFLINE_ASK_NOTE if can_request_hosts else _OFFLINE_THREAD_NOTE
     return scope + _HOST_ACCESS_NOTE if can_request_hosts else scope
@@ -451,7 +462,9 @@ class SubagentTicketWorker:
         event_bus: EventBus | None = None,
         session_store: SessionStore | None = None,
         thread_network: str = "off",
+        repo_root: Path | None = None,
     ) -> None:
+        self._repo_root = repo_root
         self._parent_config = parent_config
         self._session_store = session_store
         self._sandbox_config = sandbox_config
@@ -473,6 +486,15 @@ class SubagentTicketWorker:
 
     async def __call__(self, ctx: TicketExecutionContext) -> WorkerExecutionResult:
         """Run one ticket turn inside its isolated worktree and sandbox."""
+        config = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
+        # A read-only worker has no shell and no worktree of its own.
+        root = None if ctx.ticket.kind in _READ_ONLY_KINDS else self._repo_root
+        async with inner_git(root, ctx.base_revision, ctx.worktree_path, config) as with_git:
+            return await self._run_ticket(ctx, with_git)
+
+    async def _run_ticket(
+        self, ctx: TicketExecutionContext, child_sb_cfg: SandboxConfig
+    ) -> WorkerExecutionResult:
         is_read_only = ctx.ticket.kind in _READ_ONLY_KINDS
         is_investigation = ctx.ticket.kind == TicketKind.INVESTIGATE
         if is_read_only:
@@ -489,7 +511,6 @@ class SubagentTicketWorker:
         host_access = RequestHostAccessTool()
         if can_request_hosts:
             child_tools.register(host_access, replace=True)
-        child_sb_cfg = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
         prompt = _format_ticket_prompt(ctx)
         if not is_read_only and not is_investigation:
             prompt += describe_protected_paths(
@@ -502,6 +523,7 @@ class SubagentTicketWorker:
             thread_network=self._thread_network,
             can_request_hosts=can_request_hosts,
             command_limit_seconds=child_sb_cfg.timeout_seconds,
+            repositories_note=describe_repositories(self._repo_root, child_sb_cfg.git_folders),
         )
         system_prompt = build_system_prompt(
             prompt,
@@ -587,6 +609,7 @@ class SubagentTicketWorker:
                 # A token, cost, time or step limit stopped a healthy run: its work is kept.
                 metadata={
                     "stopped_on_limit": run.state in (RunState.TIMEOUT, RunState.PAUSED),
+                    "stopped_on_refusals": bool(refusal_stop(run)),
                     "budget_tokens": run.total_tokens.budget_tokens,
                     "prompt_tokens": run.total_tokens.prompt_tokens,
                     "completion_tokens": run.total_tokens.completion_tokens,
@@ -794,13 +817,17 @@ class _Candidate:
 
 
 def _protected_change(
-    candidate: _Candidate, checkout: Path, rules: VerifySettings | None
+    candidate: _Candidate, checkout: Path, rules: VerifySettings | None, *, always: bool = False
 ) -> tuple[dict[str, str], TicketVerificationResult | None]:
-    """Return what the candidate changes, and a failed result when the user protects it."""
+    """Return what the candidate changes, and a failed result when the user protects it.
+
+    Without *rules*, a list that cannot be made is left empty, unless *always*: a check
+    mode needs the list, so its failure ends the check.
+    """
     try:
         changed = changed_files(checkout, candidate.base_revision, candidate.patch)
     except (GuardError, OSError, subprocess.TimeoutExpired) as exc:
-        if rules is None:
+        if rules is None and not always:
             return {}, None
         return {}, TicketVerificationResult(
             passed=False,
@@ -813,6 +840,86 @@ def _protected_change(
         return changed, None
     return changed, TicketVerificationResult(
         passed=False, summary=why, reason=CHECK_TAMPERED_REASON
+    )
+
+
+def _refuse_empty(patch: str, mode: str, *, allow_empty: bool) -> TicketVerificationResult | None:
+    """Fail a change that is empty where one is needed. ``None`` lets the check go on."""
+    if patch.strip() or (allow_empty and not mode):
+        return None
+    summary = "Worker produced no repository diff to verify."
+    if mode:
+        summary = "Nothing was changed, so no test shows the incident and nothing fixes it."
+    return TicketVerificationResult(passed=False, summary=summary, reason="empty_patch")
+
+
+async def _check_by_mode(
+    mode: str,
+    candidate: _Candidate,
+    checkout: Path,
+    changed: dict[str, str],
+    rules: VerifySettings | None,
+) -> tuple[TicketVerificationResult | None, str]:
+    """Apply a ticket's check mode (#863).
+
+    Returns a result that ends the check, or ``None`` and what the mode showed,
+    which the usual check's summary then starts with.
+    """
+    if mode != TEST_FIRST:
+        return None, ""
+    if why := edited_existing_tests(changed, rules):
+        return TicketVerificationResult(passed=False, summary=why, reason=CHECK_TAMPERED_REASON), ""
+    if not candidate.command:
+        return TicketVerificationResult(
+            passed=False,
+            summary=f"{NO_VERIFIER_SUMMARY} So no new test was shown to fail.",
+            reason="no_verifier",
+        ), ""
+    verdict = await _test_first(candidate, checkout, changed, rules)
+    if verdict.passed:
+        return None, verdict.summary
+    return TicketVerificationResult(
+        passed=False,
+        summary=verdict.summary,
+        command=candidate.command,
+        exit_code=verdict.exit_code,
+        stdout=verdict.stdout,
+        stderr=verdict.stderr,
+        reason=verdict.reason,
+    ), ""
+
+
+async def _test_first(
+    candidate: _Candidate, checkout: Path, changed: dict[str, str], rules: VerifySettings | None
+) -> GuardVerdict:
+    """Run the check on the base, then on the base with only the change's new tests."""
+    base = checkout.parent / "base"
+    texts: dict[str, str] = {}
+    for rel in new_tests(changed, rules):
+        source = checkout / rel
+        if source.is_symlink() or not source.is_file():
+            return GuardVerdict(False, f"The new test {rel} is not a regular file.", "check_failed")
+        texts[rel] = source.read_text(encoding="utf-8", errors="replace")
+
+    async def _on_base(folder: Path, tests: Sequence[str] = ()) -> TicketVerificationResult:
+        # Each run gets a checkout of its own, so nothing one run leaves reaches the other.
+        failure = await _checkout_revision(candidate.repo_root, candidate.base_revision, folder)
+        if failure is not None:
+            return failure
+        for rel in tests:
+            target = folder / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(checkout / rel, target, follow_symlinks=False)  # bytes and mode
+        return await candidate.run(folder, candidate.command, candidate.limit)
+
+    async def _base() -> TicketVerificationResult:
+        return await _on_base(base)
+
+    async def _with_tests(tests: list[str]) -> TicketVerificationResult:
+        return await _on_base(checkout.parent / "base-with-tests", tests)
+
+    return await new_tests_fail_first(
+        changed, rules, texts, _base, _with_tests, timed_out_reason=CHECK_TIMED_OUT_REASON
     )
 
 
@@ -900,12 +1007,10 @@ async def verify_patch_independently(
     fails before any check runs, and a change that passes *verify_command* can
     be checked again with the tests it edits as they were before.
     """
-    if not patch.strip() and not allow_empty:
-        return TicketVerificationResult(
-            passed=False,
-            summary="Worker produced no repository diff to verify.",
-            reason="empty_patch",
-        )
+    mode = check_mode(getattr(ticket, "metadata", None) or {})
+    empty = _refuse_empty(patch, mode, allow_empty=allow_empty)
+    if empty is not None:
+        return empty
     cleaned_cmd = verify_command.strip()
     sandbox_cfg = _isolated_sandbox_config(sandbox_config, thread_network, granted_hosts)
 
@@ -914,24 +1019,28 @@ async def verify_patch_independently(
     ) -> TicketVerificationResult:
         factory = sandbox_factory or create_sandbox
         config = replace(sandbox_cfg, timeout_seconds=limit)
-        return await _check_in_sandbox(checkout, command, config, factory, active_sandboxes)
+        # Every check gets git folders of its own, never the ones a worker could write.
+        async with inner_git(repo_root, base_revision, checkout, config) as with_git:
+            return await _check_in_sandbox(checkout, command, with_git, factory, active_sandboxes)
 
     limit = sandbox_cfg.timeout_seconds
     candidate = _Candidate(repo_root, base_revision, patch, spec, cleaned_cmd, limit, _run)
 
     with tempfile.TemporaryDirectory(prefix="af-super-verify-") as tmp_dir:
         verifier_dir = Path(tmp_dir) / "checkout"
-        failure = await _checkout_revision(repo_root, base_revision, verifier_dir)
-        if failure is not None:
-            return failure
-        failure = await _apply_candidate(verifier_dir, patch)
+        failure = await _checkout_revision(
+            repo_root, base_revision, verifier_dir
+        ) or await _apply_candidate(verifier_dir, patch)
         if failure is not None:
             return failure
         changed, failure = await asyncio.to_thread(
-            _protected_change, candidate, verifier_dir, rules
+            _protected_change, candidate, verifier_dir, rules, always=bool(mode)
         )
         if failure is not None:
             return failure
+        decided, shown = await _check_by_mode(mode, candidate, verifier_dir, changed, rules)
+        if decided is not None:
+            return decided
 
         # Read before any check runs: a check could alter the files.
         alike = await asyncio.to_thread(_named_like_command, candidate, verifier_dir, changed)
@@ -946,10 +1055,14 @@ async def verify_patch_independently(
             own = await verifier_fn(ticket, verifier_dir, patch, base_revision)
         else:
             own = await _check_command(candidate, verifier_dir, changed, rules)
-        if judged is None:
-            return _with_named_like_command(own, alike)
-        both = replace(own, summary=f"{judged.summary}. {own.summary}", spec=judged.spec)
-        return _with_named_like_command(both, alike)
+        if judged is not None:
+            own = replace(own, summary=f"{judged.summary}. {own.summary}", spec=judged.spec)
+        return _with_named_like_command(_after(shown, own), alike)
+
+
+def _after(shown: str, result: TicketVerificationResult) -> TicketVerificationResult:
+    """Put what a check mode *shown* at the start of *result*'s summary."""
+    return replace(result, summary=f"{shown}. {result.summary}") if shown else result
 
 
 def _named_like_command(

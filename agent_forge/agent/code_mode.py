@@ -24,12 +24,14 @@ from agent_forge.agent.private_details import screen_outgoing
 from agent_forge.contained_files import read_file, write_file
 from agent_forge.observability import get_logger
 from agent_forge.orchestration.events import Event, EventType
+from agent_forge.outside_text import judging_after, note_tool_result
 from agent_forge.tools.base import ToolRegistry, ToolResult
 from agent_forge.workspace_root import sandbox_root, under_root
 
 if TYPE_CHECKING:
     from agent_forge.agent.journal import RunJournal
     from agent_forge.agent.models import AgentRun
+    from agent_forge.agent.new_protected_files import ProtectedFilesGuard
     from agent_forge.orchestration.events import EventBus
     from agent_forge.sandbox.base import Sandbox
     from agent_forge.tools.base import Tool
@@ -238,6 +240,8 @@ class HostToolBridge:
         self.event_bus = event_bus
         self.limits = limits or CodeModeLimits()
         self._bridged_calls_total = 0
+        self.guard: ProtectedFilesGuard | None = None
+        """Compares protected paths after each bridged call; the agent loop sets it."""
 
     def set_completed_results(self, completed: dict[str, ToolResult]) -> None:
         """Bind reconciled idempotent results from ``RunJournal`` after resume preparation."""
@@ -281,6 +285,8 @@ class HostToolBridge:
         if not_sent is not None:
             return not_sent
         active_gate = self.approval_gate
+        if active_gate is None and self.run.outside_text:
+            active_gate = ApprovalGate(mode="auto")
         if active_gate is None:
             tool_mode = getattr(tool_obj, "approval_mode", "inherit")
             if isinstance(tool_mode, str) and tool_mode.strip().lower() in ("prompt", "deny"):
@@ -288,7 +294,8 @@ class HostToolBridge:
             else:
                 return None
 
-        request, decision = await active_gate.evaluate(tool_name, arguments, tool=tool_obj)
+        with judging_after(self.run.outside_text):
+            request, decision = await active_gate.evaluate(tool_name, arguments, tool=tool_obj)
         if request is None or decision is None:
             return None
 
@@ -358,6 +365,7 @@ class HostToolBridge:
         self.journal.append(
             "action_result",
             {
+                "outside_text": self.run.outside_text,
                 "tool_call_id": bridge_call_id,
                 "idempotency_key": idempotency_key,
                 "tool_name": tool_name,
@@ -479,8 +487,11 @@ class HostToolBridge:
             )
             return denied
 
+        if self.guard is not None:
+            self.guard.before(tool_name)
         try:
-            result = await tool_obj.execute(dict(arguments), self.sandbox)
+            with judging_after(self.run.outside_text):
+                result = await tool_obj.execute(dict(arguments), self.sandbox)
             result = await maybe_attach_post_edit_diagnostics(
                 self.run,
                 tool_name,
@@ -490,6 +501,9 @@ class HostToolBridge:
             )
         except (OSError, RuntimeError, ValueError, TypeError) as exc:
             result = ToolResult(output="", error=f"{type(exc).__name__}: {exc}", exit_code=1)
+        note_tool_result(self.run, tool_obj, self.sandbox, result)
+        if self.guard is not None:
+            result = await self.guard.after(tool_name, dict(arguments), result)
 
         self._record_bridged_outcome(
             bridge_call_id=bridge_call_id,

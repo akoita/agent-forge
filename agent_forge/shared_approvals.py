@@ -6,6 +6,7 @@ an interface delivers the request and feeds the answers in.
 
 Rules:
 
+- Only the owner answers for editor settings, hooks and other protected files.
 - An answer counts only from a person the request went to, and only once.
 - An answer must repeat the request's digest when it carries one.
 - The first valid refusal settles the request.
@@ -22,6 +23,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.agent.approvals import PROTECTED_WRITE_CATEGORY
 from agent_forge.agent.permission_levels import (
     PERMISSION_LEVELS,
     REVIEW_STEP_CATEGORY,
@@ -38,6 +40,9 @@ OWNER_ID = "owner"
 
 #: What a ceiling of ``review`` covers: steps that stay inside the workspace.
 _INSIDE_WORKSPACE: frozenset[str] = WORKSPACE_REVERSIBLE_CATEGORIES | {REVIEW_STEP_CATEGORY}
+
+#: What only the owner answers: these files can run programs on the owner's machine.
+OWNER_ONLY_CATEGORIES: frozenset[str] = frozenset({PROTECTED_WRITE_CATEGORY})
 
 Outcome = Literal["pending", "approved", "rejected"]
 Ignored = Literal["", "not_asked", "already_answered", "wrong_digest", "settled"]
@@ -57,11 +62,12 @@ def covers(ceiling: str | None, category: str) -> bool:
     ``None`` is the owner, who answers everything. ``review`` covers steps
     inside the workspace only. The higher levels cover every category: they
     differ in what runs without asking, which the turn's level decides.
-    An unknown ceiling covers nothing.
+    An unknown ceiling covers nothing, and no ceiling covers
+    :data:`OWNER_ONLY_CATEGORIES`.
     """
     if ceiling is None:
         return True
-    if ceiling not in PERMISSION_LEVELS:
+    if ceiling not in PERMISSION_LEVELS or category in OWNER_ONLY_CATEGORIES:
         return False
     return ceiling != "review" or category in _INSIDE_WORKSPACE
 

@@ -480,3 +480,77 @@ async def test_start_looks_the_launcher_up_with_the_project_on_record(
     with pytest.raises(SandboxStartupError, match="only inside the project"):
         await sandbox.start(str(project), SandboxConfig(backend="bwrap"))
     assert not list(tmp_path.rglob("ran"))
+
+
+def _with_git_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[forge.ForgeSandbox, Path, Path]:
+    """A sandbox whose launches also show a git folder from outside the workspace."""
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    git = tmp_path / "private" / "holder" / "0"
+    git.mkdir(parents=True)
+    mount = Mount("bind", "/workspace/inner/.git", str(git))
+    sandbox = _sandbox_on(workspace, monkeypatch, mount)
+    sandbox._config = SandboxConfig(backend="bwrap", git_folders={"inner": str(git)})
+    return sandbox, workspace, git
+
+
+def _git_mount(spec: LaunchSpec) -> Mount:
+    return next(m for m in spec.mounts if m.dest == "/workspace/inner/.git")
+
+
+def test_a_git_folder_is_named_by_its_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox, _, git = _with_git_folder(tmp_path, monkeypatch)
+    found = git.stat()
+
+    spec = sandbox._pin_sources(sandbox._launch_spec("true"))
+
+    assert _git_mount(spec).source_id == (found.st_dev, found.st_ino)
+
+
+@pytest.mark.parametrize("replaced", ["itself", "parent"])
+def test_a_git_folder_reached_through_a_link_refuses_the_launch(
+    replaced: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox, _, git = _with_git_folder(tmp_path, monkeypatch)
+    step = git if replaced == "itself" else git.parent
+    moved = tmp_path / "moved"
+    step.rename(moved)
+    step.symlink_to(moved)
+
+    with pytest.raises(forge.LaunchRefusedError, match="without links"):
+        sandbox._pin_sources(sandbox._launch_spec("true"))
+
+
+def test_a_sandbox_above_a_git_folder_refuses_the_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox, _, git = _with_git_folder(tmp_path, monkeypatch)
+    token = live_workspaces.register(str(git.parent.parent))
+    try:
+        with pytest.raises(forge.LaunchRefusedError):
+            sandbox._pin_sources(sandbox._launch_spec("true"))
+    finally:
+        live_workspaces.unregister(token)
+
+
+def test_nothing_is_taken_to_be_opened_from_inside_a_git_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox, workspace, git = _with_git_folder(tmp_path, monkeypatch)
+    (git / "hooks").mkdir()
+    spec = LaunchSpec(
+        argv=("/bin/sh",),
+        chdir="/workspace",
+        env={},
+        mounts=(
+            Mount("bind", "/workspace", str(workspace)),
+            Mount("bind", "/workspace/inner/.git", str(git)),
+            Mount("ro_bind", "/elsewhere", str(git / "hooks")),
+        ),
+    )
+
+    assert all(m.source_id for m in sandbox._pin_sources(spec).mounts)

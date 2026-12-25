@@ -12,12 +12,13 @@ import ipaddress
 import os
 import posixpath
 import re
-import tempfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from agent_forge.sandbox.cache_folders import new_cache_folder
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -189,45 +190,6 @@ def protected_workspace_paths(repo_path: str) -> list[tuple[str, str]]:
     return found
 
 
-_SNAPSHOT_FILE_CAP = 2000
-
-
-def snapshot_protected_paths(repo_path: str | None) -> dict[str, tuple[int, int]]:
-    """Size and mtime of every file under the protected paths, keyed by relative path.
-
-    Compare two snapshots with :func:`changed_protected_paths` to find what a
-    turn created, changed or removed there, including folders that did not
-    exist and so were not mounted read-only.
-    """
-    if not repo_path:
-        return {}
-    root = Path(repo_path)
-    out: dict[str, tuple[int, int]] = {}
-    for rel in PROTECTED_WORKSPACE_PATHS:
-        base = root / rel
-        if base.is_symlink():
-            out[rel] = (-1, 0)
-            continue
-        try:
-            paths = [base] if base.is_file() else base.rglob("*")
-            for path in paths:
-                if len(out) >= _SNAPSHOT_FILE_CAP:
-                    return out
-                if path.is_file() and not path.is_symlink():
-                    st = path.stat()
-                    out[str(path.relative_to(root))] = (st.st_size, st.st_mtime_ns)
-        except OSError:
-            continue
-    return out
-
-
-def changed_protected_paths(
-    before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]
-) -> list[str]:
-    """Protected files created, changed or removed between two snapshots."""
-    return sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
-
-
 def linked_worktree_git_dir(repo_path: str) -> str | None:
     """Return the shared ``.git`` directory of a linked git worktree, or ``None``.
 
@@ -336,7 +298,7 @@ def apply_sandbox_cache_env(env: dict[str, str], *, use_cache: bool) -> None:
 
 def create_setup_cache_dir() -> str:
     """Create a temporary host directory mounted at ``/cache`` across setup and agent phases."""
-    cache_dir = Path(tempfile.mkdtemp(prefix="agent-forge-cache-"))
+    cache_dir = new_cache_folder()
     for subdir in _SETUP_CACHE_SUBDIRS:
         (cache_dir / subdir).mkdir(parents=True, exist_ok=True)
     return str(cache_dir)
@@ -515,6 +477,10 @@ class SandboxConfig:
     """Remote backend only: provider-specific settings, checked against the
     provider's declared option names (#539). Credentials stay in the host environment."""
 
+    git_folders: dict[str, str] = field(default_factory=dict)
+    """Folder in the workspace -> a git folder on the host, made for this sandbox alone
+    and shown writable at ``<folder>/.git``. Docker and bubblewrap only."""
+
     check_timeout_seconds: int = 0
     """Longest the check of finished work may run; 0 means ``timeout_seconds``."""
 
@@ -554,6 +520,22 @@ def mask_secrets(text: str, secrets: Iterable[str]) -> str:
 
 class Sandbox(ABC):
     """Abstract base class for sandbox execution environments."""
+
+    #: True when every process a command started ends with that command.
+    ends_commands: bool = False
+
+    #: Project paths that every command since the start found mounted read-only,
+    #: relative to the project. ``None`` while no command could write the project.
+    read_only_paths: frozenset[str] | None = frozenset()
+
+    def _note_read_only(self, paths: Iterable[str]) -> None:
+        """Record the read-only mounts of one command, or of the container."""
+        now = frozenset(paths)
+        self.read_only_paths = now if self.read_only_paths is None else self.read_only_paths & now
+
+    async def commands_left(self) -> bool | None:
+        """Whether a process of an earlier command still runs; ``None`` when unknown."""
+        return False if self.ends_commands else None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Mask the sandbox's own credentials in every ``exec`` result (#753).

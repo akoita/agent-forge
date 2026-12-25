@@ -14,6 +14,7 @@ containment suite and the differential tests pass on both (#877).
 from __future__ import annotations
 
 import dataclasses
+import errno
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -24,7 +25,7 @@ from agent_forge.sandbox import live_workspaces
 from agent_forge.sandbox.base import ExecResult, linked_worktree_git_dir
 from agent_forge.sandbox.bwrap import BwrapSandbox, Launch
 from agent_forge.sandbox.bwrap_netns import NamespaceHolder
-from agent_forge.sandbox.launch_spec import LaunchSpec, to_json
+from agent_forge.sandbox.launch_spec import LaunchSpec, Mount, to_json
 from agent_forge.sandbox.mount_check import REFUSED_EXIT_CODE
 
 if TYPE_CHECKING:
@@ -57,6 +58,37 @@ def _identity(source: str | None, *, follow_links: bool) -> tuple[int, int]:
         found = os.stat(source or "", follow_symlinks=follow_links)
     except OSError as exc:
         msg = f"{source} cannot be read ({exc.strerror or exc}), so this command was not started."
+        raise LaunchRefusedError(msg) from exc
+    return (found.st_dev, found.st_ino)
+
+
+def _unlinked_identity(source: str) -> tuple[int, int]:
+    """Device and inode of folder *source*, reached without following a link at any step.
+
+    For a folder the harness made and knows by its real path, such as a git
+    folder of ``SandboxConfig.git_folders``.
+
+    Raises:
+        LaunchRefusedError: *source* is not such a folder.
+    """
+    flags = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        if not os.path.isabs(source):
+            raise NotADirectoryError(errno.ENOTDIR, "not a full path")
+        handle = os.open(os.sep, flags)
+        try:
+            for part in filter(None, source.split(os.sep)):
+                following = os.open(part, flags, dir_fd=handle)
+                os.close(handle)
+                handle = following
+            found = os.fstat(handle)
+        finally:
+            os.close(handle)
+    except OSError as exc:
+        msg = (
+            f"{source} is not a folder reached without links ({exc.strerror or exc}), "
+            "so this command was not started."
+        )
         raise LaunchRefusedError(msg) from exc
     return (found.st_dev, found.st_ino)
 
@@ -161,15 +193,27 @@ class ForgeSandbox(BwrapSandbox):
             return ExecResult(exit_code=REFUSED_EXIT_CODE, stdout="", stderr=str(exc))
 
     def _opened_by_name(self, spec: LaunchSpec) -> list[str]:
-        """Each source the launcher opens by path: no writable bind of the spec holds it."""
-        writable = [m.source for m in spec.mounts if m.kind in ("bind", "dev_bind") and m.source]
+        """Each source the launcher opens by path: no writable bind of the spec holds it.
+
+        A git folder is always one, and holds nothing: it is writable in the
+        sandbox, but no other source is taken to be opened from inside it.
+        """
+        git = set(self._config.git_folders.values())
+        writable = [
+            m.source
+            for m in spec.mounts
+            if m.kind in ("bind", "dev_bind") and m.source and m.source not in git
+        ]
         return [
             m.source
             for m in spec.mounts
             if m.source is not None
-            and not any(
-                m.source != root and m.source.startswith(root.rstrip(os.sep) + os.sep)
-                for root in writable
+            and (
+                m.source in git
+                or not any(
+                    m.source != root and m.source.startswith(root.rstrip(os.sep) + os.sep)
+                    for root in writable
+                )
             )
         ]
 
@@ -204,14 +248,19 @@ class ForgeSandbox(BwrapSandbox):
         if self._workspace_id is None:
             self._workspace_id = _identity(root, follow_links=False)
         by_name = set(self._opened_by_name(spec))
-        mounts = tuple(
-            dataclasses.replace(m, source_id=self._workspace_id)
-            if m.source == root
-            else dataclasses.replace(m, source_id=_identity(m.source, follow_links=True))
-            if m.source in by_name
-            else m
-            for m in spec.mounts
-        )
+        git = set(self._config.git_folders.values())
+
+        def _named(mount: Mount) -> Mount:
+            if mount.source == root:
+                return dataclasses.replace(mount, source_id=self._workspace_id)
+            if mount.source in git:
+                return dataclasses.replace(mount, source_id=_unlinked_identity(mount.source))
+            if mount.source in by_name:
+                found = _identity(mount.source, follow_links=True)
+                return dataclasses.replace(mount, source_id=found)
+            return mount
+
+        mounts = tuple(_named(m) for m in spec.mounts)
         try:
             live = live_workspaces.live_paths(self._live_token)
         except OSError as exc:

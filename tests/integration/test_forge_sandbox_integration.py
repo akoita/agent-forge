@@ -60,3 +60,27 @@ async def test_private_files_are_hidden_by_both_launchers(
     lines = result.stdout.splitlines()
     assert lines[:2] == ["0", "0"], result.stdout + result.stderr
     assert "Read-only file system" in result.stdout + result.stderr
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sandbox_type", [BwrapSandbox, ForgeSandbox])
+async def test_a_git_folder_is_shown_by_both_launchers(
+    sandbox_type: type[BwrapSandbox], tmp_path: Path
+) -> None:
+    project = tmp_path / "project"
+    (project / "inner").mkdir(parents=True)
+    git = (tmp_path / "git-data").resolve()
+    git.mkdir()
+    (git / "marker").write_text("prepared", encoding="utf-8")
+    sandbox = sandbox_type()
+    await sandbox.start(
+        str(project), SandboxConfig(backend="bwrap", git_folders={"inner": str(git)})
+    )
+    try:
+        result = await sandbox.exec("cat inner/.git/marker; echo; echo more > inner/.git/new")
+    finally:
+        await sandbox.stop()
+
+    assert result.exit_code == 0, result.stderr
+    assert result.stdout.strip() == "prepared"
+    assert (git / "new").read_text(encoding="utf-8") == "more\n"

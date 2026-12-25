@@ -39,6 +39,10 @@ def create_sandbox(config: SandboxConfig | None = None) -> Sandbox:
     ``remote`` runs commands on a machine a provider starts, such as an E2B
     microVM (ADR-047); ``auto`` never picks it, because it sends the project
     to a third party. No value ever falls back to running commands unsandboxed.
+
+    The checks here run host programs before any project is named. A caller
+    that uses this directly should work inside the project, or have opened it,
+    so that a program found inside it is not used.
     """
 
     cfg = config or SandboxConfig()
@@ -142,6 +146,11 @@ def _docker_available() -> bool:
 
 def _native_backend() -> str:
     return "seatbelt" if platform.system() == "Darwin" else "bwrap"
+
+
+def shows_git_folders(backend: str, *, runtime: str = "") -> bool:
+    """Whether *backend* shows ``SandboxConfig.git_folders``: only one with mounts can."""
+    return resolve_backend(backend, runtime=runtime) in {"docker", "bwrap"}
 
 
 def workspace_dir_for(backend: str, repo_path: str | None, *, runtime: str = "") -> str | None:

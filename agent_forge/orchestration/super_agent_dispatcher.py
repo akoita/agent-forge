@@ -75,6 +75,7 @@ from agent_forge.orchestration.super_spec import (
     work_to_spec,
 )
 from agent_forge.orchestration.worktree import IntegrationResult, WorktreeManager
+from agent_forge.private_text import without_secrets
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
@@ -196,7 +197,9 @@ class SuperAgentDispatcher(KeptWorkMixin):
         if ticket.branch:
             payload["branch"] = ticket.branch
         if extra:
-            payload.update(extra)
+            payload.update(
+                {k: without_secrets(v) if isinstance(v, str) else v for k, v in extra.items()}
+            )
         await self._publish(event_type, ticket.parent_input_id, payload)
         if event_type != EventType.SUPER_TICKET_UPDATED:
             await self._publish(
@@ -508,7 +511,11 @@ class SuperAgentDispatcher(KeptWorkMixin):
         await self._publish(
             EventType.WORKTREE_CLEANED,
             ticket.ticket_id,
-            {"branch": finalized.branch, "state": finalized.state.value},
+            {
+                "branch": finalized.branch,
+                "state": finalized.state.value,
+                "flattened": list(finalized.flattened),
+            },
         )
         return worker_result, finalized
 
@@ -533,6 +540,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 # Unfinished work holds what an earlier attempt kept.
                 **(NO_KEPT_WORK if partial is not None else {}),
                 "stopped_on_limit": bool(worker_result.metadata.get("stopped_on_limit")),
+                "stopped_on_refusals": bool(worker_result.metadata.get("stopped_on_refusals")),
                 "partial_commit": partial.commit_sha if partial is not None else "",
                 "worker_session_id": worker_result.session_id,
             },

@@ -19,6 +19,7 @@ from agent_forge.config import ContextSettings
 from agent_forge.extensions.discovery import discover_extension_prompt_fragments
 from agent_forge.llm.base import Role
 from agent_forge.llm.capabilities import query_provider_capabilities
+from agent_forge.protected_files import sandbox_stopped
 from agent_forge.sandbox.base import (
     SandboxConfig,
     default_container_runtime,
@@ -131,9 +132,18 @@ def build_agent_config(
             getattr(getattr(cfg, "telemetry", None), "capture_content", False)
         ),
         web_tools="web" in (getattr(profile, "capabilities", None) or []),
+        guarded_paths=_guarded_paths(cfg),
         **_verify_fields(cfg),
         **long_run,
     )
+
+
+def _guarded_paths(cfg: Any) -> list[str]:
+    """``security.protected_paths``, guarding mocked configs."""
+    from agent_forge.config import SecuritySettings
+
+    settings = getattr(cfg, "security", None)
+    return list(settings.protected_paths) if isinstance(settings, SecuritySettings) else []
 
 
 def _verify_fields(cfg: Any) -> dict[str, Any]:
@@ -666,6 +676,7 @@ async def execute_agent_run(
         try:
             if manage_sandbox:
                 await sandbox.stop()
+                await sandbox_stopped(sandbox)
         finally:
             await llm.close()
 

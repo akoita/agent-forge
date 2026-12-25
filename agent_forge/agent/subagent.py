@@ -19,6 +19,7 @@ from agent_forge.orchestration.worktree import (
     WorktreeManager,
     is_git_repo,
 )
+from agent_forge.outside_text import outside_text_was_read
 from agent_forge.sandbox.factory import workspace_dir_for
 from agent_forge.token_budget import DEFAULT_SUBAGENT_STEPS, DEFAULT_SUBAGENT_TOKENS
 from agent_forge.tools.base import ToolRegistry
@@ -78,6 +79,7 @@ class SubagentResult:
     patch: str = ""
     branch: str | None = None
     error: str | None = None
+    outside_text: bool = False
 
     def to_tool_output(self, max_chars: int = 8_000) -> str:
         """Render a concise, token-bounded text report for the parent context window."""
@@ -313,6 +315,7 @@ class SubagentRunner:
         own_sandbox: bool,
     ) -> AgentRun:
         child_run = AgentRun(id=subagent_id, task=task, repo_path=work_repo, config=child_config)
+        child_run.outside_text = outside_text_was_read()
         child_context = (
             ContextEngine(work_repo, task=task) if child_config.context_enabled else None
         )
@@ -439,6 +442,7 @@ class SubagentRunner:
             iterations=child_run.iterations,
             tokens=child_run.total_tokens,
             error=child_run.error,
+            outside_text=child_run.outside_text,
         )
 
     async def _delegate_worker(
@@ -507,6 +511,7 @@ class SubagentRunner:
                 patch=finalized.patch,
                 branch=finalized.branch if finalized.has_changes else None,
                 error=child_run.error,
+                outside_text=child_run.outside_text,
             )
         except (WorktreeError, OSError, RuntimeError) as exc:
             return SubagentResult(
