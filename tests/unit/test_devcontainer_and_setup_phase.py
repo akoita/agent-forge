@@ -91,7 +91,7 @@ class TestDevcontainerDiscovery:
         assert spec.image == "mcr.microsoft.com/dotnet/sdk:9.0"
         assert spec.dockerfile is None
         assert spec.container_env["DOTNET_CLI_TELEMETRY_OPTOUT"] == "1"
-        assert spec.post_create_command == "dotnet restore"
+        assert spec.skipped == ("postCreateCommand",)
 
     def test_discover_devcontainer_supports_build_dockerfile_and_root_fallback(
         self, tmp_path: Path

@@ -1095,6 +1095,7 @@ async def _finish_run(
                 "named_like_command": asdict(run.verification.named_like_command)
                 if run.verification.named_like_command
                 else None,
+                "notes": run.verification.notes,
             },
             iteration=run.iterations,
         )

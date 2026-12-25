@@ -483,6 +483,8 @@ class SandboxConfig:
 
     check_timeout_seconds: int = 0
     """Longest the check of finished work may run; 0 means ``timeout_seconds``."""
+    devcontainer_skipped: list[str] = field(default_factory=list)
+    """Setup settings of the project's devcontainer that were not applied (#983)."""
 
     @property
     def check_timeout_cap_seconds(self) -> int:

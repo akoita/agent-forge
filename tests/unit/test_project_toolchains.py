@@ -21,13 +21,21 @@ def _write(root: Path, name: str, text: str) -> None:
 
 
 class TestDetect:
-    def test_go_mod_toolchain_wins_over_go_directive(self, tmp_path: Path) -> None:
-        _write(tmp_path, "go.mod", "module x\n\ngo 1.26\n\ntoolchain go1.26.1\n")
-        assert [p.spec for p in detect_tool_pins(tmp_path).pins] == ["go@1.26.1"]
+    @pytest.mark.parametrize("extra", ["", "\ntoolchain go1.26.1\n"])
+    def test_the_oldest_supported_version_pins_nothing(self, tmp_path: Path, extra: str) -> None:
+        _write(tmp_path, "go.mod", f"module x\n\ngo 1.15\n{extra}")
+        assert detect_tool_pins(tmp_path).pins == ()
 
-    def test_go_directive(self, tmp_path: Path) -> None:
-        _write(tmp_path, "go.mod", "module x\n\ngo 1.26\n")
-        assert [p.spec for p in detect_tool_pins(tmp_path).pins] == ["go@1.26"]
+    def test_a_pin_on_purpose_counts_beside_a_manifest(self, tmp_path: Path) -> None:
+        _write(tmp_path, "go.mod", "module x\n\ngo 1.15\n")
+        _write(tmp_path, ".tool-versions", "golang 1.26.0\n")
+        assert [p.spec for p in detect_tool_pins(tmp_path).pins] == ["go@1.26.0"]
+
+    @pytest.mark.parametrize("text", ["[toolchain]\n", "toolchain = 1\n", "[toolchain\n"])
+    def test_a_version_file_without_a_version_falls_back(self, tmp_path: Path, text: str) -> None:
+        _write(tmp_path, "rust-toolchain.toml", text)
+        _write(tmp_path, "rust-toolchain", "1.83.0\n")
+        assert [p.spec for p in detect_tool_pins(tmp_path).pins] == ["rust@1.83.0"]
 
     def test_tool_files(self, tmp_path: Path) -> None:
         _write(tmp_path, ".nvmrc", "v22.11.0\n")

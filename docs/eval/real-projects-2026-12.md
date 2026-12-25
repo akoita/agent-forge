@@ -36,7 +36,7 @@ All four fixes are generic and merged in [#915](https://github.com/akoita/agent-
 
 ## Docker sandbox and folders with several projects
 
-**Result:** a folder with several projects lands in the native sandbox, as one repository and as a folder of repositories: 4 of 4 runs. In the Docker sandbox, 8 of 14 runs land, and each failure has a reason below. No model was called. This part answers [#979](https://github.com/akoita/agent-forge/issues/979).
+**Result:** a folder with several projects lands in the native sandbox, as one repository and as a folder of repositories: 4 of 4 runs. In the Docker sandbox, 10 of 14 runs land, and each failure has a reason below. No model was called. This part answers [#979](https://github.com/akoita/agent-forge/issues/979).
 
 Run on 2026-12-25 on the same machine. A folder holds the Python, Go and Rust projects of the list, each in its own subfolder. One thread changes all three, and its check runs each project's own command.
 
@@ -51,9 +51,9 @@ In a folder that is not a repository, the thread works on Studio's private copy 
 
 | Project | Sandbox | Network | Result | Why not |
 | --- | --- | --- | --- | --- |
-| itsdangerous | Docker | registries, off | **needs_you** twice | The project's devcontainer image is used and its setup command is not run: [#983](https://github.com/akoita/agent-forge/issues/983) |
+| itsdangerous | Docker | registries, off | **needs_you** twice | The project installs its tools in a devcontainer setup step, which does not run. The failed check now names the step: [#983](https://github.com/akoita/agent-forge/issues/983) |
 | cookie | Docker | registries, off | landed, landed | |
-| cobra | Docker | registries, off | **failed** twice | Setup installs the oldest Go the project supports: [#982](https://github.com/akoita/agent-forge/issues/982). Not run to the end: this machine cannot reach the download hosts |
+| cobra | Docker | registries, off | landed, landed | Run again after the oldest Go it supports was no longer installed: [#982](https://github.com/akoita/agent-forge/issues/982) |
 | hexyl | Docker | registries, off | landed, landed | |
 | commons-csv | Docker | registries, off | **needs_you** twice | The build tool does not read the proxy from `HTTPS_PROXY`, so it downloads nothing. In the first run it stopped earlier, at a home it could not write to |
 
@@ -67,6 +67,7 @@ Containers started normally after the folder check of 0.25.2: 20 on the stock im
 | cobra in Docker | The thread failed with no reason: a reason that quotes a command with its flags was dropped as command-line advice | A reason with nothing else in it is kept |
 | commons-csv in Docker | The build tool takes its home from the user database, which named a read-only folder | The container's `/etc/passwd` names the sandbox `$HOME` |
 | Several projects in Docker, network off at the start | Home and temporary folder were in the 128 MB `/tmp`, too small for the downloads and builds after a host was allowed | Every Docker sandbox has the 1 GB `/cache`. The two offline runs were made again and land |
+| cobra in Docker | The oldest Go version the project supports was installed as if it were pinned | Only a file whose purpose is to choose a version counts as a pin |
 | A folder of repositories with cookie in it | Its install step looks for `.git`, which the copy left out | Each repository has a git folder with one commit. cookie and hexyl in one folder land in all four runs: native and Docker, both networks |
 
 ### Open problems
@@ -74,8 +75,7 @@ Containers started normally after the folder check of 0.25.2: 20 on the stock im
 | Problem | Issue |
 | --- | --- |
 | Docker: a build tool that ignores `HTTPS_PROXY` reaches no host until the project configures it | Known limit |
-| Docker: the oldest version a `go.mod` supports is installed as a pinned toolchain | [#982](https://github.com/akoita/agent-forge/issues/982) |
-| Docker: a devcontainer's lifecycle commands are not run, and nothing says so | [#983](https://github.com/akoita/agent-forge/issues/983) |
+| Docker: tools a devcontainer installs in its setup steps are missing. The agent and a failed check name the skipped steps | [How to add them](../configuration-recipes.md#a-devcontainers-setup-steps-do-not-run) |
 
 ## How to rerun it
 

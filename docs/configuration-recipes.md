@@ -235,11 +235,29 @@ session_idle_timeout_seconds = 1800  # Studio/ACP: stop a conversation's warm sa
 
 Repositories with `.devcontainer/devcontainer.json` or `.devcontainer.json` resolve automatically when `toolchain = "auto"` and default `image` are set (explicit `--sandbox-dockerfile`, `--sandbox-image`, and `--toolchain` take precedence). Stock upstream images (such as `mcr.microsoft.com/dotnet/sdk:9.0`, `haskell:9.8`, `php:8.4-cli`, `ghcr.io/foundry-rs/foundry`, `gcc:14`, `alpine`) work directly via `--sandbox-image`. With such an image, only one sandbox at a time can run on a folder: see ["Folders not confirmed"](#folders-not-confirmed-on-the-docker-backend).
 
+### A devcontainer's setup steps do not run
+
+On the Docker backend, Agent Forge uses a devcontainer's `image` or `build` and its `containerEnv`. It does not apply `features`, `initializeCommand`, `onCreateCommand`, `updateContentCommand`, `postCreateCommand`, `postStartCommand` or `postAttachCommand`. They are project code that usually needs the network, and system folders are read-only in the sandbox.
+
+You see which ones were skipped:
+
+- the agent is told their names, so it can read the file and set up what the task needs, under the usual approvals;
+- Studio's turn receipt shows "devcontainer setup steps not run" next to the sandbox;
+- a failed check of a verified run or a Super-Agent thread names them, because a missing tool often explains it.
+
+To have the tools in every sandbox, checks included, install them in the image:
+
+```json
+{
+  "build": { "dockerfile": "Dockerfile" }
+}
+```
+
 ## Sandbox Images & Toolchains
 
 With `toolchain = "auto"` (the default) and the default `image`, every project folder runs on `agent-forge-sandbox:universal` ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)). It ships Python 3.13, Node 22 (pnpm, yarn), the latest stable Go, stable Rust (rustfmt, clippy), `build-essential`, `git` and `mise`.
 
-A project that pins tool versions gets them installed by `mise` before the session starts. Any tool mise can fetch as a release binary works; plugin and package backends such as `asdf` and `npm:` are refused during setup. The agent's system prompt lists the default runtimes and the pinned versions under `Toolchains`, so it does not probe for them or install others.
+A project that pins tool versions in `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version` or `rust-toolchain.toml` gets them installed by `mise` before the session starts. Any tool mise can fetch as a release binary works; plugin and package backends such as `asdf` and `npm:` are refused during setup. The agent's system prompt lists the default runtimes and the pinned versions under `Toolchains`, so it does not probe for them or install others.
 
 The language presets stay available as an explicit opt-in with `toolchain = "<name>"` or `--toolchain <name>`:
 
