@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class PolicyError(ValueError):
@@ -45,16 +47,19 @@ class ChangePolicy(BaseModel):
     protected_paths: list[str] = Field(default_factory=list)
     """Added to ``verify.protected_paths``: a run that changes them ends ``check_tampered``."""
     budget: ChangeBudget = Field(default_factory=ChangeBudget)
+    lanes: dict[str, Any] | None = None
+    """Risk lanes and their rules for Super-Agent tickets, read from the project's file only."""
     sources: list[str] = Field(default_factory=list, exclude=True)
     """The files this policy was read from, for messages."""
 
-    @model_validator(mode="before")
+    @field_validator("lanes")
     @classmethod
-    def _no_lanes_yet(cls, data: object) -> object:
-        if isinstance(data, dict) and "lanes" in data:
-            msg = "Lane rules are not supported yet (they come with the intake lanes, #839)."
-            raise ValueError(msg)
-        return data
+    def _valid_lanes(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is not None:
+            from agent_forge.orchestration.lanes import LanePolicy
+
+            LanePolicy.from_policy_section(value)  # raises a ValueError naming the problem
+        return value
 
     @field_validator("version")
     @classmethod
@@ -72,10 +77,14 @@ class ChangePolicy(BaseModel):
         return normalize_protected_paths(value)
 
     def merge(self, other: ChangePolicy) -> ChangePolicy:
-        """Combine two policies: protected paths add up, the stricter budget wins."""
+        """Combine two policies: protected paths add up, the stricter budget wins.
+
+        Lanes are not combined: they come from the project's file alone.
+        """
         paths = list(dict.fromkeys([*self.protected_paths, *other.protected_paths]))
         return ChangePolicy(
             protected_paths=paths,
             budget=self.budget.stricter(other.budget),
+            lanes=other.lanes if other.lanes is not None else self.lanes,
             sources=[*self.sources, *other.sources],
         )

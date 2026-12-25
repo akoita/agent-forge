@@ -1433,3 +1433,24 @@ def test_threads_another_studio_runs_hold_no_budget_here(repo: Path) -> None:
             await _settle(before, repo, item["id"])
 
     asyncio.run(scenario())
+
+
+async def test_a_cancelled_wait_ends_even_when_a_thread_changes_at_that_moment(repo: Path) -> None:
+    """Python 3.11's ``wait_for`` swallowed such a cancellation, and the wait went on."""
+    workers = _FakeWorkers(hold=True)
+    service = ThreadService(dispatch_fn=workers)
+    item = await service.start_thread(repo, title="T", instructions="Do it.")
+    waiting = asyncio.create_task(service.wait(repo, ticket_ids=[item["id"]], timeout_seconds=60))
+    try:
+        async with asyncio.timeout(10):
+            while not service._changed._waiters:  # the wait is parked on the event
+                await asyncio.sleep(0.01)
+        service._changed.set()
+        waiting.cancel()
+        done, _ = await asyncio.wait([waiting], timeout=3)
+        assert done
+        assert waiting.cancelled()
+    finally:
+        waiting.cancel()
+        workers.gate.set()
+        await service.aclose()

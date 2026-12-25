@@ -89,10 +89,40 @@ PROTECTED_WORKSPACE_PATHS: tuple[str, ...] = (
 def protected_workspace_path(rel: str) -> str:
     """The entry of :data:`PROTECTED_WORKSPACE_PATHS` that *rel* is or lies in, or ``""``.
 
-    Case is ignored, as macOS and Windows disks ignore it.
+    Each part is compared as the least strict disk reads it: macOS and Windows
+    ignore case, and Windows ignores trailing dots and spaces.
     """
-    path = posixpath.normpath(rel).lower() + "/"
+    from agent_forge.host_git import loose_name, names_git_dir
+
+    parts = [loose_name(part) for part in posixpath.normpath(rel).split("/")]
+    if parts and names_git_dir(parts[0]):
+        parts[0] = ".git"
+    path = "/".join(parts) + "/"
     return next((p for p in PROTECTED_WORKSPACE_PATHS if path.startswith(f"{p}/")), "")
+
+
+def refuse_disk_that_ignores_case(repo_path: str) -> None:
+    """Refuse to start a sandbox whose read-only mounts would not hold.
+
+    The bubblewrap and Docker backends protect :data:`PROTECTED_WORKSPACE_PATHS`
+    by mounting each path read-only at its own name. A disk that ignores upper
+    and lower case opens the same file under another spelling, which no mount
+    covers. No setting turns this check off.
+
+    Raises:
+        SandboxStartupError: *repo_path* is on such a disk.
+    """
+    from agent_forge.host_git import disk_ignores_case
+    from agent_forge.llm.errors import SandboxStartupError
+
+    if disk_ignores_case(repo_path):
+        msg = (
+            f"{repo_path} is on a disk that ignores upper and lower case, such as a "
+            "Windows drive or a default macOS volume, so the sandbox cannot protect "
+            "the project's git settings there. Move the project to a disk that keeps "
+            "them apart, such as your Linux home folder, and open it from there."
+        )
+        raise SandboxStartupError(msg)
 
 
 #: Git metadata the sandbox mounts read-only as well. Host git reads each linked

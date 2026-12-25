@@ -8,7 +8,7 @@ Choose **Open folder**, or **+** in the top bar when a project is already open. 
 
 Start with a small project you know, or a copy. For an empty start, type a name under **New folder** and choose **Create and open**.
 
-On Windows, the folders shown are the ones in Ubuntu. Your Windows drive is under `/mnt/c`, but projects there are slow: keep them in your Ubuntu home.
+On Windows, the folders shown are the ones in Ubuntu. Your Windows drive is under `/mnt/c`, but the agent's sandbox does not start there: keep projects in your Ubuntu home.
 
 No folder to open? You can also just chat. See [chats without a project](projects-and-chats.md#chat-without-a-project).
 

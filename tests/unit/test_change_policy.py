@@ -103,7 +103,8 @@ def test_no_policy_files_means_no_rules(tmp_path: Path) -> None:
         ("[budget]\nmax_files = 0\n", "budget.max_files"),
         ('protected_paths = ["/etc/passwd"]\n', "inside the repository"),
         ("version = 2\n", "Unknown policy version"),
-        ("[lanes.docs]\nmax_files = 3\n", "Lane rules are not supported yet"),
+        ('[lanes.docs]\nadmission = "sometimes"\n', "admission must be auto, guarded or strict"),
+        ('[[lanes.rules]]\nlane = "nowhere"\npaths = ["a/**"]\n', "not defined"),
         ("not toml [", "Cannot read the policy"),
     ],
 )
@@ -189,3 +190,77 @@ def test_cli_exits_on_an_invalid_policy(tmp_path: Path, monkeypatch: pytest.Monk
     with pytest.raises(SystemExit) as exc:
         run_support._load_policy_or_exit(str(tmp_path / "repo"))
     assert exc.value.code == 1
+
+
+LANES = """
+protected_paths = ["tests"]
+
+[lanes]
+default_lane = "unattended"
+
+[lanes.long]
+max_iterations = 60
+
+[[lanes.rules]]
+lane = "always-human"
+paths = ["infra/**"]
+reason = "infrastructure"
+owners = ["dana"]
+"""
+
+
+def test_project_policy_sets_lanes(tmp_path: Path) -> None:
+    from agent_forge.orchestration.lanes import LanePolicy
+
+    _write(tmp_path / PROJECT_POLICY_PATH, LANES)
+    lanes = LanePolicy.load(tmp_path)
+    assert lanes is not None
+    assert lanes.default_lane == "unattended"
+    assert lanes.lanes["long"].max_iterations == 60
+    choice = lanes.choose(["infra/main.tf"])
+    assert choice.lane.name == "always-human"
+    assert choice.reasons == ("infrastructure: infra/main.tf",)
+    assert choice.owners == ("dana",)
+    # Built-in rules still apply, and an unmatched path takes the default lane.
+    assert lanes.choose(["db/migrations/0001.sql"]).lane.name == "always-human"
+    assert lanes.choose(["README.md"]).lane.name == "unattended"
+
+
+def test_policy_lanes_turn_lanes_on_and_a_run_still_reads_the_file(tmp_path: Path) -> None:
+    from agent_forge.orchestration.lanes import lane_policy_for
+
+    assert lane_policy_for(tmp_path, enabled=False) is None
+    _write(tmp_path / PROJECT_POLICY_PATH, LANES)
+    assert lane_policy_for(tmp_path, enabled=False) is not None
+    policy = load_change_policy(tmp_path, tmp_path / "home")
+    assert policy.protected_paths == ["tests"]
+
+
+def test_policy_without_lanes_leaves_lanes_off(tmp_path: Path) -> None:
+    from agent_forge.orchestration.lanes import LanePolicy
+
+    _write(tmp_path / PROJECT_POLICY_PATH, "[budget]\nmax_files = 3\n")
+    assert LanePolicy.load(tmp_path) is None
+
+
+def test_lanes_in_both_files_is_refused(tmp_path: Path) -> None:
+    from agent_forge.orchestration.lanes import LANES_FILE, LanePolicy, LanePolicyError
+
+    _write(tmp_path / PROJECT_POLICY_PATH, LANES)
+    _write(tmp_path / LANES_FILE, 'default_lane = "fast"\n')
+    with pytest.raises(LanePolicyError, match="Keep one of them"):
+        LanePolicy.load(tmp_path)
+
+
+def test_invalid_policy_file_stops_lane_loading(tmp_path: Path) -> None:
+    from agent_forge.orchestration.lanes import LanePolicy, LanePolicyError
+
+    _write(tmp_path / PROJECT_POLICY_PATH, "[budget]\nmax_file = 3\n")
+    with pytest.raises(LanePolicyError, match=r"budget\.max_file"):
+        LanePolicy.load(tmp_path)
+
+
+def test_user_policy_may_not_set_lanes(tmp_path: Path) -> None:
+    _write(tmp_path / "home" / "policy.toml", LANES)
+    with pytest.raises(PolicyError, match="Lanes belong to a project"):
+        load_change_policy(tmp_path / "repo", tmp_path / "home")

@@ -18,6 +18,7 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | The agent's sandbox could not start | [Prepare the sandbox](install.md#2-prepare-the-sandbox), then **Try again**. |
 | `setting up uid map: Permission denied` | Ubuntu blocks the sandbox. [Allow it once](../getting-started.md#bubblewrap-fails-on-ubuntu). |
 | Docker is not running | Start Docker, then **Try again**. |
+| The folder is on a disk that ignores upper and lower case | The sandbox cannot protect a project there, such as one on a Windows drive under `/mnt/c`. Move the project to your Linux home folder, for example `~/projects`, and open it from there. With Docker on a Mac, the default disk is such a disk: use a case-sensitive volume. |
 | A command such as `node` or `java` is not found | Install that tool on your computer. On Windows, install it in Ubuntu. If it already works in your terminal, close Studio and open it again: Studio reads where your tools are when it starts. |
 | A thread could not download something and never asked you | Update the app: a thread now asks you to allow the site. If you declined or missed the question, tell the thread to try again. |
 

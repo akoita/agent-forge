@@ -1355,7 +1355,10 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         """Wait for any thread to change. ``False`` when none did in time."""
         self._changed.clear()
         try:
-            await asyncio.wait_for(self._changed.wait(), timeout=timeout_seconds)
+            # Not ``wait_for``: on Python 3.11 it can lose a cancel that arrives
+            # while it winds down, and the caller then never stops.
+            async with asyncio.timeout(timeout_seconds):
+                await self._changed.wait()
         except TimeoutError:
             return False
         return True
@@ -1388,7 +1391,10 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
                 return chosen
             self._changed.clear()
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._changed.wait(), timeout=min(remaining, 5.0))
+                # Not wait_for: Python 3.11's swallows a cancellation that arrives just
+                # as the event is set, so a cancelled wait would go on.
+                async with asyncio.timeout(min(remaining, 5.0)):
+                    await self._changed.wait()
             threads = await asyncio.to_thread(self.list_threads, root)
 
     async def aclose(self) -> None:

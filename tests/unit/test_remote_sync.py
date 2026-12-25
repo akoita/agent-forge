@@ -92,6 +92,37 @@ def test_git_and_protected_paths_never_come_back(repo: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    "member",
+    [
+        ".GIT/config",
+        ".git/CONFIG",
+        ".Git/hooks/pre-commit",
+        ".git./config",
+        "GIT~1/config",
+        ".g\u200cit/config",
+        ".VSCODE/tasks.json",
+        ".vscode./tasks.json",
+        ".Agent-Forge/hooks.json",
+        ".agent-forge/PLUGINS/x/plugin.json",
+        ".GIT",
+    ],
+)
+def test_other_spellings_of_git_and_protected_paths_never_come_back(
+    repo: Path, member: str
+) -> None:
+    # The remote machine keeps case; the user's disk may not.
+    before = (repo / ".git" / "config").read_text()
+    data = _archive(("file", member, "[core]\n\tfsmonitor = evil\n"), ("file", "src/app.py", "x"))
+
+    report = apply_workspace_archive(repo, data)
+
+    assert member in report.skipped
+    assert not (repo / member).exists() or member.casefold().startswith(".git/")
+    assert (repo / ".git" / "config").read_text() == before
+    assert (repo / "src" / "app.py").read_text() == "x"
+
+
+@pytest.mark.parametrize(
     "entries",
     [
         [("file", "/etc/passwd", "x")],
