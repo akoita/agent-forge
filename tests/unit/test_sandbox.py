@@ -92,6 +92,36 @@ class TestSandboxLifecycle:
             assert call_kwargs["user"] == f"{os.getuid()}:{os.getgid()}"
 
     @pytest.mark.asyncio
+    async def test_start_puts_the_temporary_folder_next_to_the_caches(
+        self, mock_docker_client: MagicMock
+    ) -> None:
+        """Build tools run what they compile there, and /tmp is small and noexec."""
+        with patch("agent_forge.sandbox.docker.docker") as mock_docker:
+            mock_docker.from_env.return_value = mock_docker_client
+            sandbox = DockerSandbox()
+            await sandbox.start("/tmp/repo", config=SandboxConfig(writable_cache_mounts=True))
+
+            call_kwargs = mock_docker_client.containers.run.call_args[1]
+            assert call_kwargs["environment"]["TMPDIR"] == "/cache/tmp"
+            options = call_kwargs["tmpfs"]["/cache/tmp"].split(",")
+            assert "exec" in options
+            assert "nosuid" in options
+            assert "noexec" in call_kwargs["tmpfs"]["/tmp"]
+
+    @pytest.mark.asyncio
+    async def test_start_without_caches_keeps_the_default_temporary_folder(
+        self, mock_docker_client: MagicMock
+    ) -> None:
+        with patch("agent_forge.sandbox.docker.docker") as mock_docker:
+            mock_docker.from_env.return_value = mock_docker_client
+            sandbox = DockerSandbox()
+            await sandbox.start("/tmp/repo")
+
+            call_kwargs = mock_docker_client.containers.run.call_args[1]
+            assert "TMPDIR" not in call_kwargs["environment"]
+            assert "/cache/tmp" not in call_kwargs["tmpfs"]
+
+    @pytest.mark.asyncio
     async def test_start_with_custom_config(self, mock_docker_client: MagicMock) -> None:
         with patch("agent_forge.sandbox.docker.docker") as mock_docker:
             mock_docker.from_env.return_value = mock_docker_client

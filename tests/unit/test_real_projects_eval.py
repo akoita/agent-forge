@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,11 +13,17 @@ from agent_forge.eval.real_projects import (
     Project,
     ProjectResult,
     WorkerScript,
+    Workspace,
+    _git,
+    _has_edits,
+    fetch_workspace,
     load_projects,
+    load_workspaces,
     render_markdown,
     through_proxy,
 )
 from agent_forge.llm.base import Message, Role
+from agent_forge.super_agent.shadow_repo import is_git_folder
 
 _LIST = Path(__file__).parents[2] / "docs" / "eval" / "real-projects.toml"
 _PROJECT = Project(
@@ -76,6 +83,72 @@ def test_a_project_needs_a_full_commit(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="full commit hash"):
         load_projects(listed)
+
+
+def test_offline_it_asks_for_many_hosts_a_few_at_a_time() -> None:
+    hosts = tuple(f"h{n}.example.com" for n in range(7))
+    script = WorkerScript(replace(_PROJECT, edits=(), hosts=hosts), network="off", limit_seconds=60)
+    messages = [Message(role=Role.USER, content="go")]
+    asked: list[list[str]] = []
+    while (step := script.next_step(messages)).tool_calls[0][0] == "request_host_access":
+        asked.append(step.tool_calls[0][1]["hosts"])
+        messages.append(Message(role=Role.TOOL, content="allowed"))
+
+    assert asked == [list(hosts[:5]), list(hosts[5:])]
+    assert step.tool_calls[0][0] == "run_shell"
+
+
+def test_the_list_has_both_layouts_of_a_folder_with_several_projects() -> None:
+    workspaces = load_workspaces(_LIST)
+    assert {w.layout for w in workspaces} == {"one-repository", "folder-of-repositories"}
+    assert all(len({part.stack for part in w.parts}) >= 3 for w in workspaces)
+
+
+def test_a_workspace_names_listed_projects_only(tmp_path: Path) -> None:
+    listed = tmp_path / "list.toml"
+    listed.write_text(
+        '[[workspace]]\nname="w"\nlayout="one-repository"\nprojects=["missing"]\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="missing"):
+        load_workspaces(listed)
+
+
+def _fake_fetch(project: Project, target: Path) -> Path:
+    target.mkdir(parents=True)
+    _git(target, "init", "-q", "-b", "main", "--template=")
+    (target / "a.txt").write_text("old", encoding="utf-8")
+    _git(target, "add", "-A")
+    _git(target, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x")
+    return target
+
+
+@pytest.mark.parametrize(
+    ("layout", "root_is_git", "parts_are_git"),
+    [("one-repository", True, False), ("folder-of-repositories", False, True)],
+)
+def test_a_workspace_is_laid_out_as_asked(
+    tmp_path: Path, layout: str, root_is_git: bool, parts_are_git: bool
+) -> None:
+    parts = (replace(_PROJECT, name="one"), replace(_PROJECT, name="two", check="./other"))
+    workspace = Workspace("both", layout, parts)
+
+    root = fetch_workspace(workspace, tmp_path / "both", _fake_fetch)
+
+    assert is_git_folder(root) is root_is_git
+    assert (root / "one" / ".git").exists() is parts_are_git
+    combined = workspace.as_project()
+    assert combined.check == "(cd one && ./check) &&\n(cd two && ./other)"
+    assert [edit.path for edit in combined.edits] == [
+        "one/a.txt",
+        "one/b.txt",
+        "two/a.txt",
+        "two/b.txt",
+    ]
+    assert not _has_edits(root, combined)
+    for edit in combined.edits:
+        (root / edit.path).write_text(f"x {edit.new} y", encoding="utf-8")
+    assert _has_edits(root, combined)
 
 
 def test_the_table_names_a_result_that_did_not_land() -> None:

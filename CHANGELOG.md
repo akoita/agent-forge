@@ -8,6 +8,13 @@ All notable changes to Agent Forge are documented in this file.
 - **Lane rules in the policy file ([guide](docs/guide/terminal.md#decide-what-lands-without-you)):** `[lanes]` in a project's `.agent-forge/policy.toml` sets the risk lanes and their rules, so one file holds protected paths, the change budget and what waits for a person. `.agent-forge/lanes.toml` still works; setting lanes in both is an error.
 - **Super-Agent threads respect protected files ([guide](docs/guide/super-agent.md#protect-your-tests)):** a thread that changes a file listed in `protected_paths` under `[verify]` cannot land until you allow it. With `compare_original_tests = true`, a finished thread also says which edited tests fail in their original version.
 
+### Fixed
+- **Compiled tests run in the Docker sandbox:** `TMPDIR` is `/cache/tmp` when the package cache is mounted. Build tools that compile into the temporary folder and run the result failed in `/tmp` with "permission denied" or "no space left on device".
+- **A thread that cannot start says why:** a reason that quotes a command with its flags was dropped, and the thread showed "Failed" with nothing else.
+
+### Changed
+- **The real-project eval covers the Docker sandbox and folders with several projects:** `--backend docker`, and two folders in the project list. See the [report](docs/eval/real-projects-2026-12.md#docker-sandbox-and-folders-with-several-projects).
+
 ## [0.25.2] - 2026-12-25
 
 ### Security

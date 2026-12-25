@@ -307,7 +307,10 @@ _CACHE_ENV_DEFAULTS: tuple[tuple[str, str], ...] = (
     ("MISE_CONFIG_DIR", "/cache/mise-config"),
 )
 
-_SETUP_CACHE_SUBDIRS: tuple[str, ...] = ("home", "xdg", "mise", "mise-cache", "mise-config")
+_SETUP_CACHE_SUBDIRS: tuple[str, ...] = ("home", "xdg", "mise", "mise-cache", "mise-config", "tmp")
+
+CACHE_TEMP_DIR = "/cache/tmp"
+"""Scratch folder next to the package caches: files there can be run."""
 
 
 #: Set in every sandbox: commands must not leave build caches in the user's project,
