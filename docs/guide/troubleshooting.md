@@ -25,6 +25,7 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | A build in one project of a folder shows another version than on your computer | Your folder holds several repositories. Threads get their files but not their history or tags. Check the version in your own folder after you apply the work |
 | The work "created a git repository inside the project" and nothing was committed | An agent's commit cannot hold a repository inside your project. Ask the agent again, and tell it not to create one. A Super-Agent thread saves such a folder as plain files instead, and says so in its activity. |
 | The agent cannot commit or fetch inside a submodule | A submodule's git data is read-only for the agent. Do that step yourself, or open the submodule as its own project. |
+| `No space left on device`, or `The command was killed`, in a Docker sandbox | The sandbox keeps its caches and temporary files in memory. Ask the agent to delete what it no longer needs there, or to use fewer parallel jobs. For a large build, raise `memory_limit` under `[sandbox]` in `~/.agent-forge/config.toml`. |
 | A thread could not download something and never asked you | Update the app: a thread now asks you to allow the site. If you declined or missed the question, tell the thread to try again. |
 
 ## Model and key
@@ -37,6 +38,7 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | The provider is rate limiting requests | Wait a minute, then **Try again**. |
 | The provider could not be reached | Check your internet connection or company network. |
 | Stopped at agent-forge's step limit for one run (or token, cost or time limit) | This is a [limit in your own settings](stay-in-control.md#limit-the-cost), not your account. The work so far is kept. Choose **Continue with more budget**, or write `continue` in the terminal chat. For longer turns, raise `max_iterations` (steps) or `max_tokens_per_run` under `[agent]` in `~/.agent-forge/config.toml`. |
+| Stopped after refused actions | You refused 3 steps in a row, or 20 in one turn. Send a message that says what the agent should do instead. See [stay in control](stay-in-control.md#answer-a-request). |
 | The conversation no longer fits the model's context | Choose **Start a new conversation**, and say briefly where you were. |
 
 ## GitHub
