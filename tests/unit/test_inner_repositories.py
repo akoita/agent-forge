@@ -67,6 +67,9 @@ class _LooksAtFiles:
 
     async def stop(self) -> None: ...
 
+    def describe(self) -> dict[str, str]:
+        return {"backend": "stand-in"}
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("commit", [True, False])

@@ -50,6 +50,9 @@ class _Fails:
 
     async def stop(self) -> None: ...
 
+    def describe(self) -> dict[str, str]:
+        return {"backend": "stand-in"}
+
 
 def test_the_names_and_never_the_commands_are_given(tmp_path: Path) -> None:
     config = _config(
