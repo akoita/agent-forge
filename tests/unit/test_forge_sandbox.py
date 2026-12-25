@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from agent_forge.llm.errors import SandboxStartupError
-from agent_forge.sandbox import forge
+from agent_forge.sandbox import forge, live_workspaces
 from agent_forge.sandbox.base import SandboxConfig
 from agent_forge.sandbox.bwrap import Launch
 from agent_forge.sandbox.launch_spec import LaunchSpec, Mount
@@ -63,6 +63,7 @@ def test_launch_passes_spec_and_seccomp_on_descriptors(
     sandbox = forge.ForgeSandbox()
     sandbox._seccomp = b"\x06\x00\x00\x00\x00\x00\xff\x7f"
     sandbox._limit_prefix = ["prlimit", "--nproc=256"]
+    sandbox._repo_path = str(tmp_path)
     spec = LaunchSpec(
         argv=("/bin/sh",), chdir="/workspace", env={}, mounts=(Mount("tmpfs", "/tmp"),)
     )
@@ -122,3 +123,131 @@ async def test_start_refuses_a_disk_that_ignores_case_before_anything_else(
         await sandbox.start(str(tmp_path), config)
     assert started == []
     assert not (tmp_path / "setup-ran").exists()
+
+
+def _sandbox_on(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, *extra: Mount
+) -> forge.ForgeSandbox:
+    """A sandbox on *workspace* whose launches mount it, a system folder and *extra*."""
+    monkeypatch.setenv(forge.BINARY_ENV, _binary(workspace.parent))
+    sandbox = forge.ForgeSandbox()
+    sandbox._seccomp = b"\x06\x00\x00\x00\x00\x00\xff\x7f"
+    sandbox._repo_path = str(workspace)
+    spec = LaunchSpec(
+        argv=("/bin/sh",),
+        chdir="/workspace",
+        env={},
+        mounts=(
+            Mount("ro_bind", "/usr", "/usr"),
+            Mount("bind", "/workspace", str(workspace)),
+            Mount("ro_bind", "/workspace/.vscode", str(workspace / ".vscode")),
+            *extra,
+        ),
+    )
+    monkeypatch.setattr(sandbox, "_launch_spec", lambda _command, **_: spec)
+    return sandbox
+
+
+def _mounts_of(launch: Launch) -> list[dict[str, object]]:
+    try:
+        return list(json.loads(os.read(launch.fds[0], 65536))["mounts"])
+    finally:
+        for fd in launch.fds:
+            os.close(fd)
+
+
+def test_a_launch_names_the_workspace_folder_it_started_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The launcher gets the folder's identity, taken once, and only for the workspace."""
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    found = workspace.stat()
+    sandbox = _sandbox_on(workspace, monkeypatch)
+
+    mounts = _mounts_of(sandbox._prepare_launch("true"))
+    assert [m.get("source_id") for m in mounts] == [None, [found.st_dev, found.st_ino], None]
+
+    # Another folder takes the name: later launches still name the first one.
+    workspace.rename(tmp_path / "moved")
+    workspace.mkdir()
+    mounts = _mounts_of(sandbox._prepare_launch("true"))
+    assert mounts[1]["source_id"] == [found.st_dev, found.st_ino]
+
+
+@pytest.mark.parametrize("where", ["parent", "home of a source"])
+def test_a_launch_is_refused_while_a_sandbox_runs_on_a_folder_above(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    workspace = tmp_path / "outer" / "project"
+    cache = tmp_path / "caches" / "one"
+    workspace.mkdir(parents=True)
+    cache.mkdir(parents=True)
+    sandbox = _sandbox_on(workspace, monkeypatch, Mount("bind", "/cache", str(cache)))
+    other = tmp_path / "outer" if where == "parent" else tmp_path / "caches"
+
+    token = live_workspaces.register(str(other))
+    with pytest.raises(OSError, match="Another sandbox is running on a folder that contains"):
+        sandbox._prepare_launch("true")
+
+    live_workspaces.unregister(token)
+    assert len(_mounts_of(sandbox._prepare_launch("true"))) == 4
+
+
+def test_sandboxes_on_the_same_folder_or_beside_it_do_not_refuse_a_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "project"
+    (workspace / "sub").mkdir(parents=True)
+    (tmp_path / "sibling").mkdir()
+    sandbox = _sandbox_on(workspace, monkeypatch)
+    for folder in (workspace, workspace / "sub", tmp_path / "sibling"):
+        live_workspaces.register(str(folder))
+    assert len(_mounts_of(sandbox._prepare_launch("true"))) == 3
+
+
+def test_a_thread_launches_while_a_sandbox_runs_on_its_main_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The main project's sandbox holds its ``.git`` as a mount and cannot rename it."""
+    main = tmp_path / "main"
+    private = main / ".git" / "worktrees" / "thread"
+    private.mkdir(parents=True)
+    (private / "commondir").write_text("../..\n", encoding="utf-8")
+    workspace = tmp_path / "threads" / "thread"
+    workspace.mkdir(parents=True)
+    (workspace / ".git").write_text(f"gitdir: {private}\n", encoding="utf-8")
+    git_dir = str(main / ".git")
+    sandbox = _sandbox_on(workspace, monkeypatch, Mount("ro_bind", git_dir, git_dir))
+
+    live_workspaces.register(str(main))
+    assert len(_mounts_of(sandbox._prepare_launch("true"))) == 4
+
+    live_workspaces.register(str(tmp_path))
+    with pytest.raises(OSError, match="Another sandbox is running"):
+        sandbox._prepare_launch("true")
+
+
+def test_a_launch_is_refused_when_the_record_of_sandboxes_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    sandbox = _sandbox_on(workspace, monkeypatch)
+    live_workspaces.records_dir().parent.mkdir(parents=True, exist_ok=True)
+    live_workspaces.records_dir().write_text("not a folder")
+    with pytest.raises(NotADirectoryError):
+        sandbox._prepare_launch("true")
+
+
+@pytest.mark.asyncio
+async def test_a_refused_launch_ends_a_command_with_the_refusal_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "outer" / "project"
+    workspace.mkdir(parents=True)
+    sandbox = _sandbox_on(workspace, monkeypatch)
+    live_workspaces.register(str(tmp_path / "outer"))
+    result = await sandbox._run_command("true", timeout_seconds=5)
+    assert result.exit_code == 125
+    assert "Another sandbox is running" in result.stderr

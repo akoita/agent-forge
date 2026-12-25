@@ -57,6 +57,31 @@ fn relative_to<'a>(path: &'a str, root: &str) -> Option<&'a str> {
     (!rest.is_empty()).then_some(rest)
 }
 
+/// The device and inode behind *fd*: the same for every name of one object.
+fn identity(fd: &OwnedFd) -> Result<(u64, u64)> {
+    let st = sys::fstat(fd)?;
+    Ok((st.st_dev as u64, st.st_ino as u64))
+}
+
+/// Whether *mount* binds a path of an earlier writable bind onto itself.
+/// Source and mount point are then two lookups of one name, and what runs in
+/// that bind can exchange a folder on the way between the two.
+fn binds_onto_itself(earlier: &[Mount], mount: &Mount) -> bool {
+    let Some(source) = mount.source.as_deref() else {
+        return false;
+    };
+    earlier
+        .iter()
+        .filter(|m| matches!(m.kind, MountKind::Bind | MountKind::DevBind))
+        .any(|m| {
+            let inside = m
+                .source
+                .as_deref()
+                .and_then(|root| relative_to(source, root));
+            inside.is_some() && inside == relative_to(&mount.dest, &m.dest)
+        })
+}
+
 fn source_from(fd: OwnedFd, source: &str) -> Result<Source> {
     let kind = sys::file_type(&sys::fstat(&fd)?);
     if kind == libc::S_IFLNK {
@@ -112,7 +137,15 @@ pub fn open_sources(mounts: &[Mount], console: Option<&str>) -> Result<Sources> 
             None => sys::open_path(source, 0)
                 .map_err(|e| format!("cannot find mount source {source}: {e}"))?,
         };
-        binds[i] = Some(source_from(fd, source)?);
+        let opened = source_from(fd, source)?;
+        if let Some(expected) = mounts[i].source_id {
+            if identity(&opened.fd)? != expected {
+                return Err(format!(
+                    "mount source {source} is not the object the caller named"
+                ));
+            }
+        }
+        binds[i] = Some(opened);
     }
 
     let mut devices = Vec::new();
@@ -184,7 +217,8 @@ pub fn build(mounts: &[Mount], sources: &Sources, remount_root_ro: bool) -> Resu
     let mut writable = Vec::new();
     for (index, (mount, source)) in mounts.iter().zip(&sources.binds).enumerate() {
         let strict = strict_base(&mounts[..index], &mount.dest);
-        let (fd, is_dir) = apply(&root, mount, source.as_ref(), sources, strict)?;
+        let onto_itself = binds_onto_itself(&mounts[..index], mount);
+        let (fd, is_dir) = apply(&root, mount, source.as_ref(), sources, strict, onto_itself)?;
         if !matches!(mount.kind, MountKind::RoBind | MountKind::RoTmpfs) {
             writable.push(Writable { fd, is_dir });
         }
@@ -276,12 +310,18 @@ fn apply(
     source: Option<&Source>,
     sources: &Sources,
     strict: Option<&str>,
+    onto_itself: bool,
 ) -> Result<(OwnedFd, bool)> {
     let dest = mount.dest.as_str();
     match mount.kind {
         MountKind::RoBind | MountKind::Bind | MountKind::DevBind => {
             let source = source.ok_or_else(|| format!("mount at {dest} has no open source"))?;
             let target = open_dest(root, dest, source.is_dir, strict)?;
+            if onto_itself && identity(&source.fd)? != identity(&target)? {
+                return Err(format!(
+                    "mount point {dest} is no longer the object that was opened as its source"
+                ));
+            }
             let tree = bind(&source.fd, &target, mount.kind, dest)?;
             Ok((tree, source.is_dir))
         }

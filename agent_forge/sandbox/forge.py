@@ -13,18 +13,29 @@ containment suite and the differential tests pass on both (#877).
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import shutil
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from agent_forge.llm.errors import SandboxStartupError
+from agent_forge.sandbox import live_workspaces
+from agent_forge.sandbox.base import ExecResult, linked_worktree_git_dir
 from agent_forge.sandbox.bwrap import BwrapSandbox, Launch
 from agent_forge.sandbox.bwrap_netns import NamespaceHolder
-from agent_forge.sandbox.launch_spec import to_json
+from agent_forge.sandbox.launch_spec import LaunchSpec, to_json
+from agent_forge.sandbox.mount_check import REFUSED_EXIT_CODE
+
+if TYPE_CHECKING:
+    from agent_forge.sandbox.base import SandboxConfig
 
 BINARY_ENV: Final = "AGENT_FORGE_FORGE_SANDBOX"
 """Path of the ``forge-sandbox`` binary; otherwise it is looked up on PATH."""
+
+
+class LaunchRefusedError(OSError):
+    """A launch that would open a folder another running sandbox can rename."""
 
 
 def forge_sandbox_path() -> str | None:
@@ -65,6 +76,79 @@ class ForgeSandbox(BwrapSandbox):
     def __init__(self) -> None:
         super().__init__()
         self._forge_path = forge_sandbox_path()
+        self._workspace_id: tuple[int, int] | None = None
+        self._real_sources: dict[str, str] = {}
+
+    async def start(self, repo_path: str, config: SandboxConfig | None = None) -> None:
+        """Start the sandbox; the workspace folder is identified on its first launch."""
+        self._workspace_id = None
+        self._real_sources = {}
+        await super().start(repo_path, config)
+        try:
+            self._pin_sources(self._launch_spec("true"))
+        except OSError as exc:
+            await self.stop()
+            raise SandboxStartupError(str(exc)) from exc
+
+    async def _run_command(
+        self, command: str, *, timeout_seconds: int, setup: bool = False
+    ) -> ExecResult:
+        try:
+            return await super()._run_command(command, timeout_seconds=timeout_seconds, setup=setup)
+        except LaunchRefusedError as exc:
+            return ExecResult(exit_code=REFUSED_EXIT_CODE, stdout="", stderr=str(exc))
+
+    def _outside_sources(self, spec: LaunchSpec) -> list[str]:
+        """Each folder the launcher opens by name: no writable bind of the spec holds it."""
+        writable = [m.source for m in spec.mounts if m.kind in ("bind", "dev_bind") and m.source]
+        found: list[str] = []
+        for mount in spec.mounts:
+            source = mount.source
+            if source is None or any(
+                source != root and source.startswith(root.rstrip(os.sep) + os.sep)
+                for root in writable
+            ):
+                continue
+            if source not in self._real_sources:
+                self._real_sources[source] = os.path.realpath(source)
+            found.append(self._real_sources[source])
+        return found
+
+    def _pin_sources(self, spec: LaunchSpec) -> LaunchSpec:
+        """Refuse while another sandbox could rename a source, and name the workspace.
+
+        The launcher opens these folders by name. Only a sandbox running on a
+        folder above one of them can put something else at that name.
+
+        Raises:
+            OSError: Such a sandbox is running, the record of running sandboxes
+                cannot be read, or the workspace folder is gone.
+        """
+        assert self._repo_path is not None  # noqa: S101
+        root = self._repo_path
+        git_dir = linked_worktree_git_dir(root)
+        above = live_workspaces.able_to_rename(
+            live_workspaces.live_paths(self._live_token),
+            root,
+            [path for path in self._outside_sources(spec) if path != root],
+            git_dir=os.path.realpath(git_dir) if git_dir else None,
+        )
+        if above:
+            msg = (
+                "Another sandbox is running on a folder that contains this one: "
+                f"{above[0]}. Close it, or use the bubblewrap sandbox."
+            )
+            raise LaunchRefusedError(msg)
+        if self._workspace_id is None:
+            found = os.stat(self._repo_path, follow_symlinks=False)
+            self._workspace_id = (found.st_dev, found.st_ino)
+        mounts = tuple(
+            dataclasses.replace(m, source_id=self._workspace_id)
+            if m.kind == "bind" and m.source == self._repo_path
+            else m
+            for m in spec.mounts
+        )
+        return dataclasses.replace(spec, mounts=mounts)
 
     def _check_launcher_tools(self) -> None:
         if self._forge_path is None:
@@ -84,9 +168,14 @@ class ForgeSandbox(BwrapSandbox):
         It carries no gate: the launcher mounts each source from a handle it
         opened and checked, and follows no link inside the workspace, so there
         is no mount table to check afterwards.
+
+        Raises:
+            OSError: Another running sandbox could rename a folder this launch
+                opens by name.
         """
         assert self._forge_path is not None  # noqa: S101
-        spec_fd = _memfd("forge-spec", to_json(self._launch_spec(command, setup=setup)))
+        spec = self._pin_sources(self._launch_spec(command, setup=setup))
+        spec_fd = _memfd("forge-spec", to_json(spec))
         try:
             seccomp_fd = _memfd("forge-seccomp", self._seccomp)
         except BaseException:
