@@ -236,7 +236,75 @@ def test_a_launch_is_refused_when_the_record_of_sandboxes_cannot_be_read(
     sandbox = _sandbox_on(workspace, monkeypatch)
     live_workspaces.records_dir().parent.mkdir(parents=True, exist_ok=True)
     live_workspaces.records_dir().write_text("not a folder")
-    with pytest.raises(NotADirectoryError):
+    with pytest.raises(forge.LaunchRefusedError, match="record of running sandboxes"):
+        sandbox._prepare_launch("true")
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_record_or_a_missing_folder_ends_a_command_with_the_refusal_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    sandbox = _sandbox_on(workspace, monkeypatch)
+    workspace.rmdir()
+    result = await sandbox._run_command("true", timeout_seconds=5)
+    assert result.exit_code == 125
+    assert "project folder cannot be read" in result.stderr
+
+    workspace.mkdir()
+    live_workspaces.records_dir().parent.mkdir(parents=True, exist_ok=True)
+    live_workspaces.records_dir().write_text("not a folder")
+    result = await sandbox._run_command("true", timeout_seconds=5)
+    assert result.exit_code == 125
+    assert "record of running sandboxes" in result.stderr
+
+
+def test_a_source_name_that_already_leads_elsewhere_is_judged_by_its_name_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A link put in place by a sandbox above the name leads out of that sandbox's folder."""
+    workspace = tmp_path / "project"
+    shared = tmp_path / "shared"
+    elsewhere = tmp_path / "elsewhere" / "cache"
+    workspace.mkdir()
+    shared.mkdir()
+    elsewhere.mkdir(parents=True)
+    (shared / "cache").symlink_to(elsewhere)
+    sandbox = _sandbox_on(workspace, monkeypatch, Mount("bind", "/cache", str(shared / "cache")))
+
+    token = live_workspaces.register(str(shared))
+    with pytest.raises(forge.LaunchRefusedError, match="Another sandbox is running"):
+        sandbox._prepare_launch("true")
+    live_workspaces.unregister(token)
+
+    # Nothing is remembered: the name is read again on each launch.
+    assert len(_mounts_of(sandbox._prepare_launch("true"))) == 4
+    live_workspaces.register(str(tmp_path / "elsewhere"))
+    with pytest.raises(forge.LaunchRefusedError, match="Another sandbox is running"):
+        sandbox._prepare_launch("true")
+
+
+def test_a_thread_whose_main_project_is_reached_through_a_link_still_launches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both forms of the main ``.git`` path keep the exception for the main project."""
+    real_main = tmp_path / "disk" / "main"
+    private = real_main / ".git" / "worktrees" / "thread"
+    private.mkdir(parents=True)
+    (private / "commondir").write_text("../..\n", encoding="utf-8")
+    (tmp_path / "main").symlink_to(real_main)
+    named_git = str(tmp_path / "main" / ".git")
+    workspace = tmp_path / "threads" / "thread"
+    workspace.mkdir(parents=True)
+    (workspace / ".git").write_text(f"gitdir: {named_git}/worktrees/thread\n", encoding="utf-8")
+    sandbox = _sandbox_on(workspace, monkeypatch, Mount("ro_bind", named_git, named_git))
+
+    live_workspaces.register(str(real_main))
+    assert len(_mounts_of(sandbox._prepare_launch("true"))) == 4
+
+    live_workspaces.register(str(tmp_path / "disk"))
+    with pytest.raises(forge.LaunchRefusedError, match="Another sandbox is running"):
         sandbox._prepare_launch("true")
 
 

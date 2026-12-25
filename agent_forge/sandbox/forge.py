@@ -77,16 +77,14 @@ class ForgeSandbox(BwrapSandbox):
         super().__init__()
         self._forge_path = forge_sandbox_path()
         self._workspace_id: tuple[int, int] | None = None
-        self._real_sources: dict[str, str] = {}
 
     async def start(self, repo_path: str, config: SandboxConfig | None = None) -> None:
         """Start the sandbox; the workspace folder is identified on its first launch."""
         self._workspace_id = None
-        self._real_sources = {}
         await super().start(repo_path, config)
         try:
             self._pin_sources(self._launch_spec("true"))
-        except OSError as exc:
+        except LaunchRefusedError as exc:
             await self.stop()
             raise SandboxStartupError(str(exc)) from exc
 
@@ -99,9 +97,15 @@ class ForgeSandbox(BwrapSandbox):
             return ExecResult(exit_code=REFUSED_EXIT_CODE, stdout="", stderr=str(exc))
 
     def _outside_sources(self, spec: LaunchSpec) -> list[str]:
-        """Each folder the launcher opens by name: no writable bind of the spec holds it."""
+        """Each name the launcher opens by path, and where that name leads now.
+
+        No writable bind of the spec holds these. The launcher follows links
+        there, so a sandbox above the name or above its target could change
+        what is opened. Nothing is kept between launches: a name can come to
+        lead elsewhere.
+        """
         writable = [m.source for m in spec.mounts if m.kind in ("bind", "dev_bind") and m.source]
-        found: list[str] = []
+        found: dict[str, None] = {}
         for mount in spec.mounts:
             source = mount.source
             if source is None or any(
@@ -109,10 +113,9 @@ class ForgeSandbox(BwrapSandbox):
                 for root in writable
             ):
                 continue
-            if source not in self._real_sources:
-                self._real_sources[source] = os.path.realpath(source)
-            found.append(self._real_sources[source])
-        return found
+            found[os.path.normpath(source)] = None
+            found[os.path.realpath(source)] = None
+        return list(found)
 
     def _pin_sources(self, spec: LaunchSpec) -> LaunchSpec:
         """Refuse while another sandbox could rename a source, and name the workspace.
@@ -121,17 +124,36 @@ class ForgeSandbox(BwrapSandbox):
         folder above one of them can put something else at that name.
 
         Raises:
-            OSError: Such a sandbox is running, the record of running sandboxes
-                cannot be read, or the workspace folder is gone.
+            LaunchRefusedError: Such a sandbox is running, the record of running
+                sandboxes cannot be read, or the workspace folder is gone.
         """
         assert self._repo_path is not None  # noqa: S101
         root = self._repo_path
+        try:
+            live = live_workspaces.live_paths(self._live_token)
+        except OSError as exc:
+            msg = (
+                f"The record of running sandboxes cannot be read ({exc}), "
+                "so this command was not started."
+            )
+            raise LaunchRefusedError(msg) from exc
         git_dir = linked_worktree_git_dir(root)
-        above = live_workspaces.able_to_rename(
-            live_workspaces.live_paths(self._live_token),
-            root,
-            [path for path in self._outside_sources(spec) if path != root],
-            git_dir=os.path.realpath(git_dir) if git_dir else None,
+        git_forms = {os.path.normpath(git_dir), os.path.realpath(git_dir)} if git_dir else set()
+        outside = [
+            path for path in self._outside_sources(spec) if path != root and path not in git_forms
+        ]
+        # The main project's sandbox cannot rename its own ``.git``; each form of
+        # that path is judged alone, so the other does not undo the exception.
+        above = (
+            [
+                path
+                for form in sorted(git_forms)
+                for path in live_workspaces.able_to_rename(
+                    live, root, [*outside, form], git_dir=form
+                )
+            ]
+            if git_forms
+            else live_workspaces.able_to_rename(live, root, outside)
         )
         if above:
             msg = (
@@ -140,7 +162,11 @@ class ForgeSandbox(BwrapSandbox):
             )
             raise LaunchRefusedError(msg)
         if self._workspace_id is None:
-            found = os.stat(self._repo_path, follow_symlinks=False)
+            try:
+                found = os.stat(root, follow_symlinks=False)
+            except OSError as exc:
+                msg = f"The project folder cannot be read ({exc}), so this command was not started."
+                raise LaunchRefusedError(msg) from exc
             self._workspace_id = (found.st_dev, found.st_ino)
         mounts = tuple(
             dataclasses.replace(m, source_id=self._workspace_id)
