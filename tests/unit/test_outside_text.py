@@ -15,13 +15,14 @@ from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.persistence import load_run, save_run
 from agent_forge.agent.session import DevSession
 from agent_forge.llm.base import LLMResponse, TokenUsage, ToolCall
+from agent_forge.llm.capabilities import ProviderCapabilities
 from agent_forge.outside_text import (
     has_outside_text,
     judging_after,
     mark_outside_text,
     note_tool_result,
 )
-from agent_forge.tools.base import ToolResult
+from agent_forge.tools.base import ToolDefinition, ToolResult
 from agent_forge.tools.code_mode import ExecuteCodeTool
 from agent_forge.tools.run_shell import RunShellTool
 from agent_forge.tools.terminal import (
@@ -293,4 +294,47 @@ def test_every_tool_that_shows_command_output_says_so(tool: type) -> None:
 
     note_tool_result(run, tool, SimpleNamespace(network_mode="registries"))
 
+    assert run.outside_text
+
+
+@pytest.mark.asyncio
+async def test_calls_that_run_side_by_side_mark_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "agent_forge.agent.core.save_run", lambda run: save_run(run, base_dir=tmp_path)
+    )
+    monkeypatch.setattr(
+        "agent_forge.observability.cost.save_summary", lambda *_: tmp_path / "summary.json"
+    )
+    poll = AsyncMock()
+    poll.name = "shell_poll"
+    poll.side_effecting = False
+    poll.shows_command_output = True
+    poll.execute.return_value = ToolResult(output="ok", exit_code=0)
+    registry = _build_shell_registry(poll)
+    registry.list_definitions = lambda: [
+        ToolDefinition(name="shell_poll", description="Poll", parameters={"type": "object"})
+    ]
+    sandbox = AsyncMock()
+    sandbox.is_alive.return_value = True
+    sandbox.network_mode = "registries"
+    llm = AsyncMock()
+    llm.capabilities = lambda *_: ProviderCapabilities(parallel_tool_calls=True)
+    llm.complete.side_effect = [
+        LLMResponse(
+            content="",
+            tool_calls=[ToolCall(id=f"c{i}", name="shell_poll", arguments={}) for i in range(2)],
+            usage=TokenUsage(1, 1, 2),
+            finish_reason="tool_calls",
+        ),
+        LLMResponse(
+            content="Done.", tool_calls=[], usage=TokenUsage(1, 1, 2), finish_reason="stop"
+        ),
+    ]
+    run = AgentRun(task="Look", repo_path=str(tmp_path), config=AgentConfig(max_iterations=3))
+
+    await react_loop(run, llm, registry, sandbox)
+
+    assert poll.execute.call_count == 2
     assert run.outside_text

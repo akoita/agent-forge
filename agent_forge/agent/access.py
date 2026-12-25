@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from agent_forge.agent.approvals import (
+    UNREADABLE_COMMAND_CATEGORY,
     ApprovalGate,
     ApprovalRequest,
     asks_after_outside_text,
@@ -108,7 +109,10 @@ def can_remember(category: str) -> bool:
 
 
 def _already_allowed(request: ApprovalRequest, categories: set[str], patterns: list[str]) -> bool:
-    if request.category in categories:
+    # No earlier answer covers a command nobody can read.
+    if UNREADABLE_COMMAND_CATEGORY in request.categories:
+        return False
+    if request.categories <= categories:
         return True
     command = shell_command(request)
     return bool(command) and any(command_matches_pattern(command, item) for item in patterns)
