@@ -16,13 +16,21 @@ if TYPE_CHECKING:
 #: What a receipt says for a check recorded without its sandbox.
 NOT_RECORDED = "sandbox not recorded"
 
-_NAMES = ("backend", "label", "runtime")
+_NAMES = ("backend", "label", "runtime", "mounts")
 _MAX_CHARS = 100
 
 
-def sandbox_record(sandbox: Sandbox) -> dict[str, str] | None:
-    """The path-free facts of the started *sandbox*, else ``None``."""
-    return clean_sandbox_record(sandbox.describe())
+def sandbox_record(
+    sandbox: Sandbox, earlier: dict[str, str] | None = None
+) -> dict[str, str] | None:
+    """The record of a check once the started *sandbox* has run part of it.
+
+    One check can start several sandboxes. A record that says the folders were
+    not confirmed stays, so a later start cannot hide an earlier one.
+    """
+    if earlier and earlier.get("mounts") == "unconfirmed":
+        return earlier
+    return clean_sandbox_record(sandbox.describe()) or earlier
 
 
 def clean_sandbox_record(data: object) -> dict[str, str] | None:

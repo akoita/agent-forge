@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent_forge.agent.check_sandbox import clean_sandbox_record, sandbox_phrase
+from agent_forge.agent.frozen_spec import FrozenSpec, SpecCheck
 from agent_forge.agent.journal import JournalEntry
 from agent_forge.agent.receipt import build_turn_receipt, receipt_markdown
 from agent_forge.agent.verification import VerificationResult, VerificationWorkspace
@@ -82,6 +83,51 @@ async def test_the_record_comes_from_the_sandbox_that_ran_the_check(tmp_path: Pa
     assert result.sandbox["backend"] == "bwrap"
     saved = asdict(result)
     assert VerificationResult(**saved).sandbox == result.sandbox
+
+
+@pytest.mark.asyncio
+async def test_a_later_start_does_not_replace_unconfirmed_folders(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.txt").write_text("committed\n")
+    for args in (
+        ["init", "-q"],
+        ["add", "app.txt"],
+        ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "base"],
+    ):
+        subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=repo, check=True)  # noqa: S603, S607
+    started: list[_DockerLike] = []
+
+    class _DockerLike(FolderSandbox):
+        def describe(self) -> dict[str, str]:
+            if self is not started[0]:
+                return {"backend": "docker", "label": "Docker container"}
+            return {
+                "backend": "docker",
+                "label": "Docker container, folders not confirmed",
+                "mounts": "unconfirmed",
+            }
+
+    def factory(config: SandboxConfig) -> _DockerLike:
+        started.append(_DockerLike(config))
+        return started[-1]
+
+    spec = FrozenSpec(
+        title="t",
+        digest="0" * 64,
+        goal="g",
+        non_goals="n",
+        checks=(SpecCheck("A1", "holds", "true"),),
+    )
+    with VerificationWorkspace(str(repo), "true", spec=spec) as workspace:
+        (workspace.workspace / "added.txt").write_text("new\n")
+        result = await workspace.verify(SandboxConfig(), None, sandbox_factory=factory)
+
+    assert result.passed
+    assert len(started) == 2
+    assert result.sandbox is not None
+    assert result.sandbox["mounts"] == "unconfirmed"
+    assert result.sandbox["label"].endswith("folders not confirmed")
 
 
 def _receipt(data: dict[str, Any]) -> dict[str, Any]:

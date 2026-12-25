@@ -44,9 +44,7 @@ The JSON report (`agent-forge-run-result-v1`) carries the check's evidence under
 
 ### Which sandbox ran the check
 
-`verification.sandbox` describes the sandbox that ran the check, taken from the sandbox itself after it started, not from the settings. It can hold `backend`, `label`, `runtime` and `launcher` (a file name). It never holds a path, because receipts go into pull request descriptions.
-
-The turn receipt ends the check's line with it, for example `passed (verified), in OS sandbox (bubblewrap)`. The field is `null` when no check started, and missing from older records; the receipt then says `sandbox not recorded`. [Signed run evidence](signed-evidence.md) covers it with the rest of the report.
+`verification.sandbox` comes from the started sandbox, not from the settings. It can hold `backend`, `label`, `runtime`, `mounts` and `launcher`, never a path, because receipts go into pull request descriptions. A launcher is recorded by file name only, which does not prove which binary ran. A check can start several sandboxes: the last is recorded, but `mounts: unconfirmed` (Docker could not confirm what it mounted) stays once any start reports it. The receipt ends the check's line with, for example, `in OS sandbox (bubblewrap)`, or `sandbox not recorded` for older records and checks that never started. [Signed run evidence](signed-evidence.md) covers the field.
 
 The patch leaves out untracked test and tool caches, such as `__pycache__/`, `*.pyc` and `.pytest_cache/`, even when the repository has no `.gitignore`.
 

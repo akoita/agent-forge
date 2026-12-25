@@ -668,7 +668,7 @@ class VerificationWorkspace:
                 sandbox = (sandbox_factory or create_sandbox)(verification_config)
                 try:
                     await sandbox.start(str(checkout), verification_config)
-                    result.sandbox = sandbox_record(sandbox)
+                    result.sandbox = sandbox_record(sandbox, result.sandbox)
                     return await sandbox.exec(command, timeout_seconds=limit)
                 finally:
                     await sandbox.stop()
