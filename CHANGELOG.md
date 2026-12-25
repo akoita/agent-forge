@@ -5,6 +5,7 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Shell commands are read before they run ([guide](docs/guide/stay-in-control.md#what-always-holds)):** a command is now judged by how a shell splits it, as well as by its text. When the program, or an argument that decides what it does, is only known when the command runs, you are asked, and no earlier answer covers it. A run where nobody can answer is unchanged for such commands, unless it has read outside text. `ApprovalRequest` gains `also_categories`, and `tree-sitter` with its Bash grammar is now a dependency.
 - **The receipt names the sandbox that ran the independent check ([guide](docs/guide/review-and-undo.md#read-the-receipt)):** the check's line ends with, for example, `in OS sandbox (bubblewrap)`, and the run report carries `verification.sandbox`, so signed run evidence covers it. The record comes from the sandbox that ran the check, not from the settings, and holds no file paths. Older records say `sandbox not recorded`.
 - **A run that only edited frozen checks says so:** when an agent changes nothing but the check files of an approved spec, the run still ends with an empty change, and the summary now names the files it edited.
 - **A turn stops after repeated refusals ([guide](docs/guide/stay-in-control.md)):** after 3 refused actions in a row, or 20 in one turn, the agent stops and says why, instead of trying other ways. Calls made inside Code Mode are not counted yet.

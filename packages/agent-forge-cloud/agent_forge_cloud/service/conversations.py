@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 from fastapi import HTTPException
 
 from agent_forge.agent.access import AccessAnswer, access_gate
+from agent_forge.agent.approvals import UNREADABLE_COMMAND_CATEGORY
 from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.journal import RunJournal
 from agent_forge.agent.models import AgentConfig, RunState
@@ -66,6 +67,7 @@ _METADATA_KEY = "hosted"
 ANSWERABLE_CATEGORIES = WORKSPACE_REVERSIBLE_CATEGORIES | {
     "git_reset_hard",
     "git_branch_delete",
+    UNREADABLE_COMMAND_CATEGORY,
     REVIEW_STEP_CATEGORY,
 }
 
@@ -416,7 +418,7 @@ class ConversationService:
 
     async def _ask(self, live: _Live, turn: ConversationTurn, request: ApprovalRequest) -> bool:
         """Show *request* to the client and wait for its answer; silence refuses."""
-        if request.category not in ANSWERABLE_CATEGORIES:
+        if not request.categories <= ANSWERABLE_CATEGORIES:
             self._log("conversation.approval_refused", live, reason=request.category)
             return False
         now = datetime.now(UTC)

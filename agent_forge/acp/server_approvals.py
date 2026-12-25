@@ -126,13 +126,14 @@ class SharedApprovalsMixin(_ServerState):
     ) -> dict[str, Any]:
         """Put *request* to everyone who may answer it; return the answer that settled it."""
         people = self._answerers(session)
-        needs_two = self._needs_two(request.category)
+        needs_two = any(map(self._needs_two, request.categories))
         round_ = ApprovalRound(
             action_digest(request),
             request.category,
             people.values(),
             needs_two=needs_two,
             asked_by=session.turn_person,
+            also_categories=request.also_categories,
         )
         asked = {person.id for person in round_.asked}
         targets = {peer: person for peer, person in people.items() if person.id in asked}

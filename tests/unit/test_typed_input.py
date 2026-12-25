@@ -7,13 +7,16 @@ from typing import Any
 import pytest
 
 from agent_forge import typed_input
+from agent_forge.agent.access import AccessAnswer, access_gate
 from agent_forge.agent.approvals import (
     PROTECTED_WRITE_CATEGORY,
     UNREADABLE_INPUT_CATEGORY,
     ApprovalGate,
+    ApprovalRequest,
     classify_destructive_tool_call,
 )
 from agent_forge.sandbox.sessions import OutputPage, SessionSnapshot
+from agent_forge.shared_approvals import Answerer, ApprovalRound
 from agent_forge.tools.sandbox_permission import is_session_grantable
 from agent_forge.tools.terminal import ShellPollTool, ShellWriteTool
 
@@ -244,3 +247,42 @@ async def test_a_program_seen_ended_is_marked() -> None:
 
     await ShellPollTool().execute({"session_id": "s"}, _Ended())
     assert typed_input._sessions["s"].ended
+
+
+@pytest.mark.asyncio
+async def test_a_two_person_kind_still_counts_on_a_line_that_cannot_be_read() -> None:
+    asked: list[ApprovalRequest] = []
+
+    async def _ask(request: ApprovalRequest) -> AccessAnswer:
+        asked.append(request)
+        return AccessAnswer(approved=False)
+
+    gate = access_gate(
+        _ask,
+        level=lambda: "auto",
+        work_dir=".",
+        reversible=True,
+        categories=set(),
+        patterns=[],
+        always_ask=lambda category: category == "git_reset_hard",
+    )
+
+    await gate.evaluate("shell_write", {"session_id": "s", "input": "git reset --hard\t\n"})
+
+    assert len(asked) == 1
+    assert "git_reset_hard" in asked[0].categories
+
+
+def test_an_owner_only_kind_still_counts_on_a_line_that_cannot_be_read() -> None:
+    request = classify_destructive_tool_call(
+        "shell_write", {"session_id": "s", "input": "mkdir .vscode\t\n"}
+    )
+    assert request is not None
+    round_ = ApprovalRound(
+        "digest",
+        request.category,
+        [Answerer("c", "C", "collaborator", "auto")],
+        also_categories=request.also_categories,
+    )
+
+    assert not round_.asked

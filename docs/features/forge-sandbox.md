@@ -111,6 +111,7 @@ Repeat step 1 after each Agent Forge upgrade. An old copy whose launch format di
 
 ## Limits
 
+- [Measured results](../eval/sandbox-rust-2026-12.md): containment, timings and what is untested.
 - Linux x86-64 and ARM64 only. macOS keeps Seatbelt.
 - The desktop installers hold the `py3-none-any` wheel, so the desktop app always uses bubblewrap unless `AGENT_FORGE_FORGE_SANDBOX` names a binary.
 - The ARM64 binary is built and tested in the release workflow only.
