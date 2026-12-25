@@ -47,6 +47,8 @@ class EventType(Enum):
     ASSISTANT_PROGRESS = "assistant.progress"
     #: The model declined a request and the run moved to its refusal fallback.
     MODEL_FALLBACK = "model.fallback"
+    #: A file that a program can run could not be moved out of the project; see ``text``.
+    PROTECTED_FILES_STUCK = "protected_files.stuck"
     PLAN_UPDATED = "plan.updated"
     SUBAGENT_STARTED = "subagent.started"
     SUBAGENT_COMPLETED = "subagent.completed"

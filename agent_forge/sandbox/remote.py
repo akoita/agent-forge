@@ -164,6 +164,10 @@ def egress_for(policy: EgressPolicy | None) -> RemoteEgress:
 class RemoteSandbox(Sandbox):
     """A sandbox whose commands run on a machine a provider starts elsewhere."""
 
+    #: Commands never write the project folder; a sync does, without protected paths.
+    ends_commands = True
+    read_only_paths = None
+
     def __init__(self, provider: RemoteSandboxProvider | None = None) -> None:
         self._provider = provider
         self._config = SandboxConfig(backend="remote")

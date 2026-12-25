@@ -152,6 +152,8 @@ def to_stream_event(event: Event) -> StreamEvent | None:
             return TextDelta(rid, text=str(data.get("delta", "")))
         case EventType.ASSISTANT_PROGRESS:
             return Progress(rid, text=str(data.get("text", "")))
+        case EventType.PROTECTED_FILES_STUCK:
+            return Progress(rid, text=str(data.get("text", "")))
         case EventType.TOOL_CALLED:
             args = data.get("arguments")
             return ToolStarted(
@@ -187,6 +189,7 @@ _STREAMED = (
     EventType.RUN_STARTED,
     EventType.ASSISTANT_DELTA,
     EventType.ASSISTANT_PROGRESS,
+    EventType.PROTECTED_FILES_STUCK,
     EventType.TOOL_CALLED,
     EventType.TOOL_COMPLETED,
     EventType.TOKEN_USAGE,

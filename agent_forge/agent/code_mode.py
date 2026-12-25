@@ -31,6 +31,7 @@ from agent_forge.workspace_root import sandbox_root, under_root
 if TYPE_CHECKING:
     from agent_forge.agent.journal import RunJournal
     from agent_forge.agent.models import AgentRun
+    from agent_forge.agent.new_protected_files import ProtectedFilesGuard
     from agent_forge.orchestration.events import EventBus
     from agent_forge.sandbox.base import Sandbox
     from agent_forge.tools.base import Tool
@@ -239,6 +240,8 @@ class HostToolBridge:
         self.event_bus = event_bus
         self.limits = limits or CodeModeLimits()
         self._bridged_calls_total = 0
+        self.guard: ProtectedFilesGuard | None = None
+        """Compares protected paths after each bridged call; the agent loop sets it."""
 
     def set_completed_results(self, completed: dict[str, ToolResult]) -> None:
         """Bind reconciled idempotent results from ``RunJournal`` after resume preparation."""
@@ -484,6 +487,8 @@ class HostToolBridge:
             )
             return denied
 
+        if self.guard is not None:
+            self.guard.before(tool_name)
         try:
             with judging_after(self.run.outside_text):
                 result = await tool_obj.execute(dict(arguments), self.sandbox)
@@ -497,6 +502,8 @@ class HostToolBridge:
         except (OSError, RuntimeError, ValueError, TypeError) as exc:
             result = ToolResult(output="", error=f"{type(exc).__name__}: {exc}", exit_code=1)
         note_tool_result(self.run, tool_obj, self.sandbox, result)
+        if self.guard is not None:
+            result = await self.guard.after(tool_name, dict(arguments), result)
 
         self._record_bridged_outcome(
             bridge_call_id=bridge_call_id,

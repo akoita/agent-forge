@@ -94,6 +94,8 @@ class AgentConfig:
     judge_model: str = ""
     """Model for the judge; empty uses the run's model."""
     judge_max_iterations: int = 8
+    guarded_paths: list[str] = field(default_factory=list)
+    """The user's own additions to the paths where a new file needs an answer."""
 
 
 @dataclass

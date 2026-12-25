@@ -73,6 +73,9 @@ def with_supervisor_web_tools(registry: ToolRegistry, cfg: Any, web: str) -> Too
 class NullSandbox(Sandbox):
     """Sandbox for a session that runs no commands: every call is refused."""
 
+    ends_commands = True
+    read_only_paths = None
+
     async def start(self, repo_path: str, config: SandboxConfig | None = None) -> None:
         """Do nothing: the supervisor needs no container."""
 

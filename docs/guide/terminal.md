@@ -37,6 +37,17 @@ Type your request and press **Enter**. The agent edits the files in this folder.
 | `/help` | See every command |
 | `/exit` | Leave. The chat is saved |
 
+When a command creates editor settings or Git hooks, the chat shows them and asks whether to keep them. If you say no, or do not answer, they stay outside your project:
+
+```bash
+agent-forge held              # list them
+agent-forge held show <id>    # read them
+agent-forge held keep <id>    # put them in the project
+agent-forge held remove <id>  # delete them for good
+```
+
+`agent-forge run` works on a copy and names such files in its summary. With `--approval-mode prompt` it asks as well, and holds them when nobody is at the terminal. With `auto` they stay in the copy and are only listed.
+
 Continue later, here or in Studio:
 
 ```bash

@@ -149,8 +149,6 @@ class ACPSession:
     approval_log: list[dict[str, Any]] = field(default_factory=list)
     #: Requests the access level allowed without asking, for the turn receipt.
     auto_grants: list[dict[str, str]] = field(default_factory=list)
-    #: Protected workspace files at turn start, to report what the turn changed there.
-    protected_snapshot: dict[str, tuple[int, int]] = field(default_factory=dict)
     dev_session: DevSession | None = None
     context_engine: ContextEngine | None = None
     active_run_task: asyncio.Task[None] | None = None
