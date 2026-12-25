@@ -40,6 +40,7 @@ from agent_forge.orchestration.super_agent_guards import (
     GuardError,
     changed_files,
     original_tests,
+    removed_code,
     restore_originals,
     tamper_summary,
 )
@@ -55,6 +56,7 @@ from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, RequestHo
 if TYPE_CHECKING:
     from agent_forge.agent.frozen_spec import SpecOutcome
     from agent_forge.agent.original_tests import OriginalTests
+    from agent_forge.agent.removed_code import RemovedCode
     from agent_forge.config import VerifySettings
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.events import EventBus
@@ -819,10 +821,16 @@ async def _check_command(
             passed=False, summary=NO_VERIFIER_SUMMARY, reason="no_verifier"
         )
     deadline = time.monotonic() + candidate.limit
+    # Read before the check runs: the check could alter the files.
+    removed = await asyncio.to_thread(
+        removed_code, changed, rules, checkout, candidate.base_revision
+    )
     own = await candidate.run(checkout, candidate.command, candidate.limit)
     if not own.passed or rules is None:
         return own
-    return await _with_original_tests(own, candidate, changed, rules, checkout.parent, deadline)
+    return await _with_original_tests(
+        own, candidate, changed, rules, removed, checkout.parent, deadline
+    )
 
 
 async def _with_original_tests(
@@ -830,6 +838,7 @@ async def _with_original_tests(
     candidate: _Candidate,
     changed: dict[str, str],
     rules: VerifySettings,
+    removed: RemovedCode | None,
     folder: Path,
     deadline: float,
 ) -> TicketVerificationResult:
@@ -851,7 +860,9 @@ async def _with_original_tests(
             done = await candidate.run(fresh, candidate.command, limit)
             return ExecResult(done.exit_code or 0, done.stdout, done.stderr)
 
-    compared = await original_tests(changed, rules, _run_with_originals, deadline=deadline)
+    compared = await original_tests(
+        changed, rules, _run_with_originals, deadline=deadline, removed=removed
+    )
     if compared is None:
         return passed
     summary = f"{passed.summary}. Original tests: {compared.summary()}"

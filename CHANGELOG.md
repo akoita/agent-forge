@@ -6,6 +6,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Added
 - **Review a release against its plan ([guide](docs/guide/terminal.md#check-a-release-against-its-plan)):** `agent-forge release-review` reads a frozen Release record, runs each signal's command in a sandbox on the published package with `--gather`, fills in the results with `--write`, and proposes keep, adjust or roll back. A plan edited after it was frozen, or a command that does not name the released version, never counts as a pass. See [release review](docs/features/release-review.md).
+- **Fewer false alarms when edited tests are compared with their originals ([guide](docs/features/check-integrity.md#see-whether-the-original-tests-still-pass)):** an original test that cannot run because the change moved or removed the code it uses is now reported as `cannot judge`, with that code named, and no longer as a failure. On this repository's own history, the files reported as failing fell from 61 to 13.
 
 ### Fixed
 - **Typed commands are checked:** text an agent types into a running terminal session is checked like any other command.

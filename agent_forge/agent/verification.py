@@ -46,6 +46,7 @@ from agent_forge.agent.original_tests import (
     compare_original_tests,
     edited_tests,
 )
+from agent_forge.agent.removed_code import RemovedCode, removed_code_in
 from agent_forge.host_git import isolated_git_env, safe_git_argv
 from agent_forge.sandbox.factory import create_sandbox
 
@@ -531,10 +532,24 @@ class VerificationWorkspace:
             _git(self._verifier, "apply", "-", patch=patch)
         return statuses
 
+    def _removed_code(self, statuses: dict[str, str]) -> RemovedCode | None:
+        """Read what the change removed, before any check can alter the checkout."""
+        edited = edited_tests(statuses, [*self._test_paths, *self._protected_paths])
+        if not self._compare_original_tests or not edited:
+            return None
+        base = self.base_revision
+        return removed_code_in(
+            self._verifier,
+            statuses,
+            edited,
+            lambda path: _git(self._verifier, "show", f"{base}:{path}"),
+        )
+
     async def _compare_with_original_tests(
         self,
         patch: bytes,
         files: list[str],
+        removed: RemovedCode | None,
         run_check: Callable[[Path, int], Awaitable[ExecResult]],
         deadline: float,
     ) -> OriginalTests:
@@ -558,7 +573,7 @@ class VerificationWorkspace:
                 self._write_extra_verifier_files(checkout)
                 return await run_check(checkout, limit)
 
-        return await compare_original_tests(files, _run, deadline=deadline)
+        return await compare_original_tests(files, _run, deadline=deadline, removed=removed)
 
     async def _run_checks(
         self, result: VerificationResult, run: Callable[[Path, str], Awaitable[ExecResult]]
@@ -619,6 +634,7 @@ class VerificationWorkspace:
                 if not result.patch and not self._in_place:
                     return replace(result, reason="empty_patch")
             self._write_extra_verifier_files(self._verifier)
+            removed = self._removed_code(statuses)
             verification_config = replace(
                 config,
                 network_enabled=False,
@@ -653,7 +669,7 @@ class VerificationWorkspace:
             edited = edited_tests(statuses, [*self._test_paths, *self._protected_paths])
             if self._compare_original_tests and reason == "verified" and edited:
                 result.original_tests = await self._compare_with_original_tests(
-                    result.patch_bytes, edited, _run_check, deadline
+                    result.patch_bytes, edited, removed, _run_check, deadline
                 )
             return replace(
                 result,
