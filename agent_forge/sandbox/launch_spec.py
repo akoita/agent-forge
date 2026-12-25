@@ -40,11 +40,14 @@ class Mount:
     """One mount inside the sandbox; later mounts cover earlier ones.
 
     ``ro_tmpfs`` is an empty read-only folder: it hides what is at *dest*.
+    ``source_id`` is the device and inode the source must have. Only
+    ``forge-sandbox`` reads it; bubblewrap checks its mounts afterwards.
     """
 
     kind: MountKind
     dest: str
     source: str | None = None
+    source_id: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in _BWRAP_MOUNT_FLAGS:
@@ -165,7 +168,12 @@ def to_json(spec: LaunchSpec) -> bytes:
         "unshare": list(spec.unshare),
         "disable_nested_userns": spec.disable_nested_userns,
         "mounts": [
-            {"kind": m.kind, "dest": m.dest, **({"source": m.source} if m.source else {})}
+            {
+                "kind": m.kind,
+                "dest": m.dest,
+                **({"source": m.source} if m.source else {}),
+                **({"source_id": list(m.source_id)} if m.source_id else {}),
+            }
             for m in spec.mounts
         ],
         "remount_root_ro": spec.remount_root_ro,

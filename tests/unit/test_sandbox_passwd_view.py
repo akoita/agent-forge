@@ -41,7 +41,7 @@ async def test_bwrap_mounts_the_copy_over_etc_passwd_and_removes_it(
     monkeypatch.setattr("pathlib.Path.home", classmethod(lambda _cls: tmp_path / "home"))
     with (
         patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-        patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+        patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
     ):
         sandbox = BwrapSandbox()
         await sandbox.start(str(repo), SandboxConfig(backend="bwrap", network_mode="off"))

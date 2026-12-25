@@ -7,10 +7,12 @@ import posixpath
 import re
 import shlex
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.sandbox.base import protected_workspace_path
+from agent_forge.typed_input import typed
 from agent_forge.workspace_root import relative_to_root
 
 if TYPE_CHECKING:
@@ -47,9 +49,22 @@ class ApprovalDecision:
     approved: bool
     decided_by: str
     reason: str = ""
+    #: The callback said yes by a rule or an earlier answer, without asking anyone.
+    by_rule: bool = False
 
 
 ApprovalCallback = Callable[[ApprovalRequest], Awaitable[bool]]
+
+#: Filled by a callback that allowed a request without putting it to anyone.
+_unasked: ContextVar[list[bool] | None] = ContextVar("agent_forge_unasked", default=None)
+
+
+def note_allowed_without_asking() -> None:
+    """Tell the gate that the callback answers by a rule, not by asking a person."""
+    notes = _unasked.get()
+    if notes is not None:
+        notes.append(True)
+
 
 # Irreversible categories come first: a rule may allow a reversible one without
 # asking, so "rm x && git push --force" must classify as the force push (#754).
@@ -85,6 +100,11 @@ _SHELL_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
 
 #: Category for writes to folders that git or an editor executes from later.
 PROTECTED_WRITE_CATEGORY = "protected_path_write"
+
+#: Typed input that edits its own line, so the command cannot be read.
+UNREADABLE_INPUT_CATEGORY = "shell_input_unreadable"
+#: How much of a typed line an approval request shows.
+_SHOWN_LINE_CHARS = 500
 
 #: Any call that could change something while the session is in a read-only mode.
 READ_ONLY_CATEGORY = "read_only_mode"
@@ -204,6 +224,45 @@ def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> Approv
     return None
 
 
+def _classify_typed_input(arguments: dict[str, Any]) -> ApprovalRequest | None:
+    """Judge ``shell_write`` input as the command line it completes."""
+    data = arguments.get("input")
+    if not isinstance(data, str):
+        return None
+    line = typed(str(arguments.get("session_id", "")), data)
+    if line.waiting and not line.unreadable:
+        return None
+    text = line.text
+    request = _classify_shell_command("shell_write", {"command": text})
+    if request is None and line.kept is not None:
+        text = line.kept
+        request = _classify_shell_command("shell_write", {"command": text})
+    shown = f"Typed line: {_shown_line(text)}"
+    if line.cut:
+        shown += " The start of the line is no longer kept."
+    if line.unreadable:
+        found = "" if request is None else f"{request.reason} "
+        return ApprovalRequest(
+            tool_name="shell_write",
+            arguments=arguments,
+            category=UNREADABLE_INPUT_CATEGORY,
+            reason=f"{found}What the shell will run cannot be read from the input. {shown}",
+            rule="input a shell changes before it runs it",
+        )
+    if request is None:
+        return None
+    return replace(request, arguments=arguments, reason=f"{request.reason} {shown}")
+
+
+def _shown_line(text: str) -> str:
+    """The start and the end of a long line, saying how much is left out."""
+    half = _SHOWN_LINE_CHARS // 2
+    if len(text) <= _SHOWN_LINE_CHARS:
+        return repr(text)
+    left_out = len(text) - 2 * half
+    return f"{text[:half]!r} [{left_out} characters left out] {text[-half:]!r}"
+
+
 def _classify_mcp_tool(
     tool_name: str,
     arguments: dict[str, Any],
@@ -315,6 +374,8 @@ def classify_destructive_tool_call(
         )
     if tool_name in ("run_shell", "shell_start"):
         return _classify_shell_command(tool_name, arguments)
+    if tool_name == "shell_write":
+        return _classify_typed_input(arguments)
     return None
 
 
@@ -498,11 +559,17 @@ class ApprovalGate:
                 ),
             )
 
-        approved = bool(await callback(request))
+        unasked: list[bool] = []
+        token = _unasked.set(unasked)
+        try:
+            approved = bool(await callback(request))
+        finally:
+            _unasked.reset(token)
         return request, ApprovalDecision(
             approved=approved,
             decided_by="human",
             reason="" if approved else "Denied by operator.",
+            by_rule=approved and bool(unasked),
         )
 
 

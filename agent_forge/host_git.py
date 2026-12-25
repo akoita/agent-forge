@@ -33,6 +33,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent_forge import contained_files
+from agent_forge.host_programs import (
+    clean_path,
+    program_path,
+    sandbox_can_write,
+    work_tree_top,
+)
 
 #: ``-c`` settings for every host git command. Command-line settings override
 #: every config file, including one the workspace could have written.
@@ -48,6 +54,9 @@ SAFE_GIT_CONFIG: tuple[str, ...] = (
     "-c",
     "protocol.ext.allow=never",
 )
+#: No hook of the repository runs for a host git command, unless the caller
+#: says the user's own hooks are meant to run (``user_hooks``).
+_NO_HOOKS: tuple[str, ...] = ("-c", f"core.hooksPath={os.devnull}")
 
 
 def isolated_git_env(extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -62,7 +71,7 @@ def isolated_git_env(extra: dict[str, str] | None = None) -> dict[str, str]:
         extra: Variables to add on top, such as an author identity.
     """
     env = {
-        "PATH": os.environ.get("PATH", os.defpath),
+        "PATH": clean_path(),
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_TERMINAL_PROMPT": "0",
@@ -213,8 +222,8 @@ def _seal(root: Path) -> _Seal:
 def _settings(config: bytes) -> dict[str, tuple[str, ...]] | None:
     """Return each key of a git config file with its values, ``None`` when unreadable."""
     try:
-        listed = subprocess.run(
-            ["git", "config", "--file", "-", "--no-includes", "--list", "-z"],  # noqa: S607
+        listed = subprocess.run(  # noqa: S603
+            [program_path("git"), "config", "--file", "-", "--no-includes", "--list", "-z"],
             input=config,
             capture_output=True,
             check=False,
@@ -405,23 +414,203 @@ def check_git_dir(cwd: str | os.PathLike[str]) -> None:
 #: diff or conversion program named in the repository's configuration.
 _SHOWS_CHANGES = frozenset({"diff", "show", "log"})
 _NO_DIFF_PROGRAMS = ("--no-ext-diff", "--no-textconv")
+#: Commands that compare the work tree with the index. For a folder recorded
+#: as a link to another repository they would start git inside that folder,
+#: which reads its settings. Only this command-line option always wins: a
+#: setting can be overridden from a file in the work tree.
+_COMPARES_WORK_TREE = frozenset({"status", "diff", "diff-files", "diff-index"})
+_NO_LINKED_REPOSITORIES = "--ignore-submodules=all"
+#: Commands that, unless quiet, end by listing local changes the same way.
+_LISTS_CHANGES_AFTER = frozenset({"checkout", "switch"})
 #: Global git options that take a value as their next argument.
 _TAKES_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
+#: ``commit`` options that stage from the work tree, and those whose next argument is a value.
+_COMMIT_STAGES = frozenset({"-a", "--all", "-i", "--include", "-o", "--only", "-p", "--patch"})
+_COMMIT_VALUES = frozenset({"-m", "--message", "-F", "--file", "-C", "-c", "--author", "--date"})
+_LINK_MODE = "160000"
 
 
-def git_argv(*args: str) -> list[str]:
+class UnsafeGitCommandError(ValueError):
+    """A host git command that this module cannot make safe; a programming error."""
+
+
+def _command_index(args: list[str]) -> int:
+    """Where the git command name is in *args*, after the global options."""
+    index = 0
+    while index < len(args) and args[index].startswith("-"):
+        index += 2 if args[index] in _TAKES_VALUE else 1
+    return index
+
+
+def _refuse_unsafe(command: str, rest: list[str]) -> None:
+    """Refuse the forms that look into linked repositories and cannot be told not to."""
+    if command == "describe" and any(arg.startswith(("--dirty", "--broken")) for arg in rest):
+        msg = "git describe --dirty looks into linked repositories; compare with status instead"
+        raise UnsafeGitCommandError(msg)
+    if command == "rm" and not any(
+        arg in ("-f", "--force") for arg in rest[: rest.index("--") if "--" in rest else None]
+    ):
+        # With --cached, --force leaves the files alone.
+        msg = "git rm looks into linked repositories unless it is forced; pass --force"
+        raise UnsafeGitCommandError(msg)
+    if command != "commit":
+        return
+    skip = False
+    for arg in rest:
+        if skip:
+            skip = False
+        elif arg == "--":
+            break
+        elif arg in _COMMIT_VALUES:
+            skip = True
+        elif arg in _COMMIT_STAGES or (
+            arg.startswith("-") and not arg.startswith("--") and "a" in arg[1:]
+        ):
+            msg = "git commit must not stage from the work tree here; stage with add first"
+            raise UnsafeGitCommandError(msg)
+    if "--" in rest:
+        msg = "git commit with paths stages from the work tree; stage with add first"
+        raise UnsafeGitCommandError(msg)
+
+
+def git_argv(
+    *args: str,
+    user_hooks: bool = False,
+    cwd: str | os.PathLike[str] | None = None,
+    env: dict[str, str] | None = None,
+) -> list[str]:
     """``git`` with :data:`SAFE_GIT_CONFIG`, followed by *args*.
 
-    A command that shows changes also gets ``--no-ext-diff --no-textconv``.
+    A command that shows changes also gets ``--no-ext-diff --no-textconv``, and
+    one that compares the work tree never looks into a linked repository.
+    ``git add`` never stages a folder the index records as a link to another
+    repository: each one is excluded by its exact path.
+
+    Args:
+        *args: The git command and its arguments.
+        user_hooks: Let the repository's hooks run. Only for a command the user
+            asked for on their own checkout.
+        cwd: Where the command runs. ``git add`` needs it.
+        env: The command's environment, when it names another index or git dir.
+
+    Raises:
+        UnsafeGitCommandError: For a form of a command that cannot be made safe.
+        UnsafeGitDirError: The index could not be read, or a path to add is a link.
     """
     out = list(args)
-    index = 0
-    while index < len(out) and out[index].startswith("-"):
-        index += 2 if out[index] in _TAKES_VALUE else 1
-    if index < len(out) and out[index] in _SHOWS_CHANGES:
-        # Always, even if a caller passed them: a file may be named like an option.
-        out[index + 1 : index + 1] = _NO_DIFF_PROGRAMS
-    return ["git", *SAFE_GIT_CONFIG, *out]
+    index = _command_index(out)
+    if cwd is not None and index < len(out) and out[index] == "add":
+        return _argv(_add_argv(cwd, out, env), user_hooks=user_hooks, checked_add=True)
+    return _argv(out, user_hooks=user_hooks, checked_add=False)
+
+
+def _argv(out: list[str], *, user_hooks: bool, checked_add: bool) -> list[str]:
+    index = _command_index(out)
+    if index < len(out):
+        command = out[index]
+        if command == "add" and not checked_add:
+            msg = "git add needs safe_git_argv, which keeps linked repositories out"
+            raise UnsafeGitCommandError(msg)
+        _refuse_unsafe(command, out[index + 1 :])
+        extra: list[str] = []
+        if command in _COMPARES_WORK_TREE:
+            extra.append(_NO_LINKED_REPOSITORIES)
+        if command in _LISTS_CHANGES_AFTER:
+            # Errors are still printed.
+            extra.append("--quiet")
+        if command in _SHOWS_CHANGES:
+            # Always, even if a caller passed them: a file may be named like an option.
+            extra.extend(_NO_DIFF_PROGRAMS)
+        out[index + 1 : index + 1] = extra
+    hooks = () if user_hooks else _NO_HOOKS
+    return [program_path("git"), *SAFE_GIT_CONFIG, *hooks, *out]
+
+
+def linked_repositories(
+    cwd: str | os.PathLike[str], *global_options: str, env: dict[str, str] | None = None
+) -> list[str]:
+    """Paths the index records as links to other repositories, from the top folder.
+
+    Only the index is read: nothing in the work tree is opened.
+
+    Args:
+        cwd: A folder of the repository.
+        *global_options: The options before the command, such as ``--git-dir``.
+        env: The environment of the command, which can name another index.
+
+    Raises:
+        UnsafeGitDirError: The index could not be listed.
+    """
+    argv = _argv(
+        [*global_options, "ls-files", "--stage", "--full-name", "-z"],
+        user_hooks=False,
+        checked_add=False,
+    )
+    try:
+        listed = subprocess.run(  # noqa: S603
+            argv, cwd=cwd, env=env, capture_output=True, check=False, timeout=60
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        msg = f"Could not list the linked repositories of {cwd}: {exc}"
+        raise UnsafeGitDirError(msg) from exc
+    if listed.returncode != 0:
+        if b"not a git repository" in listed.stderr:
+            return []
+        detail = listed.stderr.decode(errors="replace").strip()
+        msg = f"Could not list the linked repositories of {cwd}: {detail}"
+        raise UnsafeGitDirError(msg)
+    found: list[str] = []
+    for entry in listed.stdout.split(b"\0"):
+        head, _, path = entry.partition(b"\t")
+        if head.startswith(_LINK_MODE.encode() + b" ") and path:
+            found.append(os.fsdecode(path))
+    return sorted(set(found))
+
+
+def _add_argv(cwd: str | os.PathLike[str], out: list[str], env: dict[str, str] | None) -> list[str]:
+    """*out*, a ``git add``, with every linked repository kept out of it."""
+    index = _command_index(out)
+    links = linked_repositories(cwd, *out[:index], env=env)
+    if not links:
+        return out
+    rest = out[index + 1 :]
+    if (
+        "--literal-pathspecs" in out[:index]
+        or (env or os.environ).get("GIT_LITERAL_PATHSPECS") == "1"
+    ):
+        msg = "git add with literal paths cannot keep linked repositories out"
+        raise UnsafeGitCommandError(msg)
+    if "--" not in rest:
+        if any(not arg.startswith("-") for arg in rest):
+            msg = "git add needs -- before its paths"
+            raise UnsafeGitCommandError(msg)
+        out = [*out, "--", ":/"]
+    return [*out, *(f":(exclude,literal,top){link}" for link in links)]
+
+
+def new_linked_repositories(
+    cwd: str | os.PathLike[str], base: str = "HEAD", *, env: dict[str, str] | None = None
+) -> list[str]:
+    """Links to other repositories that are staged and were not in *base*.
+
+    Call it after staging: a folder the work turned into a repository is
+    staged as a link, without its files.
+    """
+    listed = subprocess.run(  # noqa: S603
+        git_argv("ls-tree", "-r", "-z", "--full-tree", base),
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        check=False,
+        timeout=60,
+    )
+    before: set[str] = set()
+    if listed.returncode == 0:
+        for entry in listed.stdout.split(b"\0"):
+            head, _, path = entry.partition(b"\t")
+            if head.startswith(_LINK_MODE.encode() + b" ") and path:
+                before.add(os.fsdecode(path))
+    return [link for link in linked_repositories(cwd, env=env) if link not in before]
 
 
 #: Characters HFS+ ignores in a name, so ``.g\u200cit`` opens ``.git`` there.
@@ -457,12 +646,23 @@ def names_git_dir(name: str) -> bool:
     return bool(tilde) and short == "git" and number.isdigit()
 
 
-def safe_git_argv(cwd: str | os.PathLike[str], *args: str) -> list[str]:
+def safe_git_argv(
+    cwd: str | os.PathLike[str],
+    *args: str,
+    env: dict[str, str] | None = None,
+    user_hooks: bool = False,
+) -> list[str]:
     """Check *cwd* with :func:`check_git_dir`, then return :func:`git_argv`.
+
+    ``git add`` never stages a folder the index records as a link to another
+    repository: each one is excluded by its exact path. Pass *env* when the
+    command runs with another index, so the links are read from that one.
 
     Raises:
         UnsafeGitDirError: As :func:`check_git_dir`. It is an ``OSError``, so
             callers that treat a missing git as "not a repository" do the same here.
+        UnsafeGitCommandError: For a form of a command that cannot be made safe.
     """
+    sandbox_can_write(work_tree_top(cwd), warn=False)
     check_git_dir(cwd)
-    return git_argv(*args)
+    return git_argv(*args, user_hooks=user_hooks, cwd=cwd, env=env)

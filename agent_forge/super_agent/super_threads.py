@@ -19,6 +19,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.agent.command_names import NAMED_LIKE_COMMAND_KEY, NamedLikeCommand
 from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import load_config
 from agent_forge.error_catalog import describe_error, strip_cli_advice
@@ -1219,12 +1220,21 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         change, merge the branch, or open a pull request for it.
         """
         rt = self._rt(ticket_id)
+        # Still live until this is over: between the end of the run and the start of
+        # a merge, a reader would otherwise see a finished thread that nothing follows.
+        rt.settling = True
         rt.task = None  # this run is over; a follow-up may start the next one
+        try:
+            await self._settle_run(root, ticket_id, rt)
+        finally:
+            rt.settling = False
+            self._changed.set()
+
+    async def _settle_run(self, root: Path, ticket_id: str, rt: _ThreadRuntime) -> None:
         ledger = await asyncio.to_thread(self._load, root)
         try:
             ticket = ledger.get_ticket(ticket_id)
         except KeyError:
-            self._changed.set()
             return
         rt.add("state", _outcome_text(ticket))
         async with self._lock:
@@ -1232,7 +1242,10 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         ticket = await self._drop_replaced_branch(root, ledger, ticket)
         for problem in ticket.metadata.get(REPORTED_PROBLEMS_KEY) or []:
             rt.add("error", f"The worker reported a problem: {problem['detail']}")
-        if rt.pending_notes and ticket.state not in (TicketState.CANCELLED,):
+        if rt.pending_notes and ticket.metadata.get("stopped_on_refusals"):
+            rt.pending_notes = []
+            rt.add("state", "Not sent: the thread stopped after refused actions. Send it again.")
+        elif rt.pending_notes and ticket.state not in (TicketState.CANCELLED,):
             notes, rt.pending_notes = rt.pending_notes, []
             with contextlib.suppress(ThreadError):
                 await self.message_thread(root, ticket_id, "\n".join(notes))
@@ -1244,7 +1257,6 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         ):
             rt.add("state", f"Committed on branch {ticket.branch}")
             await self._land_finished(root, ticket)
-        self._changed.set()
 
     def _landing_policy(self, root: Path, ticket: Ticket) -> str:
         """The folder's policy, or ``ask`` when this thread's work must wait for the user."""
@@ -1255,6 +1267,10 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             policy = "apply_one" if policy == "merge" else "ask"
         if policy == "apply" and not passed_its_check(ticket):
             rt.add("state", "Waits for you: only work that passed its check applies by itself")
+            return "ask"
+        alike = NamedLikeCommand.from_record(ticket.metadata.get(NAMED_LIKE_COMMAND_KEY) or None)
+        if policy not in ("ask", "pull_request") and alike is not None and alike.waits_for_person:
+            rt.add("state", "Waits for you: it adds files named like a word of its check command")
             return "ask"
         if policy not in ("ask", "pull_request") and check_timed_out(ticket):
             rt.add("state", "Waits for you: its check did not finish in time")

@@ -8,10 +8,11 @@ change the host.
 from __future__ import annotations
 
 import platform
-import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+from agent_forge.host_programs import find_program
 
 _APPARMOR_USERNS_SYSCTL = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
 _PROBE_TIMEOUT_SECONDS = 10
@@ -35,7 +36,7 @@ def check_bwrap() -> PreflightResult:
     """
     if platform.system() != "Linux":
         return PreflightResult(False, "Bubblewrap runs on Linux only", "Use Docker instead.")
-    bwrap = shutil.which("bwrap")
+    bwrap = find_program("bwrap")
     if bwrap is None:
         return PreflightResult(
             False,
@@ -62,7 +63,7 @@ def check_bwrap() -> PreflightResult:
     except (OSError, subprocess.TimeoutExpired) as exc:
         return PreflightResult(False, f"bwrap could not start: {exc}", "")
     if result.returncode == 0:
-        if shutil.which("nsenter") is None:
+        if find_program("nsenter") is None:
             return PreflightResult(
                 False,
                 "nsenter is not installed",

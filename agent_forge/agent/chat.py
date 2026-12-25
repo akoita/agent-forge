@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import inspect
 import shlex
-import shutil
 import subprocess
 import time
 from dataclasses import dataclass, field, replace
@@ -36,6 +35,7 @@ from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_m
 from agent_forge.agent.cut_turn import cut_turn_text, turn_in_flight
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.prompt_history import PromptHistory
+from agent_forge.agent.refusals import refusal_stop
 from agent_forge.agent.runner import (
     _attach_mcp_tools,
     _create_provider_from_config,
@@ -63,6 +63,7 @@ from agent_forge.agent.workspace_diff import render_workspace_diff
 from agent_forge.config import USER_CONFIG_DIR
 from agent_forge.error_catalog import describe_error
 from agent_forge.host_git import safe_git_argv
+from agent_forge.host_programs import program_path
 from agent_forge.model_preference import remember_model
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.worktree import WorktreeManager, is_git_repo
@@ -893,7 +894,7 @@ class ChatSessionRuntime:
         if not is_git_repo(repo):
             return []
         prefix = self._subagent_branch_prefix()
-        git_bin = shutil.which("git") or "git"
+        git_bin = program_path("git")
         proc = subprocess.run(  # noqa: S603
             [
                 git_bin,
@@ -1283,6 +1284,22 @@ def _explain_failure(state: str, message: str, error_type: str = "") -> str:
     return f"[{state}] {info.as_terminal_text(message)}"
 
 
+def _emit_turn_end(coordinator: ReplOutput, run: AgentRun, *, stopped: bool) -> None:
+    """Show how a turn ended: its reply, and why it ended early."""
+    reply = _extract_reply(run)
+    if stopped:
+        coordinator.emit_output(STOPPED_TEXT)
+    elif reply:
+        if not coordinator.streamed_any:
+            coordinator.emit_output(reply)
+        if refused := refusal_stop(run):
+            coordinator.emit_output(_explain_failure(run.state.value, refused))
+    elif run.error:
+        coordinator.emit_output(_explain_failure(run.state.value, run.error))
+    else:
+        coordinator.emit_output(f"[{run.state.value}]")
+
+
 async def _run_repl_turn(
     runtime: ChatSessionRuntime,
     prompt: str,
@@ -1323,16 +1340,7 @@ async def _run_repl_turn(
         coordinator.emit_output(_explain_failure("failed", str(exc), type(exc).__name__))
         return
     coordinator.finish_stream_line()
-    reply = _extract_reply(result_run)
-    if token.is_cancelled:
-        coordinator.emit_output(STOPPED_TEXT)
-    elif reply:
-        if not coordinator.streamed_any:
-            coordinator.emit_output(reply)
-    elif result_run.error:
-        coordinator.emit_output(_explain_failure(result_run.state.value, result_run.error))
-    else:
-        coordinator.emit_output(f"[{result_run.state.value}]")
+    _emit_turn_end(coordinator, result_run, stopped=token.is_cancelled)
     plan = load_plan(runtime.session)
     if plan_mode or plan != plan_before:
         coordinator.emit_output(render_for_user(plan))

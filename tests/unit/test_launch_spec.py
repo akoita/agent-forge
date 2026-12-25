@@ -97,7 +97,7 @@ async def test_the_default_sandbox_keeps_its_mount_check_and_hides_private_files
     monkeypatch.setattr("pathlib.Path.home", classmethod(lambda _cls: tmp_path / "home"))
     monkeypatch.setattr(bwrap, "private_files_in", lambda _dirs: [secret_dir, secret_file])
     monkeypatch.setattr("agent_forge.sandbox.bwrap.platform.system", lambda: "Linux")
-    monkeypatch.setattr("agent_forge.sandbox.bwrap.shutil.which", lambda _name: "/usr/bin/bwrap")
+    monkeypatch.setattr("agent_forge.sandbox.bwrap.find_program", lambda _name: "/usr/bin/bwrap")
     sandbox = bwrap.BwrapSandbox()
     await sandbox.start(str(repo), SandboxConfig(backend="bwrap", network_mode="off"))
 
@@ -169,3 +169,22 @@ def test_invalid_specs_are_refused() -> None:
         _spec(argv=())
     with pytest.raises(ValueError, match="Unknown namespaces"):
         _spec(unshare=("user", "time"))
+
+
+def test_a_source_identity_reaches_only_the_json_document() -> None:
+    plain = LaunchSpec(
+        argv=("/bin/true",), chdir="/w", env={}, mounts=(Mount("bind", "/w", "/srv/w"),)
+    )
+    named = LaunchSpec(
+        argv=("/bin/true",),
+        chdir="/w",
+        env={},
+        mounts=(Mount("bind", "/w", "/srv/w", source_id=(64, 1234)),),
+    )
+    assert to_bwrap_argv(named, bwrap_path="/usr/bin/bwrap", seccomp_fd=9) == to_bwrap_argv(
+        plain, bwrap_path="/usr/bin/bwrap", seccomp_fd=9
+    )
+    assert json.loads(to_json(named))["mounts"] == [
+        {"kind": "bind", "dest": "/w", "source": "/srv/w", "source_id": [64, 1234]}
+    ]
+    assert "source_id" not in json.loads(to_json(plain))["mounts"][0]

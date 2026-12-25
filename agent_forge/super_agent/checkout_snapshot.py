@@ -47,10 +47,11 @@ class SnapshotError(Exception):
 def _git(
     root: Path, *args: str, env: dict[str, str] | None = None, timeout: int = 120
 ) -> subprocess.CompletedProcess[str]:
+    full_env = {**os.environ, **env} if env else None
     return subprocess.run(  # noqa: S603
-        safe_git_argv(root, *args),
+        safe_git_argv(root, *args, env=full_env),
         cwd=root,
-        env={**os.environ, **env} if env else None,
+        env=full_env,
         capture_output=True,
         text=True,
         timeout=timeout,

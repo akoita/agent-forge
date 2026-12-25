@@ -29,6 +29,9 @@ pub struct Mount {
     pub dest: String,
     #[serde(default)]
     pub source: Option<String>,
+    /// The device and inode the source must have, when the caller knows them.
+    #[serde(default)]
+    pub source_id: Option<(u64, u64)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

@@ -201,6 +201,7 @@ approval_mode = "prompt"        # "auto", "prompt", or "deny"
 person = ""                      # your login in the per-person queue; empty shows every decision
 risk_lanes = false               # route tickets through risk lanes; .agent-forge/lanes.toml or [lanes] in policy.toml turns them on too
 intake_label = "agent-forge"    # `agent-forge super intake` reads GitHub issues with this label
+incident_label = "incident"     # an intake issue with this label too must bring a test that fails first, and its fix; "" turns it off
 github_api_url = "https://api.github.com"  # GitHub REST API root for the issue intake
 swarms_enabled = false          # opt-in agent swarms (experimental, RFC-007); Studio's Swarms chip overrides it per folder
 swarm_default_members = 3       # members in a new swarm plan (1..16)

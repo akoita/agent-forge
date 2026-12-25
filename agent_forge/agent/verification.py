@@ -31,6 +31,7 @@ from agent_forge.agent.check_integrity import (
     match_paths,
     normalize_protected_paths,
 )
+from agent_forge.agent.command_names import NamedLikeCommand, named_like_command_in
 from agent_forge.agent.frozen_spec import (
     FrozenSpec,
     SpecOutcome,
@@ -46,6 +47,7 @@ from agent_forge.agent.original_tests import (
     compare_original_tests,
     edited_tests,
 )
+from agent_forge.agent.removed_code import RemovedCode, removed_code_in
 from agent_forge.host_git import isolated_git_env, safe_git_argv
 from agent_forge.sandbox.factory import create_sandbox
 
@@ -91,12 +93,15 @@ class VerificationResult:
     """Whether edited tests also pass as they were; ``None`` when no comparison was needed."""
     spec: SpecOutcome | None = None
     """How the change did against a frozen spec; ``None`` when the run had none."""
+    named_like_command: NamedLikeCommand | None = None
+    """What a passing change adds under a name the check command uses; ``None`` when nothing."""
 
     def __post_init__(self) -> None:
         """Accept the saved form of the nested records, plain mappings."""
         self.integrity = CheckIntegrity.from_record(self.integrity)
         self.original_tests = OriginalTests.from_record(self.original_tests)
         self.spec = SpecOutcome.from_record(self.spec)
+        self.named_like_command = NamedLikeCommand.from_record(self.named_like_command)
 
     @property
     def passed(self) -> bool:
@@ -194,7 +199,7 @@ def _git(
 ) -> bytes:
     env = isolated_git_env(extra_env)
     result = subprocess.run(  # noqa: S603
-        safe_git_argv(directory, "-c", "core.hooksPath=" + os.devnull, *args),
+        safe_git_argv(directory, "-c", "core.hooksPath=" + os.devnull, *args, env=env),
         cwd=directory,
         input=patch,
         env=env,
@@ -531,10 +536,35 @@ class VerificationWorkspace:
             _git(self._verifier, "apply", "-", patch=patch)
         return statuses
 
+    def _named_like_command(self, statuses: dict[str, str]) -> NamedLikeCommand | None:
+        """List the added paths named like a word of the check commands."""
+        commands = [check.command for check in self._spec.commands] if self._spec else []
+        return named_like_command_in(
+            self._verifier,
+            [*commands, self._own_command or ""],
+            statuses,
+            lambda *args: _git(self._verifier, *args),
+            self.base_revision,
+        )
+
+    def _removed_code(self, statuses: dict[str, str]) -> RemovedCode | None:
+        """Read what the change removed, before any check can alter the checkout."""
+        edited = edited_tests(statuses, [*self._test_paths, *self._protected_paths])
+        if not self._compare_original_tests or not edited:
+            return None
+        base = self.base_revision
+        return removed_code_in(
+            self._verifier,
+            statuses,
+            edited,
+            lambda path: _git(self._verifier, "show", f"{base}:{path}"),
+        )
+
     async def _compare_with_original_tests(
         self,
         patch: bytes,
         files: list[str],
+        removed: RemovedCode | None,
         run_check: Callable[[Path, int], Awaitable[ExecResult]],
         deadline: float,
     ) -> OriginalTests:
@@ -558,7 +588,7 @@ class VerificationWorkspace:
                 self._write_extra_verifier_files(checkout)
                 return await run_check(checkout, limit)
 
-        return await compare_original_tests(files, _run, deadline=deadline)
+        return await compare_original_tests(files, _run, deadline=deadline, removed=removed)
 
     async def _run_checks(
         self, result: VerificationResult, run: Callable[[Path, str], Awaitable[ExecResult]]
@@ -623,6 +653,9 @@ class VerificationWorkspace:
                     )
                     return replace(result, reason="empty_patch", spec=spec or None)
             self._write_extra_verifier_files(self._verifier)
+            removed = self._removed_code(statuses)
+            # Read before the check runs: the check could alter the files.
+            alike = self._named_like_command(statuses)
             verification_config = replace(
                 config,
                 network_enabled=False,
@@ -657,10 +690,11 @@ class VerificationWorkspace:
             edited = edited_tests(statuses, [*self._test_paths, *self._protected_paths])
             if self._compare_original_tests and reason == "verified" and edited:
                 result.original_tests = await self._compare_with_original_tests(
-                    result.patch_bytes, edited, _run_check, deadline
+                    result.patch_bytes, edited, removed, _run_check, deadline
                 )
             return replace(
                 result,
+                named_like_command=alike if reason == "verified" else None,
                 reason=reason,
                 exit_code=exit_code,
                 stdout=stdout,

@@ -74,10 +74,14 @@ class ErrorInfo:
 
 
 def strip_cli_advice(message: str) -> str:
-    """Drop sentences that tell the user to pass a command-line flag."""
+    """Drop sentences that tell the user to pass a command-line flag.
+
+    A message with nothing else, such as a failed command quoted with its
+    flags, is kept whole: an empty reason helps nobody.
+    """
     sentences = _SENTENCE_END.split(message.strip())
     kept = [s for s in sentences if not _CLI_FLAG.search(s)]
-    text = " ".join(kept).strip()
+    text = " ".join(kept).strip() or " ".join(message.split())
     if len(text) > _MAX_DETAIL_CHARS:
         text = text[: _MAX_DETAIL_CHARS - 1].rstrip() + "…"
     return text
@@ -308,7 +312,8 @@ def _classify_account(lower: str) -> tuple[str, str, str, list[str]] | None:
     return None
 
 
-def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str, list[str]]:
+def _classify_stop(lower: str) -> tuple[str, str, str, list[str]] | None:
+    """A run that agent-forge itself ended."""
     if _has(lower, "budget exceeded", "max iterations reached"):
         what = "step" if "iterations" in lower else _budget_kind(lower)
         return (
@@ -318,6 +323,20 @@ def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str,
             "so far is kept: continue to pick up where it stopped, with a fresh budget.",
             ["continue", "retry"],
         )
+    if lower.startswith("stopped after") and "refused action" in lower:
+        return (
+            "refused_actions",
+            "Stopped after refused actions",
+            "The agent kept asking for actions that were refused. Send a message to go on.",
+            [],
+        )
+    return None
+
+
+def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str, list[str]]:
+    stopped = _classify_stop(lower)
+    if stopped is not None:
+        return stopped
     if error_type == "LLMRefusalError" or _has(lower, "declined this request"):
         return (
             "refused",

@@ -366,16 +366,31 @@ def super_intake(
     try:
         source = github_source_for_folder(Path(repo).resolve(), cfg, github_repo=github_repo)
         with holding_folder(resolved_dir):
-            result = asyncio.run(sync_issues(router, source, label=wanted))
+            result = asyncio.run(
+                sync_issues(
+                    router,
+                    source,
+                    label=wanted,
+                    incident_label=cfg.super_agent.incident_label,
+                    verify_command=cfg.super_agent.verify_command,
+                )
+            )
     except (IssueIntakeError, FolderBusyError, ValueError) as exc:
         err_console.print(f"[red]{exc}[/red]")
         sys.exit(1)
     if output_format.lower() == "json":
         click.echo(json.dumps(result.to_dict(), indent=2))
         return
+    for number in result.incidents_without_check:
+        console.print(
+            f"[yellow]Issue #{number} is an incident and was left alone:[/yellow] its check "
+            "must show a failing test, and no verify command is set. Set "
+            "super_agent.verify_command and run the intake again."
+        )
     for item in result.created:
         console.print(
-            f"Issue #{item['number']}: {len(item['ticket_ids'])} ticket(s), "
+            f"Issue #{item['number']}{' (incident)' if item.get('incident') else ''}: "
+            f"{len(item['ticket_ids'])} ticket(s), "
             f"{len(item['admitted_ids'])} admitted, {len(item['blocked_ids'])} waiting on you."
         )
     if result.cancelled_ticket_ids:
