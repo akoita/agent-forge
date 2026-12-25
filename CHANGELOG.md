@@ -4,6 +4,10 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **More refusals count toward the stop ([guide](docs/guide/stay-in-control.md)):** each refused call inside a Code Mode script counts, and a subagent stopped this way stops the turn.
+
 ## [0.26.1] - 2026-12-25
 
 Version 0.26.0 was tagged but never published: its release run stopped at a faulty test step, which is fixed here. This is the first release after 0.25.3.

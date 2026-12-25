@@ -298,6 +298,7 @@ class HostToolBridge:
             request, decision = await active_gate.evaluate(tool_name, arguments, tool=tool_obj)
         if request is None or decision is None:
             return None
+        note = self.run.refusals.count(request.category, decision, step=None)
 
         await self._emit(
             EventType.APPROVAL_REQUESTED,
@@ -325,8 +326,10 @@ class HostToolBridge:
             journal_allowed_change(self.journal, request, decision, self.run.iterations)
             return None
 
-        denial_msg = f"Approval denied ({request.category}): {request.reason}" + (
-            f" — {decision.reason}" if decision.reason else ""
+        denial_msg = (
+            f"Approval denied ({request.category}): {request.reason}"
+            + (f" — {decision.reason}" if decision.reason else "")
+            + note
         )
         return ToolResult(
             output="",
@@ -393,6 +396,9 @@ class HostToolBridge:
                 error=f"Tool '{tool_name}' cannot be invoked from inside execute_code.",
                 exit_code=1,
             )
+        if stop := self.run.refusals.stop_reason():
+            # The run is ending: nothing more is run, and nobody is asked again.
+            return ToolResult(output="", error=stop, exit_code=1)
         if self._bridged_calls_total >= self.limits.max_bridged_calls:
             return ToolResult(
                 output="",
@@ -502,6 +508,7 @@ class HostToolBridge:
         except (OSError, RuntimeError, ValueError, TypeError) as exc:
             result = ToolResult(output="", error=f"{type(exc).__name__}: {exc}", exit_code=1)
         note_tool_result(self.run, tool_obj, self.sandbox, result)
+        self.run.refusals.inherit(result)
         if self.guard is not None:
             result = await self.guard.after(tool_name, dict(arguments), result)
 

@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.agent.approvals import ApprovalDecision, ApprovalGate
+from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.agent.budget import StopRequested, await_unless_stopped
 from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
 from agent_forge.agent.hooks import (
@@ -24,7 +24,6 @@ from agent_forge.agent.journal import (
 )
 from agent_forge.agent.models import AgentRun, ToolInvocation
 from agent_forge.agent.private_details import screen_outgoing
-from agent_forge.agent.refusals import COUNTED_DECIDERS, LAST_CHANCE_NOTE
 from agent_forge.agent.stopped_call import stopped_result, was_stopped
 from agent_forge.agent.tool_progress import ToolProgress, report_progress
 from agent_forge.llm.base import Message, Role, ToolCall
@@ -168,6 +167,7 @@ async def _execute_parallel_read_only_batch(
         results = await asyncio.gather(*coros)
     for (_, tool_call, _), result in zip(pending, results, strict=True):
         note_tool_result(run, tools.get(tool_call.name), sandbox, result)
+        run.refusals.inherit(result)
     if guard is not None:
         # The calls overlapped, so one comparison covers them all.
         results[-1] = await guard.after(
@@ -588,7 +588,7 @@ async def _check_approval(
             "iteration": run.iterations,
         },
     )
-    note = _count_decision(run, request.category, decision)
+    note = run.refusals.count(request.category, decision, step=run.iterations)
     if decision.approved:
         journal_allowed_change(journal, request, decision, run.iterations)
         return arguments
@@ -605,22 +605,6 @@ async def _check_approval(
         event_bus=event_bus,
     )
     return None
-
-
-def _count_decision(run: AgentRun, category: str, decision: ApprovalDecision) -> str:
-    """Count the decision toward the refusal limit.
-
-    Returns:
-        What to add to a denial that leaves one refusal before the run ends.
-    """
-    if decision.approved:
-        if decision.decided_by == "human" and not decision.by_rule:
-            run.refusals.approved()
-        return ""
-    if decision.decided_by not in COUNTED_DECIDERS:
-        return ""
-    run.refusals.refused(category, step=run.iterations)
-    return f" {LAST_CHANCE_NOTE}" if run.refusals.last_chance() else ""
 
 
 async def _record_denial(
@@ -798,6 +782,7 @@ async def _execute_tool_call(
             tool, exec_call, sandbox, run, event_bus, cancellation_token
         )
     note_tool_result(run, tool, sandbox, result)
+    run.refusals.inherit(result)
     if not was_stopped(result):
         result = await _apply_post_tool_hooks(run, exec_call, result, journal)
         result = await maybe_attach_post_edit_diagnostics(
