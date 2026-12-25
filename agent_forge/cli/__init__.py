@@ -27,6 +27,7 @@ _COMMANDS: dict[str, str] = {
     "events": "agent_forge.cli.runs:events",
     "evidence": "agent_forge.cli.evidence:evidence_group",
     "extensions": "agent_forge.cli.workspace:extensions",
+    "factory-report": "agent_forge.cli.factory_report:factory_report_command",
     "hooks": "agent_forge.cli.standards:hooks_group",
     "init-extension": "agent_forge.cli.workspace:init_extension",
     "list": "agent_forge.cli.runs:list_runs",

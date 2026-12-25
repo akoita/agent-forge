@@ -11,6 +11,7 @@ import type {
   SandboxActivity,
   GitDiffResponse,
   GitStatusResponse,
+  FactoryReportResponse,
   MergedChangesResponse,
   ConnectionResult,
   ConnectionsApi,
@@ -574,6 +575,17 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       throw new Error(await parseErrorDetail(resp));
     }
     return (await resp.json()) as MergedChangesResponse;
+  }
+
+  async getFactoryReport(): Promise<FactoryReportResponse> {
+    const resp = await this.send(this.url("/workspace/factory-report"), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as FactoryReportResponse;
   }
 
   async getGitDiff(path?: string, staged = false): Promise<GitDiffResponse> {

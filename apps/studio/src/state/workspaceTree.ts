@@ -48,6 +48,7 @@ export function useWorkspaceTree(
   }, [client, refreshGit, showGit]);
 
   const loadMerged = useMemo(() => client.getMergedChanges?.bind(client), [client]);
+  const loadFactory = useMemo(() => client.getFactoryReport?.bind(client), [client]);
 
   const loadWorkspace = useCallback(async () => {
     if (latest.current !== client) return;
@@ -110,7 +111,7 @@ export function useWorkspaceTree(
 
   const gitStatusMap = useMemo(() => new Map(gitEntries.map((item) => [item.path, item])), [gitEntries]);
 
-  return { entries, branch, git, gitStatusMap, loadWorkspace, refreshGit, checkRemote, loadMerged, reset };
+  return { entries, branch, git, gitStatusMap, loadWorkspace, refreshGit, checkRemote, loadMerged, loadFactory, reset };
 }
 
 export type WorkspaceTree = ReturnType<typeof useWorkspaceTree>;

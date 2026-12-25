@@ -104,6 +104,38 @@ describe("GitRepoChip", () => {
     expect(await screen.findByText("Could not count them.")).toBeInTheDocument();
   });
 
+  it("shows this month's cost, requests and rollbacks", async () => {
+    const report = {
+      month: "2026-12",
+      branch: "main",
+      verified: 4,
+      unverified: 1,
+      failed: 0,
+      merged: 3,
+      cost_usd: 6,
+      cost_per_verified_change_usd: 1.5,
+      unpriced_tokens: 0,
+      interruptions: 5,
+      answered: 4,
+      waiting_minutes: 150,
+      still_waiting: 1,
+      rollbacks: [{ id: "t1", title: "Fix", commit: "abc", reverted_by: "def", date: "2026-12-20T10:00:00+00:00" }],
+      notes: ["A note."],
+    };
+    const { unmount } = render(<GitRepoChip status={github} loadFactory={vi.fn().mockResolvedValue(report)} />);
+    await userEvent.click(screen.getByRole("button", { name: /feat\/git-info/ }));
+    const section = await screen.findByRole("region", { name: "This month" });
+    expect(await within(section).findByText("4, 1 not verified")).toBeInTheDocument();
+    expect(section).toHaveTextContent("$6.00, $1.50 per verified change");
+    expect(section).toHaveTextContent("5 times, waited 2.5 h in all, 1 still waiting");
+    expect(section).toHaveTextContent("Rollbacks1");
+    expect(section).toHaveTextContent("A note.");
+    unmount();
+    render(<GitRepoChip status={github} loadFactory={vi.fn().mockRejectedValue(new Error("x"))} />);
+    await userEvent.click(screen.getByRole("button", { name: /feat\/git-info/ }));
+    expect(await screen.findByText("Could not read this month's numbers.")).toBeInTheDocument();
+  });
+
   it("offers no update when both sides have new commits", async () => {
     render(<GitRepoChip status={github} onCheck={vi.fn().mockResolvedValue("")} onUpdate={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: /feat\/git-info/ }));
