@@ -103,3 +103,22 @@ async def test_a_launch_without_a_gate_is_admitted_at_once() -> None:
     launch.close_child_ends()
     assert await launch.admission() is None
     launch.abandon()
+
+
+@pytest.mark.asyncio
+async def test_start_refuses_a_disk_that_ignores_case_before_anything_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Rust path has the default sandbox's disk check, ahead of its own tools."""
+    monkeypatch.setenv(forge.BINARY_ENV, _binary(tmp_path))
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    monkeypatch.setattr("agent_forge.host_git.disk_ignores_case", lambda _root: True)
+    sandbox = forge.ForgeSandbox()
+    started: list[str] = []
+    monkeypatch.setattr(sandbox, "_check_launcher_tools", lambda: started.append("tools"))
+    monkeypatch.setattr(sandbox, "_new_holder", lambda: started.append("holder"))
+    config = SandboxConfig(backend="bwrap", setup_command="touch setup-ran")
+    with pytest.raises(SandboxStartupError, match="Move the project"):
+        await sandbox.start(str(tmp_path), config)
+    assert started == []
+    assert not (tmp_path / "setup-ran").exists()
