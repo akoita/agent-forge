@@ -33,6 +33,17 @@ _MAX_COMMAND_CHARS = 200
 COMMAND_FILES_NOTE = "Files changed by a command are not listed."
 
 
+def _command_text(tool_name: str, arguments: dict[str, object]) -> str:
+    """The command a call ran, or the text it typed into a running session."""
+    if tool_name in _COMMAND_TOOLS:
+        command = arguments.get("command")
+        return command if isinstance(command, str) else ""
+    typed_text = arguments.get("input")
+    if tool_name != "shell_write" or not isinstance(typed_text, str) or not typed_text.strip():
+        return ""
+    return f"typed: {typed_text.strip()}"
+
+
 def _relative(path: str, root: str | None) -> str:
     """Show a path relative to the sandbox mount or the workspace *root*."""
     if path.startswith("/"):
@@ -199,12 +210,11 @@ def build_turn_receipt(
             result = data.get("result") or {}
             exit_code = int(result.get("exit_code") or 0)
             arguments = data.get("arguments") or {}
-            if data.get("tool_name") in _COMMAND_TOOLS and isinstance(
-                arguments.get("command"), str
-            ):
+            command = _command_text(str(data.get("tool_name")), arguments)
+            if command:
                 commands.append(
                     {
-                        "command": arguments["command"][:_MAX_COMMAND_CHARS],
+                        "command": command[:_MAX_COMMAND_CHARS],
                         "exit_code": exit_code,
                         "duration_ms": int(data.get("duration_ms") or 0),
                     }
