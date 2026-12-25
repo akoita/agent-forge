@@ -40,6 +40,7 @@ from agent_forge.eval.benchmark import materialize_task_repo
 from agent_forge.eval.corpus import resolve_tasks
 from agent_forge.eval.multipart_corpus import MULTIPART_TASKS
 from agent_forge.eval.swarm_eval import sandboxed_hidden_check, wilson
+from agent_forge.host_programs import program_path
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -81,7 +82,7 @@ class OrchestrationResult:
 
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(  # noqa: S603 — fixed git arguments
-        ["git", *args],  # noqa: S607
+        [program_path("git"), *args],
         cwd=repo,
         check=True,
         capture_output=True,

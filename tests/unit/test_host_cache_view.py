@@ -137,7 +137,7 @@ async def test_offline_bwrap_home_holds_the_view_and_drops_the_maven_tail(
     monkeypatch.setattr("pathlib.Path.home", classmethod(lambda _cls: fake_home))
     with (
         patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-        patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+        patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
     ):
         sandbox = BwrapSandbox()
         await sandbox.start(str(repo), SandboxConfig(backend="bwrap", network_mode="off"))

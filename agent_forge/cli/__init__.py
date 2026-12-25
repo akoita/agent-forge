@@ -249,7 +249,11 @@ _SERVER_COMMANDS = frozenset({"serve"})
 @click.pass_context
 def main(ctx: click.Context, verbose: int) -> None:
     """Agent Forge — build, run and host AI agents whose results are verified."""
+    from agent_forge.host_programs import record_current_folder
+
     _configure_cli_logging(ctx.invoked_subcommand, verbose)
+    # Before any command looks a host program up, and after logs go to stderr.
+    record_current_folder()
 
 
 def _configure_cli_logging(command: str | None, verbose: int) -> None:

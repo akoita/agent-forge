@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from agent_forge.host_programs import find_program, sandbox_can_write, sandbox_path
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
 from agent_forge.sandbox import live_workspaces
@@ -159,7 +160,8 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandb
         self._limit_prefix: list[str] = []
         self._launch_env: dict[str, str] = {}
         self._port_servers: list[asyncio.Server] = []
-        self._bwrap_path = shutil.which("bwrap")
+        # Looked up in start, once the project folder is known.
+        self._bwrap_path: str | None = None
         self._active_processes: set[asyncio.subprocess.Process] = set()
         self._sessions: LocalPtySessionManager | None = None
 
@@ -320,6 +322,8 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandb
             msg = "Sandbox is already running"
             raise RuntimeError(msg)
 
+        sandbox_can_write(repo_path)
+        self._bwrap_path = find_program("bwrap")
         refuse_disk_that_ignores_case(repo_path)
         if platform.system() != "Linux":
             msg = "bubblewrap sandbox is only available on Linux"
@@ -846,7 +850,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandb
 
     def _build_env_vars(self, *, setup: bool = False) -> dict[str, str]:
         use_cache = self._setup_cache_dir is not None or self._config.writable_cache_mounts
-        raw_path = os.environ.get("PATH", "/usr/bin:/bin")
+        raw_path = sandbox_path("/usr/bin:/bin")
         if use_cache and "/cache/mise/shims" not in raw_path:
             raw_path = f"/cache/mise/shims:/cache/home/.local/bin:{raw_path}"
         env_vars = {"PATH": raw_path}

@@ -100,7 +100,7 @@ async def test_bwrap_sandbox_clears_env_and_kills_on_cancel_and_stop(tmp_path: P
 
     with (
         patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-        patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+        patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         patch(
             "agent_forge.sandbox.bwrap.asyncio.create_subprocess_exec",
             new_callable=AsyncMock,
