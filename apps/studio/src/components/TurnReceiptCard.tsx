@@ -181,6 +181,20 @@ export function TurnReceiptCard({ receipt, onOpenLocation, canRewind = false }: 
             </div>
           ) : null}
 
+          {receipt.approvals?.length ? (
+            <div className="turn-receipt-problems" role="note" aria-label="Approvals">
+              <div className="turn-receipt-label">Approvals</div>
+              <ul>
+                {receipt.approvals.map((row, index) => (
+                  <li key={index}>
+                    {row.name || row.role} ({row.role}) {row.decision === "approved" ? "approved" : "refused"}{" "}
+                    <code>{row.category}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           <div className="turn-receipt-actions">
             {receipt.sandbox ? (
               <span className="turn-receipt-sandbox" title="Where this turn's commands ran">

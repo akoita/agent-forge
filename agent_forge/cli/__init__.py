@@ -39,6 +39,7 @@ _COMMANDS: dict[str, str] = {
     "resume": "agent_forge.cli.runs:resume",
     "run": "agent_forge.cli.runs:run",
     "session": "agent_forge.cli.session:session_group",
+    "share": "agent_forge.cli.share:share_group",
     "skills": "agent_forge.cli.standards:skills_group",
     "status": "agent_forge.cli.runs:status",
     "studio": "agent_forge.cli.studio:studio_launch",

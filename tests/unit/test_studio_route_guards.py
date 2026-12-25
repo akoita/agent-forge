@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 _WRITE_METHODS = {"post", "put", "patch", "delete"}
 #: Routes that create or rotate the session itself, so they cannot require one.
-_SESSION_ROUTES = {"/auth/session", "/auth/session/resume"}
+_SESSION_ROUTES = {"/auth/session", "/auth/session/resume", "/auth/invite"}
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 

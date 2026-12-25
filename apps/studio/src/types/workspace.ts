@@ -779,6 +779,12 @@ export interface InboxEntry {
   owners?: string[];
   /** Whether it is for you; null when Studio does not know who you are. */
   mine?: boolean | null;
+  /** False when your role or your limit does not let you answer it (#876). */
+  can_answer?: boolean;
+  /** False when your role does not let you set who it is for. */
+  can_assign?: boolean;
+  /** Who assigned it by hand, if anyone. */
+  assigned_by?: string;
 }
 
 export interface ThreadsResponse {
@@ -926,6 +932,8 @@ export type ReauthResult = "ok" | "unreachable" | "rejected";
 
 export interface WorkspaceTransport {
   connectWithToken(bearerToken: string): Promise<void>;
+  /** Sign in as the person an invite link is for. The link works once. */
+  redeemInvite?(inviteToken: string): Promise<void>;
   /** Reconnect with an existing session cookie; resolves false when there is none. */
   resumeSession?(): Promise<boolean>;
   /**
@@ -1008,6 +1016,8 @@ export interface WorkspaceTransport {
   answerHostRequest?(threadId: string, allow: boolean, requestId: string): Promise<ThreadsResponse>;
   /** Answer a Needs you item; approving a review bundle merges its tickets. */
   resolveInboxItem?(itemId: string, decision: "approve" | "reject"): Promise<ThreadsResponse>;
+  /** Set who owns a Needs you item; no name gives it back to anyone (#876). */
+  assignInboxItem?(itemId: string, owners: string[]): Promise<ThreadsResponse>;
   /** Start a thread that fixes a failed whole check, and close the item. */
   fixInboxItem?(itemId: string): Promise<ThreadsResponse>;
   cancelThread?(threadId: string): Promise<ThreadsResponse>;

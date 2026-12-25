@@ -111,6 +111,23 @@ def _already_allowed(request: ApprovalRequest, categories: set[str], patterns: l
     return bool(command) and any(command_matches_pattern(command, item) for item in patterns)
 
 
+def _asking_first(
+    always_ask: Callable[[str], bool] | None,
+    ask: Callable[[ApprovalRequest], Awaitable[AccessAnswer]],
+    confirm: Callable[[ApprovalRequest], Awaitable[bool]],
+) -> Callable[[ApprovalRequest], Awaitable[bool]]:
+    """Return *confirm*, with the kinds *always_ask* names put to the person each time."""
+    if always_ask is None:
+        return confirm
+
+    async def _confirm(request: ApprovalRequest) -> bool:
+        if always_ask(request.category):
+            return (await ask(request)).approved
+        return await confirm(request)
+
+    return _confirm
+
+
 def access_gate(
     ask: Callable[[ApprovalRequest], Awaitable[AccessAnswer]] | None,
     *,
@@ -121,6 +138,7 @@ def access_gate(
     patterns: list[str],
     mode: str = "",
     read_only: bool = False,
+    always_ask: Callable[[str], bool] | None = None,
     on_grant: Callable[[ApprovalRequest, AutoGrant], None] | None = None,
     on_remember: Callable[[], None] | None = None,
 ) -> ApprovalGate:
@@ -136,6 +154,8 @@ def access_gate(
         patterns: Command globs the person allows; new answers are added to it.
         mode: Approval mode, when it is not the level's own.
         read_only: Refuse every tool not marked read-only.
+        always_ask: Kinds that are put to the person every time: no rule, no
+            remembered answer and no ``auto`` mode allows them.
         on_grant: Told what a rule allowed without asking.
         on_remember: Called when *categories* or *patterns* grew.
     """
@@ -176,4 +196,10 @@ def access_gate(
             on_remember()
         return True
 
-    return ApprovalGate(mode=mode, callback=_confirm, review_every_step=review, read_only=read_only)
+    return ApprovalGate(
+        mode=mode,
+        callback=_asking_first(always_ask, ask, _confirm),
+        review_every_step=review,
+        read_only=read_only,
+        always_ask=always_ask,
+    )

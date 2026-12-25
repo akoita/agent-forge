@@ -662,6 +662,20 @@ class SecuritySettings(BaseModel):
     :data:`PROJECT_HOST_KEYS` (hooks still need ``hooks.allow_project``)."""
 
 
+class MultiplayerSettings(BaseModel):
+    """Settings for sharing a Studio bridge's sessions with invited people (RFC-018)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    #: A viewer may stop a running turn. Stopping is the safe action.
+    viewer_can_stop: bool = True
+    #: A proxy in front of Studio ends TLS, so people may sign in from other computers.
+    behind_tls_proxy: bool = False
+    #: Approval categories that need two different people, neither the one who asked.
+    two_person: list[str] = Field(default_factory=list)
+
+
 class EvidenceSettings(BaseModel):
     """Signed run reports (#850): an in-toto statement in a DSSE envelope.
 
@@ -695,6 +709,7 @@ class ForgeConfig(BaseModel):
     queue: QueueSettings = Field(default_factory=QueueSettings)
     subagents: SubagentSettings = Field(default_factory=SubagentSettings)
     super_agent: SuperAgentSettings = Field(default_factory=SuperAgentSettings)
+    multiplayer: MultiplayerSettings = Field(default_factory=MultiplayerSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     service: ServiceSettings = Field(default_factory=ServiceSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
@@ -975,6 +990,8 @@ PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
     ),
     "verify": frozenset({"allow_check_changes", "compare_original_tests"}),
     "security": "*",
+    # A repository must not be able to open its user's Studio to other people.
+    "multiplayer": "*",
     "evidence": "*",
 }
 _PER_ENTRY_SECTIONS = frozenset({"providers", "model_profiles"})
