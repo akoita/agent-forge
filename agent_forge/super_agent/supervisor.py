@@ -73,6 +73,9 @@ def with_supervisor_web_tools(registry: ToolRegistry, cfg: Any, web: str) -> Too
 class NullSandbox(Sandbox):
     """Sandbox for a session that runs no commands: every call is refused."""
 
+    ends_commands = True
+    read_only_paths = None
+
     async def start(self, repo_path: str, config: SandboxConfig | None = None) -> None:
         """Do nothing: the supervisor needs no container."""
 
@@ -230,6 +233,17 @@ def _str_arg(arguments: dict[str, Any], key: str) -> str:
 
 
 _ID_PARAM = {"type": "string", "description": "Thread id, for example tkt-1a2b3c4d5e."}
+
+
+def _refuse_held(held: list[str]) -> None:
+    """Refuse to land work that waits for a person to look at what it adds."""
+    if held:
+        raise ThreadError(
+            "You cannot land this, it waits for the user to look first. "
+            + " ".join(f"{line}." for line in held)
+            + " Tell the user which files these are and to land the work themselves, from "
+            "its card or with /threads. You may open a pull request for it."
+        )
 
 
 def _refuse_host_run_files(files: list[str]) -> None:
@@ -399,6 +413,7 @@ class _Actions:
     async def integrate(self, args: dict[str, Any]) -> str:
         thread_id = _str_arg(args, "thread_id")
         _refuse_host_run_files(await self.service.host_run_files(self.workspace, [thread_id]))
+        _refuse_held(await self.service.held_for_person(self.workspace, [thread_id]))
         item = await self.service.integrate_thread(self.workspace, thread_id)
         blocked = item.get("integration")
         if blocked:
@@ -417,6 +432,7 @@ class _Actions:
     async def apply(self, args: dict[str, Any]) -> str:
         thread_id = _str_arg(args, "thread_id")
         _refuse_host_run_files(await self.service.host_run_files(self.workspace, [thread_id]))
+        _refuse_held(await self.service.held_for_person(self.workspace, [thread_id]))
         item = await self.service.apply_thread(
             self.workspace, thread_id, markers=bool(args.get("markers"))
         )
@@ -431,6 +447,7 @@ class _Actions:
             raise ThreadError("Name the threads to apply in thread_ids.")
         thread_ids = [str(i) for i in ids]
         _refuse_host_run_files(await self.service.host_run_files(self.workspace, thread_ids))
+        _refuse_held(await self.service.held_for_person(self.workspace, thread_ids))
         batch = await self.service.apply_threads(self.workspace, thread_ids)
         output = str(batch.get("output") or "")
         return str(batch["detail"]) + (f"\nEnd of the check output:\n{output}" if output else "")
@@ -775,6 +792,7 @@ class _SwarmActions:
                 self.workspace, swarm_id, thread_id, by="user", reason="approved in chat"
             )
         _refuse_host_run_files(await self.swarms.host_run_files(self.workspace, swarm_id))
+        _refuse_held(await self.swarms.held_for_person(self.workspace, swarm_id))
         item = await self.swarms.integrate(self.workspace, swarm_id)
         return f"Integration result: {_swarm_line(item)}"
 

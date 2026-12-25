@@ -8,6 +8,8 @@ on:
     paths:
       - "agent_forge/sandbox/**"
       - "agent_forge/workspace_root.py"
+      - "agent_forge/protected_files.py"
+      - "agent_forge/held_files.py"
       - "agent_forge/tools/**"
       - "agent_forge/eval/containment.py"
       - "scripts/seatbelt_probe.py"

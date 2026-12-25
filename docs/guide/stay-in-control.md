@@ -8,6 +8,7 @@ Choose what the agent may do alone, and answer when it asks.
 - The sandbox has no internet until it is allowed.
 - Your keys never enter the sandbox.
 - It asks before each change in a [connected service](connect-services.md), at every level.
+- A command it types into a running shell is checked like any other command.
 
 ## Pick an access level
 
@@ -24,6 +25,19 @@ The level is saved with the chat. Only you can change it.
 
 Be careful with **Full access**. Text the agent reads, such as a web page or a file from someone else, can contain instructions meant to mislead it. With the internet open, it could send your files out.
 
+## After the agent reads outside text
+
+Once the agent has read something from outside your project, it asks more for the rest of the chat. Outside text is a web page or search, a connected service, an MCP server, or the output of a command run with the internet open. Package registries count as the internet.
+
+It then asks you before it opens the internet or pushes, whatever the level and whatever you allowed before. If nobody can answer, the request is refused. The Super-Agent also asks before it lands work.
+
+What this does not cover:
+
+- A push is recognised by its usual spelling, `git push`. A push started from inside a script's own code is not seen as one.
+- Sites and MCP tools you already allowed keep working without a new question, and they can also send text out.
+- While the internet is already open, a program the agent runs can still use it.
+- A chat started by the Super-Agent from such a chat does not carry this over yet.
+
 ## Answer a request
 
 ![A request to run "rm README.md", with four answers](images/approval.png)
@@ -38,6 +52,25 @@ Read the command, then choose:
 | Reject | `N` | Refuses. The agent is told, and looks for another way or stops |
 
 Not sure? Reject and ask "why do you need this?". Nothing is lost.
+
+**Keep these new files?** means a command created editor settings or Git hooks, which programs on your computer may run later. They are already out of your project. Read them, then choose **Keep in the project** or **Leave them out**. If you do not answer, they stay out, and the turn receipt lets you [decide later](review-and-undo.md#files-to-check).
+
+A card that starts with "Found since the last turn. It may be yours." can be about a file you made yourself. Choose **Keep in the project** then.
+
+Agent Forge looks in the project's top folder only. If a subfolder has its own editor settings, add it to `~/.agent-forge/config.toml` and restart Studio:
+
+```toml
+[security]
+protected_paths = ["packages/web/.vscode"]
+```
+
+After 3 refused steps in a row, or 20 in one turn, the turn stops and says why. Send a new message to go on.
+
+- Only your own yes starts the count over. An action that needs no question does not.
+- With nobody there to answer, the run stops at the third refused step.
+- **Leave them out** is not a refused step, and **Keep in the project** does not start the count over.
+- A thread that stopped this way is continued by you, not by the Super-Agent.
+- Calls made inside Code Mode are not counted yet.
 
 **Allow package downloads?** means the agent needs the internet to install something your project uses. It opens only the usual package registries. While the internet is on, a line above the prompt box says so and has **Turn off**.
 

@@ -104,8 +104,44 @@ def _network_gateway(network: Network) -> str:
     raise ValueError(msg)
 
 
+#: What a container runs between commands.
+_IDLE_COMMAND = ("/bin/sh", "-c", "while :; do /bin/sleep 3600; done")
+
+
 class MountsRefusedError(SandboxStartupError):
     """A new container does not show the folders it was asked to show."""
+
+
+def _runs_more_than_idle(rows: list[tuple[str, str, str, str]]) -> bool:
+    """Whether *rows* (pid, parent, state, command) hold more than the idle loop.
+
+    A command can take the loop's name, or stop the loop and stand in for it.
+    So only the expected chain of parents counts, and nothing in it may be stopped.
+    """
+    alive = [row for row in rows if not row[2].startswith("Z")]
+    if any(state[:1] in ("T", "t") for _, _, state, _ in alive):
+        return True
+    pids = {pid for pid, _, _, _ in alive}
+    idle = " ".join(_IDLE_COMMAND)
+    outside = [row for row in alive if row[1] not in pids]
+    init = next((pid for pid, _, _, command in outside if command.endswith(f" -- {idle}")), None)
+    loop = next(
+        (
+            pid
+            for pid, parent, _, command in alive
+            if command == idle and (parent == init if init else parent not in pids)
+        ),
+        None,
+    )
+    pause = next(
+        (
+            pid
+            for pid, parent, _, command in alive
+            if loop and parent == loop and command == "/bin/sleep 3600"
+        ),
+        None,
+    )
+    return bool(pids - {init, loop, pause})
 
 
 class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
@@ -123,6 +159,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
     """
 
     def __init__(self) -> None:
+        self.read_only_paths = None
         self._client: docker.DockerClient = docker.from_env()
         self._container: Container | None = None
         self._state = SandboxState.IDLE
@@ -1066,7 +1103,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             "image": image,
             "entrypoint": "",
             # Full paths: PATH can name folders that project code wrote to.
-            "command": ["/bin/sh", "-c", "while :; do /bin/sleep 3600; done"],
+            "command": list(_IDLE_COMMAND),
             "detach": True,
             "init": True,
             "remove": True,
@@ -1102,6 +1139,17 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             run_kwargs["ports"] = published_ports
         return run_kwargs
 
+    async def commands_left(self) -> bool | None:
+        """Whether the container runs more than its own idle loop."""
+        if self._container is None:
+            return False
+        try:
+            found = await asyncio.to_thread(self._container.top, ps_args="-eo pid,ppid,stat,args")
+            rows = [[str(cell) for cell in row] for row in found["Processes"]]
+            return _runs_more_than_idle([(p, up, st, args) for p, up, st, args in rows])
+        except Exception:  # noqa: BLE001 - an unreadable list tells nothing
+            return None
+
     def _binds(self, cfg: SandboxConfig, repo_path: str, setup_cache_dir: str | None) -> list[Bind]:
         """Return every host path a container shows, the workspace first."""
         root = self._repo_real or os.path.realpath(repo_path)
@@ -1120,6 +1168,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         if pinned is not None:
             inside.append((pinned[0], ".git", not pinned[1]))
         inside.extend((host, rel, True) for host, rel in protected_workspace_paths(repo_path))
+        self._note_read_only(rel for _, rel, read_only in inside if read_only)
         binds.extend(
             Bind(host, f"{cfg.workspace_path}/{rel}", read_only, walk=os.path.join(root, rel))
             for host, rel, read_only in inside
@@ -1301,22 +1350,10 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         live = [*neighbours, *await asyncio.to_thread(self._neighbours, own)]
         root = binds[0].walk
         outside = [bind.walk for bind in binds[1:] if not bind.walk.startswith(root + os.sep)]
-        above = live_workspaces.above(live, [root, *outside])
-        # A linked worktree also shows the main project's ``.git``, at its own path. A
-        # sandbox on exactly that project mounts its ``.git`` onto itself, so it cannot
-        # rename it. Folders further up still count. Not covered: a sandbox that began
-        # before the project had a ``.git`` does not hold it.
         git_bind = next((bind for bind in binds[1:] if bind.target == bind.source), None)
-        if git_bind is not None:
-            parts = git_bind.walk.split(os.sep)
-            last = max((i for i, part in enumerate(parts) if part == ".git"), default=0)
-            owner = os.sep.join(parts[:last]) if last else None
-            others = [path for path in outside if path != git_bind.walk]
-            above = [
-                path
-                for path in above
-                if path != owner or live_workspaces.above([path], [root, *others])
-            ]
+        above = live_workspaces.able_to_rename(
+            live, root, outside, git_dir=git_bind.walk if git_bind is not None else None
+        )
         problem = container_mounts.refusal(
             verdict,
             local_daemon=await asyncio.to_thread(self._daemon_is_local),

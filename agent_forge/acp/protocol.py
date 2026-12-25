@@ -812,6 +812,18 @@ def map_stream_event_to_acp_updates(
     return _map_thought_or_terminal_event(event, session_id)
 
 
+def _warning_update(session_id: str, data: dict[str, Any]) -> list[dict[str, Any]]:
+    """A warning in the answer itself, because a thought can be folded away."""
+    content = {"type": "text", "text": f"\n\n**Warning:** {_plain(data.get('text'))}\n\n"}
+    update = {"sessionUpdate": "agent_message_chunk", "content": content}
+    return [_update_payload(session_id, update)]
+
+
+def _plain(text: Any) -> str:
+    """*text* with nothing that Markdown would format, since file names are in it."""
+    return re.sub(r"([\\`*_\[\]<>!|~#])", r"\\\1", str(text or ""))
+
+
 def _thought_update(session_id: str, text: str) -> list[dict[str, Any]]:
     return [
         _update_payload(
@@ -874,6 +886,8 @@ def _map_thought_or_terminal_event(
 ) -> list[dict[str, Any]]:
     data = event.data
     etype = event.type
+    if etype == "protected_files.stuck":
+        return _warning_update(session_id, data)
     super_msg = _format_super_thought(etype, data) or _progress_note(etype, data)
     if super_msg is not None:
         return _thought_update(session_id, super_msg)

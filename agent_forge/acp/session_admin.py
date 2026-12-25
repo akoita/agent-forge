@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from agent_forge.acp.session_checkpoints import SessionCheckpoints
     from agent_forge.agent.session import DevSession
 
+HELD_FILES_METHOD = "_agentforge/held_files"
 RENAME_METHOD = "_agentforge/session/rename"
 RECEIPTS_METHOD = "_agentforge/session/receipts"
 FORK_METHOD = "_agentforge/session/fork"

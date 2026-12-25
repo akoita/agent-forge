@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.agent.refusals import Refusals
 from agent_forge.token_budget import (
     DEFAULT_RUN_STEPS,
     DEFAULT_RUN_TOKENS,
@@ -93,6 +94,8 @@ class AgentConfig:
     judge_model: str = ""
     """Model for the judge; empty uses the run's model."""
     judge_max_iterations: int = 8
+    guarded_paths: list[str] = field(default_factory=list)
+    """The user's own additions to the paths where a new file needs an answer."""
 
 
 @dataclass
@@ -131,6 +134,10 @@ class AgentRun:
     contract_evaluation: ContractEvaluation | None = None
     context_stats: dict[str, Any] = field(default_factory=dict)
     task_images: list[ImageContent] = field(default_factory=list)
+    #: Actions refused in this run; not a constructor argument.
+    refusals: Refusals = field(default_factory=Refusals, init=False)
+    #: The run holds text from outside the project; not a constructor argument.
+    outside_text: bool = field(default=False, init=False)
 
 
 def _zero_usage() -> TokenUsage:

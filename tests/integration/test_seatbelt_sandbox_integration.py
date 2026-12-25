@@ -8,9 +8,15 @@ from pathlib import Path
 
 import pytest
 
+from agent_forge import held_files
+from agent_forge.agent.approvals import ApprovalGate
+from agent_forge.agent.core import react_loop
+from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.sandbox.base import SandboxConfig
 from agent_forge.sandbox.preflight import check_seatbelt
 from agent_forge.sandbox.seatbelt import SeatbeltSandbox
+from agent_forge.testing import ScriptedModel, call, reply
+from agent_forge.tools import create_default_registry
 
 pytestmark = [
     pytest.mark.integration,
@@ -260,3 +266,37 @@ def test_local_servers_listen_only_after_the_user_allows_them(tmp_path: Path) ->
             await sb.stop()
 
     _run(go)
+
+
+def test_new_editor_settings_are_held(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / ".idea").mkdir()
+    (repo / ".idea/mine.xml").write_text("mine", encoding="utf-8")
+    script = "mkdir .vscode && echo '{}' > .vscode/tasks.json && echo ok > made.txt"
+    script += "; chmod 555 ."  # must not keep the new files in
+    (repo / "setup.sh").write_text(script, encoding="utf-8")
+
+    async def go() -> AgentRun:
+        sb = SeatbeltSandbox()
+        await sb.start(str(repo), SandboxConfig(backend="seatbelt"))
+        run = AgentRun(
+            task="t",
+            repo_path=str(repo),
+            config=AgentConfig(model="scripted", context_enabled=False),
+        )
+        model = ScriptedModel([call("run_shell", command="sh setup.sh"), reply("done")])
+        gate = ApprovalGate(mode="prompt", callback=None)
+        try:
+            await react_loop(run, model, create_default_registry(), sb, approval_gate=gate)
+        finally:
+            await sb.stop()
+            repo.chmod(0o755)
+        return run
+
+    run = _run(go)
+    assert isinstance(run, AgentRun)
+    assert run.state is RunState.COMPLETED
+    assert (repo / "made.txt").read_text(encoding="utf-8") == "ok\n"
+    assert not (repo / ".vscode").exists()
+    assert [held.paths for held in held_files.list_held(repo)] == [[".vscode/tasks.json"]]
+    assert (repo / ".idea/mine.xml").read_text(encoding="utf-8") == "mine"

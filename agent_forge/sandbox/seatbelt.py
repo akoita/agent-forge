@@ -107,6 +107,7 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sa
     """``sandbox-exec`` sandbox for macOS, with the agent on the real project path."""
 
     def __init__(self, *, sampler: MemorySampler | None = None) -> None:
+        self.read_only_paths = None
         self._config = SandboxConfig(backend="seatbelt")
         self._sampler = sampler if sampler is not None else default_sampler()
         self._memory_limit = 0
@@ -355,6 +356,7 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sa
             for rel in (".git/hooks", ".git/config", *GIT_METADATA_PATHS):
                 if str(repo / rel) not in protected:
                     protected.append(str(repo / rel))
+        self._note_read_only(str(Path(path).relative_to(repo)) for path in protected)
         marker = pinned_git_marker(self._repo_path)
         proxy = self._egress_proxy
         read_paths = self._read_paths()

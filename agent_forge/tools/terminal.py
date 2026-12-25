@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
+from agent_forge import typed_input
 from agent_forge.tools.base import Tool, ToolResult
 from agent_forge.tools.run_shell import check_shell_blocklist
 
@@ -16,6 +17,11 @@ _MAX_SESSION_DURATION = 600
 _DEFAULT_PAGE_BYTES = 32 * 1024
 _MIN_PAGE_BYTES = 256
 _MAX_PAGE_BYTES = 64 * 1024
+
+
+def _note_ended(snapshot: SessionSnapshot) -> None:
+    if not snapshot.running:
+        typed_input.ended(snapshot.session_id)
 
 
 def _session_duration_cap(sandbox: Sandbox) -> int:
@@ -105,6 +111,8 @@ def _format_snapshot(
 class ShellStartTool(Tool):
     """Start a resumable PTY or background terminal session inside the sandbox."""
 
+    shows_command_output = True
+
     @property
     def name(self) -> str:
         return "shell_start"
@@ -193,6 +201,8 @@ class ShellStartTool(Tool):
                 exit_code=1,
                 execution_time_ms=int((time.monotonic() - started) * 1000),
             )
+        typed_input.opened(snapshot.session_id, command, pty=pty_enabled)
+        _note_ended(snapshot)
         return _format_snapshot(
             snapshot,
             elapsed_ms=int((time.monotonic() - started) * 1000),
@@ -201,6 +211,8 @@ class ShellStartTool(Tool):
 
 class ShellPollTool(Tool):
     """Poll a running or exited terminal session for paginated output."""
+
+    shows_command_output = True
 
     @property
     def name(self) -> str:
@@ -281,6 +293,7 @@ class ShellPollTool(Tool):
                 exit_code=1,
                 execution_time_ms=int((time.monotonic() - started) * 1000),
             )
+        _note_ended(snapshot)
         return _format_snapshot(
             snapshot,
             elapsed_ms=int((time.monotonic() - started) * 1000),
@@ -289,6 +302,8 @@ class ShellPollTool(Tool):
 
 class ShellWriteTool(Tool):
     """Send stdin / keystrokes to an active interactive terminal session."""
+
+    shows_command_output = True
 
     @property
     def name(self) -> str:
@@ -337,6 +352,13 @@ class ShellWriteTool(Tool):
         if not isinstance(data, str):
             return ToolResult(output="", error="Missing required argument: input", exit_code=1)
 
+        line = typed_input.typed(session_id, data)
+        blocked = None
+        if line.shell:
+            blocked = check_shell_blocklist(line.text) or check_shell_blocklist(line.kept or "")
+        if blocked is not None:
+            return ToolResult(output="", error=blocked, exit_code=1)
+
         wait_seconds = _clamp_float(arguments.get("wait_seconds"), 0.5, 0.0, 10.0)
         max_bytes = _clamp_int(
             arguments.get("max_bytes"),
@@ -345,6 +367,7 @@ class ShellWriteTool(Tool):
             _MAX_PAGE_BYTES,
         )
         started = time.monotonic()
+        delivered = False
         try:
             snapshot = await sandbox.write_session(
                 session_id,
@@ -352,6 +375,7 @@ class ShellWriteTool(Tool):
                 wait_seconds=wait_seconds,
                 max_bytes=max_bytes,
             )
+            delivered = True
         except (KeyError, NotImplementedError, RuntimeError, ValueError, OSError) as exc:
             return ToolResult(
                 output="",
@@ -359,6 +383,10 @@ class ShellWriteTool(Tool):
                 exit_code=1,
                 execution_time_ms=int((time.monotonic() - started) * 1000),
             )
+        finally:
+            # Recorded even when the call fails or the turn is stopped.
+            typed_input.sent(session_id, data, delivered=delivered)
+        _note_ended(snapshot)
         return _format_snapshot(
             snapshot,
             elapsed_ms=int((time.monotonic() - started) * 1000),
@@ -367,6 +395,8 @@ class ShellWriteTool(Tool):
 
 class ShellCancelTool(Tool):
     """Terminate an active terminal session and clean up its process group."""
+
+    shows_command_output = True
 
     @property
     def name(self) -> str:
@@ -408,6 +438,7 @@ class ShellCancelTool(Tool):
                 exit_code=1,
                 execution_time_ms=int((time.monotonic() - started) * 1000),
             )
+        _note_ended(snapshot)
         return _format_snapshot(
             snapshot,
             elapsed_ms=int((time.monotonic() - started) * 1000),

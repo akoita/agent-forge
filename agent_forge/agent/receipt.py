@@ -11,7 +11,9 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.check_integrity import CheckIntegrity
+from agent_forge.agent.command_names import NamedLikeCommand
 from agent_forge.agent.frozen_spec import SpecOutcome
+from agent_forge.agent.new_protected_files import protected_files_summary, protected_lines
 from agent_forge.agent.original_tests import OriginalTests
 from agent_forge.llm.base import TokenUsage
 from agent_forge.observability.cost import _estimate_cost
@@ -31,6 +33,17 @@ _MAX_COMMAND_CHARS = 200
 
 #: What the list of files leaves out. Each interface shows it next to the list.
 COMMAND_FILES_NOTE = "Files changed by a command are not listed."
+
+
+def _command_text(tool_name: str, arguments: dict[str, object]) -> str:
+    """The command a call ran, or the text it typed into a running session."""
+    if tool_name in _COMMAND_TOOLS:
+        command = arguments.get("command")
+        return command if isinstance(command, str) else ""
+    typed_text = arguments.get("input")
+    if tool_name != "shell_write" or not isinstance(typed_text, str) or not typed_text.strip():
+        return ""
+    return f"typed: {typed_text.strip()}"
 
 
 def _relative(path: str, root: str | None) -> str:
@@ -137,6 +150,9 @@ def _verification(data: Mapping[str, Any]) -> dict[str, Any]:
     spec = SpecOutcome.from_record(data.get("spec"))
     if spec is not None:
         check["spec"] = [f"{label}: {text}" for label, text in spec.summary()]
+    alike = NamedLikeCommand.from_record(data.get("named_like_command"))
+    if alike:
+        check["named_like_command"] = alike.summary()
     return check
 
 
@@ -156,8 +172,9 @@ def build_turn_receipt(
     Returns:
         A JSON-ready dict with ``files``, ``commands``, ``verification``,
         ``tokens``, ``cost_usd``, ``duration_seconds``, ``tool_calls``, ``state``,
-        ``problems`` (reports from the ``report_problem`` tool) and ``model_fallback``
-        (the model the run moved to after a refusal, or ``None``).
+        ``problems`` (reports from the ``report_problem`` tool), ``model_fallback``
+        (the model the run moved to after a refusal, or ``None``) and ``protected``
+        (files that editors or git can run: see ``protected_files_summary``).
     """
     entries_list = list(entries)
     files: dict[str, dict[str, Any]] = {}
@@ -199,12 +216,11 @@ def build_turn_receipt(
             result = data.get("result") or {}
             exit_code = int(result.get("exit_code") or 0)
             arguments = data.get("arguments") or {}
-            if data.get("tool_name") in _COMMAND_TOOLS and isinstance(
-                arguments.get("command"), str
-            ):
+            command = _command_text(str(data.get("tool_name")), arguments)
+            if command:
                 commands.append(
                     {
-                        "command": arguments["command"][:_MAX_COMMAND_CHARS],
+                        "command": command[:_MAX_COMMAND_CHARS],
                         "exit_code": exit_code,
                         "duration_ms": int(data.get("duration_ms") or 0),
                     }
@@ -228,6 +244,7 @@ def build_turn_receipt(
         "state": state,
         "problems": problems_from_journal(entries_list),
         "model_fallback": _model_fallback(entries_list),
+        "protected": protected_files_summary(entries_list),
     }
 
 
@@ -271,10 +288,10 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
     if receipt["commands"]:
         lines += ["", COMMAND_FILES_NOTE]
         lines += ["", "## Commands run", ""]
-        for item in receipt["commands"]:
-            status = "passed" if item["exit_code"] == 0 else f"exit {item['exit_code']}"
-            seconds = item["duration_ms"] / 1000
-            lines.append(f"- {_code(item['command'])}: {status}, {seconds:.1f} s")
+        lines += [_command_line(item) for item in receipt["commands"]]
+    protected = protected_lines(receipt.get("protected") or {}, code=_code)
+    if protected:
+        lines += ["", "## Files to check", "", *(f"- {line}" for line in protected)]
     lines += ["", "## Verification", ""]
     check = receipt["verification"]
     if check:
@@ -287,6 +304,8 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
         if check.get("original_tests"):
             lines.append(f"- Original versions of the edited tests: {check['original_tests']}")
         lines += [f"- {line}" for line in check.get("spec") or []]
+        if check.get("named_like_command"):
+            lines.append(f"- {check['named_like_command']}.")
     else:
         lines.append("No independent check ran.")
     if receipt["problems"]:
@@ -300,6 +319,11 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
         f"{receipt['duration_seconds']:.1f} s.",
     ]
     return "\n".join(lines)
+
+
+def _command_line(item: Mapping[str, Any]) -> str:
+    status = "passed" if item["exit_code"] == 0 else f"exit {item['exit_code']}"
+    return f"- {_code(item['command'])}: {status}, {item['duration_ms'] / 1000:.1f} s"
 
 
 def _code(text: str) -> str:

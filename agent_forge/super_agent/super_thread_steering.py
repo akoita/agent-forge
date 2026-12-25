@@ -18,6 +18,7 @@ from agent_forge.orchestration.super_agent import (
 from agent_forge.orchestration.super_agent_dispatcher import (
     FOLLOW_UPS_KEY,
 )
+from agent_forge.orchestration.super_agent_guards import carried_check
 from agent_forge.orchestration.super_agent_kept import kept_work, usable_kept_work
 from agent_forge.orchestration.super_agent_store import (
     close_settled_inbox_items,
@@ -73,6 +74,18 @@ def _is_newest_instruction(ticket: Ticket, note: str) -> bool:
     return bool(given) and (note == given[-1] or note in given[-1].splitlines())
 
 
+def _leave_to_the_user(ticket: Ticket, *, by_user: bool) -> None:
+    """Refuse a restart, except by the user, of a thread stopped for refused actions.
+
+    A new run starts a new count.
+    """
+    if not by_user and ticket.metadata.get("stopped_on_refusals"):
+        raise ThreadError(
+            "That thread stopped because its actions were refused. Only the user "
+            "can continue it: tell them what was refused."
+        )
+
+
 class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMixin):
     """Steer running Super-Agent threads: message, retry, approve and cancel."""
 
@@ -112,6 +125,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
             return self._queue_message(ticket, note)
 
         if ticket.state in (TicketState.FAILED, TicketState.CANCELLED):
+            _leave_to_the_user(ticket, by_user=by_user)
             return await self._continue_ended(root, ticket, note)
 
         saved = self._save_for_later(ledger, ticket, note, by_user=by_user)
@@ -285,7 +299,10 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
         resume = bool(ticket.metadata.get("stopped_on_limit")) and not fresh
         kept = None if fresh else await asyncio.to_thread(usable_kept_work, root, ticket)
         instructions = ticket.goal
-        metadata: dict[str, Any] = {"retry_of": ticket.ticket_id}
+        metadata: dict[str, Any] = {
+            "retry_of": ticket.ticket_id,
+            **carried_check(ticket.metadata),
+        }
         if cut_off:
             instructions = f"{ticket.goal}\n\n{self._continue_note(ticket)}"
             metadata.update(kept_start(ticket))
@@ -347,7 +364,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
             kind=ticket.kind.value,
             scope=list(ticket.scope_globs),
             source="follow_up",
-            metadata=start,
+            metadata={**start, **carried_check(ticket.metadata)},
             spec=carried_spec(self._load(root), ticket),
         )
         self._rt(ticket.ticket_id).add("state", f"Continued in thread {follow['id']}")

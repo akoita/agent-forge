@@ -144,7 +144,11 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandb
     limits where the host allows them.
     """
 
+    #: Each command has its own process namespace, which ends with it.
+    ends_commands = True
+
     def __init__(self) -> None:
+        self.read_only_paths = None
         self._config = SandboxConfig(backend="bwrap")
         self._state = SandboxState.IDLE
         self._repo_path: str | None = None
@@ -809,14 +813,16 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandb
         if pinned is not None:
             git_path, is_dir = pinned
             mounts.append(Mount("bind" if is_dir else "ro_bind", f"{workspace}/.git", git_path))
+        protected = protected_workspace_paths(self._repo_path)
         mounts.extend(
-            Mount("ro_bind", f"{workspace}/{rel}", host_path)
-            for host_path, rel in protected_workspace_paths(self._repo_path)
+            Mount("ro_bind", f"{workspace}/{rel}", host_path) for host_path, rel in protected
         )
         mounts.extend(
             Mount("bind", f"{workspace}/{name}/.git", source)
             for name, source in ready_git_folders(self._repo_path, self._config.git_folders)
         )
+        git_file = [".git"] if pinned is not None and not pinned[1] else []
+        self._note_read_only([*(rel for _, rel in protected), *git_file])
 
         env_vars = self._build_env_vars(setup=setup)
         shell_path = "/bin/bash" if Path("/bin/bash").exists() else "/bin/sh"

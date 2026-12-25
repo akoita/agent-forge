@@ -8,11 +8,12 @@ import unicodedata
 def visible_text(text: str) -> str:
     """Show invisible and control characters, so text cannot hide or move other text.
 
-    Line breaks and tabs stay. Studio does the same in ``visibleText.ts``.
+    Line breaks and tabs stay. Half of a character pair standing alone, as in a
+    file name that is not valid text, is shown too. Studio does the same in ``visibleText.ts``.
     """
     return "".join(
         char
-        if char in "\n\t" or unicodedata.category(char) not in ("Cc", "Cf")
+        if char in "\n\t" or unicodedata.category(char) not in ("Cc", "Cf", "Cs")
         else f"\\u{ord(char):04x}"
         for char in text
     )

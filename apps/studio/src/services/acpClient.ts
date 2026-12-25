@@ -10,6 +10,8 @@ import type {
   ACPUsageListener,
   InitializeResult,
   CheckpointInfo,
+  HeldFilesAction,
+  HeldFilesContent,
   ModelCheckResult,
   NetworkStatus,
   RewindResult,
@@ -39,6 +41,7 @@ import {
   ACCEPT_HUNKS_METHOD,
   ATTRIBUTION_METHOD,
   FORK_SESSION_METHOD,
+  HELD_FILES_METHOD,
   MERGE_SESSION_METHOD,
   RENAME_SESSION_METHOD,
   ARCHIVE_SESSION_METHOD,
@@ -67,6 +70,7 @@ import {
   type ACPTurnListener,
   type TurnNotice,
 } from "../types/acp";
+import { heldContent } from "../utils/receipt";
 
 const ACP_PROTOCOL_VERSION = 1;
 const DEFAULT_BATCH_INTERVAL_MS = 16;
@@ -480,6 +484,18 @@ export class WebSocketACPClient implements ACPTransport {
 
   async renameSession(sessionId: string, title: string): Promise<{ sessionId: string; title: string }> {
     return this.call(RENAME_SESSION_METHOD, { sessionId, title });
+  }
+
+  async readHeldFiles(sessionId: string, id: string): Promise<HeldFilesContent> {
+    return heldContent(await this.call(HELD_FILES_METHOD, { sessionId, id, action: "show" }));
+  }
+
+  async answerHeldFiles(
+    sessionId: string,
+    id: string,
+    action: HeldFilesAction,
+  ): Promise<{ id: string; paths: string[] }> {
+    return this.call(HELD_FILES_METHOD, { sessionId, id, action });
   }
 
   async archiveSession(sessionId: string, archived: boolean): Promise<{ sessionId: string; archived: boolean }> {
