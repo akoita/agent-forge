@@ -14,6 +14,19 @@ Each turn that used a tool ends with a **Turn receipt**. Click it to open it.
 
 **Copy as Markdown** copies it, for example into a pull request.
 
+### Files to check
+
+Programs on your computer, such as your editor and Git, run what editor settings and Git hooks say. The receipt has a note when a turn made such files:
+
+| Note | What to do |
+| --- | --- |
+| These new files are held outside the project | They are not in your project. Choose **Read them** to see what they say, then **Keep in the project** or **Remove**. |
+| Look at these files before you open this folder in an editor | They could not be moved out, or put back as they were. Read them yourself first. The chat also warns you as soon as it happens, and Agent Forge tries again after each command. A folder named `.agent-forge-held-…` holds files that Agent Forge could not finish moving. |
+| Check before you commit or open this folder in an editor | Files that were already there, or that your access level allows, changed. Read them, or rewind the turn. |
+| New hidden files or folders | For your information. |
+
+Held files wait until you answer, even after you close Studio.
+
 The mark at the top right sums up the last turn:
 
 | Mark | Meaning |

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.observability import get_logger
+from agent_forge.protected_files import sandbox_stopped
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
@@ -161,6 +162,7 @@ class WarmSandbox:
             logger.exception("warm_sandbox_close_sessions_failed", name=self.name)
         finally:
             await sandbox.stop()
+            await sandbox_stopped(sandbox)
 
 
 async def _is_alive(sandbox: Sandbox) -> bool:

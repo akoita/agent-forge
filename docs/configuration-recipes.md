@@ -340,10 +340,41 @@ Rules that hold in every proxied mode:
 
 HTTPS is tunnelled, so the proxy checks the host and port but cannot see the method. `registry.npmjs.org` also accepts `npm publish`; so a prompt-injected command with a token planted by an attacker could publish data there. Keep Node projects in `off` mode when that matters. Auto never opens `registries` by itself when the folder has an `.npmrc` or `.yarnrc` with an auth token; it asks instead. Cursor's default registry list and Codex's domain rules share this limit.
 
-**Protected paths.** Docker and bwrap sandboxes mount `.git/hooks`, `.git/config`, `.vscode` and `.idea` read-only when they exist. Git and editors on your machine run what these hold, so a hook planted by the agent would run at your next commit. Source files, git objects and refs stay writable, so the agent can still edit and commit. A missing path is not mounted, so nothing is created in your folder. Instead:
+### Protected paths
 
-- **Writes into `.git`, `.vscode` or `.idea` ask** at every access level below Full access: a file tool writing there, or a shell command naming `.vscode` or `.idea`. Each write needs its own answer.
-- **The turn receipt warns about any change there.** The bridge compares these paths before and after each turn and lists what changed (`_meta.agentForge.protectedChanges`). Rewind the turn to undo it.
+Git and editors on your machine run what `.git/hooks`, `.git/config`, `.vscode` and `.idea` hold. The full built-in list is `PROTECTED_WORKSPACE_PATHS` in `agent_forge/sandbox/base.py`; [add your own](configuration.md#protect-more-paths) in your config.
+
+- **What exists is read-only.** Sandboxes mount these paths read-only when they exist. Source files, Git objects and refs stay writable, so the agent can still edit and commit.
+- **What is new is held.** Agent Forge compares these paths before and after each command. New files are moved out of the project, and you are asked with their paths and content: keep them, or leave them out.
+- **Nobody there means held.** An unanswered question, Stop or an unattended run leaves the files in `~/.agent-forge/held`. The run goes on, and its receipt lists them.
+- **Full access does not ask.** The files stay in the project and the receipt lists them. An approval rule that allows the write does the same.
+- **Only you decide.** In a shared chat, an invited person is never asked about these paths. While you are away, new files stay held, and direct writes are refused.
+- **Direct writes still ask first.** A file tool writing there, or a command naming `.vscode` or `.idea`, needs its own answer at every level below Full access.
+
+```bash
+agent-forge held                 # list what is held
+agent-forge held show <id>       # read the files
+agent-forge held keep <id>       # put them back
+agent-forge held remove <id>     # delete them for good
+```
+
+`keep` puts back exactly the copy that was shown, and stops when the project now has a different file there.
+
+| Limit | What it means |
+| --- | --- |
+| The file exists while its command runs | It is moved when the command ends. In a session that is still running, it is looked for after each step |
+| Only paths from the project's top folder | A `.vscode` in a subfolder is not looked at. Add it to `protected_paths`, such as `packages/web/.vscode` |
+| Your own file that a command moves to a new protected path | It is held as new. Read it before you remove it |
+| A protected path that is a link | The link is watched, not what is behind it |
+| A file you make between turns | With Docker or on macOS, a command can still be running then. If Agent Forge cannot rule that out, it asks, and says the file may be yours |
+| A file that existed and changed | Moved out and the earlier version put back. Without a copy (over 1 MB) it stays and is listed, as is a change in a path the sandbox mounts read-only |
+| A folder that was already unreadable when Agent Forge started watching the project, or that has more than 20,000 files | Listed in the receipt, not held |
+| A folder closed later, by a command or by you | Agent Forge opens it for the moment it needs to compare and move files, then closes it again with the same rights. If Agent Forge is killed in that moment, you, the owner, keep the added rights; nobody else gains any |
+| A file that still cannot be moved out | It stays in the project. The chat says so at once, and Agent Forge tries again after each command and in the next turn |
+| Agent Forge itself is killed during a command | The files stay in the project |
+| More than 1 GB, or files that cannot be read | They stay in a hidden `.agent-forge-held-…` folder in the project, and the receipt says so |
+
+Studio reads and answers the same list through `_agentforge/held_files`. The turn receipt carries it as `protected`.
 
 **Asking to open the network.** In Studio and `agent-forge chat`, the agent has a `request_sandbox_permission` tool. When a command fails because the network is off, it asks to switch modes, for example to `registries` for `pip install`. Docker sandboxes switch at once without restarting.
 

@@ -102,6 +102,8 @@ _SHELL_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
 #: Category for writes to folders that git or an editor executes from later.
 PROTECTED_WRITE_CATEGORY = "protected_path_write"
 
+#: ``tool_name`` of the question about new protected files that a command left.
+KEEP_NEW_FILES = "keep_new_files"
 #: Typed input that edits its own line, so the command cannot be read.
 UNREADABLE_INPUT_CATEGORY = "shell_input_unreadable"
 #: How much of a typed line an approval request shows.
@@ -159,12 +161,26 @@ def protected_workspace_dir(path: str) -> str:
     return top if top in _PROTECTED_DIRS else protected_workspace_path(rel)
 
 
-def _classify_protected_write(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
-    paths: list[str] = []
+def _written_paths(tool_name: str, arguments: dict[str, Any]) -> list[str]:
     if tool_name in ("write_file", "edit_file"):
-        paths = [str(arguments.get("path", ""))]
-    elif tool_name == "apply_patch" and isinstance(arguments.get("operations"), list):
-        paths = [str(op.get("path", "")) for op in arguments["operations"] if isinstance(op, dict)]
+        return [str(arguments.get("path", ""))]
+    if tool_name == "apply_patch" and isinstance(arguments.get("operations"), list):
+        return [str(op.get("path", "")) for op in arguments["operations"] if isinstance(op, dict)]
+    return []
+
+
+def protected_write_paths(tool_name: str, arguments: dict[str, Any]) -> list[str]:
+    """The protected files a file tool writes, relative to the workspace root."""
+    paths: list[str] = []
+    for path in _written_paths(tool_name, arguments):
+        if protected_workspace_dir(path):
+            rel = relative_to_root(path) if path.strip().startswith("/") else path
+            paths.append(posixpath.normpath((rel or path).strip().lstrip("/")))
+    return paths
+
+
+def _classify_protected_write(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
+    paths = _written_paths(tool_name, arguments)
     hits = sorted({d for d in (protected_workspace_dir(p) for p in paths) if d})
     if not hits:
         return None
@@ -607,40 +623,49 @@ class ApprovalGate:
                 approved=False, decided_by="policy:invalid_request", reason=problem
             )
 
+        return request, await self.decide(request, tool=tool)
+
+    def settled(self, request: ApprovalRequest, *, tool: Any = None) -> ApprovalDecision | None:
+        """The decision a rule makes on *request*, or ``None`` when a person is asked."""
         effective_mode = _resolve_effective_mode(self._mode, tool)
         forced = self._must_ask(request.category)
         if effective_mode == "auto" and not forced:
-            return request, ApprovalDecision(approved=True, decided_by="policy:auto")
+            return ApprovalDecision(approved=True, decided_by="policy:auto")
         if effective_mode == "deny":
-            return request, ApprovalDecision(
+            return ApprovalDecision(
                 approved=False,
                 decided_by="policy:deny",
                 reason="Operation denied by policy.",
             )
 
         if getattr(tool, "approved_for_run", False) is True and not forced:
-            return request, ApprovalDecision(approved=True, decided_by=ALLOW_CHANGE_DECIDER)
+            return ApprovalDecision(approved=True, decided_by=ALLOW_CHANGE_DECIDER)
 
         if request.category in self._allowed_categories and not forced:
-            return request, ApprovalDecision(approved=True, decided_by="policy:allowed_category")
+            return ApprovalDecision(approved=True, decided_by="policy:allowed_category")
 
-        callback = self._callback
-        if callback is None or not self.can_ask(request.category):
-            return request, ApprovalDecision(
+        if self._callback is None or not self.can_ask(request.category):
+            return ApprovalDecision(
                 approved=False,
                 decided_by="policy:no_approver",
                 reason=str(
                     getattr(tool, "no_approver_reason", "") or "No interactive approver available."
                 ),
             )
+        return None
 
+    async def decide(self, request: ApprovalRequest, *, tool: Any = None) -> ApprovalDecision:
+        """Decide on *request*, by a rule or by asking a person."""
+        decision = self.settled(request, tool=tool)
+        if decision is not None or self._callback is None:
+            return decision or ApprovalDecision(approved=False, decided_by="policy:no_approver")
         unasked: list[bool] = []
         token = _unasked.set(unasked)
         try:
-            approved = bool(await callback(request))
+            approved = bool(await self._callback(request))
         finally:
             _unasked.reset(token)
-        return request, ApprovalDecision(
+        return ApprovalDecision(
             approved=approved,
             decided_by="human",
             reason="" if approved else "Denied by operator.",

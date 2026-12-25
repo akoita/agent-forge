@@ -213,6 +213,26 @@ export interface SessionPromptResult {
   };
 }
 
+/** Files one command left, kept outside the project until the user answers. */
+export interface HeldFiles {
+  id: string;
+  paths: string[];
+  /** All files held, when `paths` lists only the first ones. */
+  count: number;
+  /** A whole Git repository, with its commits. */
+  repository?: boolean;
+}
+
+export type HeldFilesAction = "keep" | "remove";
+
+/** What held files hold, as text that is safe to show. */
+export interface HeldFilesContent {
+  paths: string[];
+  content: Record<string, string>;
+  /** What was left out, such as the end of a long file. */
+  notShown: string[];
+}
+
 /** What a turn changed, ran, verified and cost, derived from its run journal. */
 export interface TurnReceipt {
   runId: string;
@@ -226,6 +246,12 @@ export interface TurnReceipt {
   state: string;
   /** Git hooks, git config or editor files the turn created or changed. */
   protectedChanges: string[];
+  /** New files of that kind that Agent Forge moved out of the project, waiting for an answer. */
+  heldFiles?: HeldFiles[];
+  /** Files that should be held but could not be moved. */
+  stuckFiles?: string[];
+  /** Other new hidden files and folders at the top of the project. */
+  hiddenFiles?: string[];
   /** Each plan step's check in this turn (#346). */
   planChecks: PlanCheckRow[];
   /** Where the turn's commands ran, such as "OS sandbox (bubblewrap)" (ADR-039). */
@@ -347,6 +373,7 @@ export interface RewindResult {
 }
 
 export const RENAME_SESSION_METHOD = "_agentforge/session/rename";
+export const HELD_FILES_METHOD = "_agentforge/held_files";
 export const ARCHIVE_SESSION_METHOD = "_agentforge/session/archive";
 export const DELETE_SESSION_METHOD = "_agentforge/session/delete";
 export const MOVE_SESSION_METHOD = "_agentforge/session/move";
@@ -701,6 +728,9 @@ export interface ACPTransport {
   checkModel?(sessionId: string): Promise<ModelCheckResult>;
   /** Optional: rename a session (Agent Forge extension). */
   renameSession?(sessionId: string, title: string): Promise<{ sessionId: string; title: string }>;
+  /** Optional: put held files back in the project, or remove them for good. */
+  readHeldFiles?(sessionId: string, id: string): Promise<HeldFilesContent>;
+  answerHeldFiles?(sessionId: string, id: string, action: HeldFilesAction): Promise<{ id: string; paths: string[] }>;
   /** Optional: put a session away, or bring it back. */
   archiveSession?(sessionId: string, archived: boolean): Promise<{ sessionId: string; archived: boolean }>;
   /** Optional: delete a session for good, with its own folder when it has one. */

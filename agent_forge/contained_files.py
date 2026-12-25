@@ -27,6 +27,7 @@ _O_DIRECTORY = getattr(os, "O_DIRECTORY", 0)
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
 _O_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
+_O_PATH = getattr(os, "O_PATH", 0)
 _ROOT_FLAGS = os.O_RDONLY | _O_DIRECTORY | _O_CLOEXEC
 _FOLDER_FLAGS = _ROOT_FLAGS | _O_NOFOLLOW
 
@@ -65,7 +66,7 @@ def _enter(name: str, folder: int, rel: str, *, create: bool) -> int:
 
 
 @contextlib.contextmanager
-def _open_parent(
+def open_parent(
     root: str | os.PathLike[str], rel: str, *, create: bool = False
 ) -> Iterator[tuple[int, str]]:
     """Open the folder that holds *rel*; yields its descriptor and the last name."""
@@ -81,6 +82,67 @@ def _open_parent(
         os.close(current)
 
 
+def _enter_with_rights(name: str, folder: int | None, rights: int) -> tuple[int, int | None]:
+    """Open the folder *name*, giving its owner *rights* first.
+
+    Returns its descriptor, and its earlier mode when that was changed.
+    """
+    found = os.stat(name, dir_fd=folder, follow_symlinks=folder is None)
+    flags = _ROOT_FLAGS if folder is None else _FOLDER_FLAGS
+    if found.st_mode & rights == rights or found.st_uid != os.geteuid():
+        return os.open(name, flags, dir_fd=folder), None
+    if not stat.S_ISDIR(found.st_mode):
+        raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), name)
+    if not _O_PATH:
+        earlier = stat.S_IMODE(found.st_mode)
+        os.chmod(name, earlier | rights, dir_fd=folder, follow_symlinks=folder is None)
+        try:
+            return os.open(name, flags, dir_fd=folder), earlier
+        except OSError:
+            os.chmod(name, earlier, dir_fd=folder, follow_symlinks=folder is None)
+            raise
+    # Linux changes a mode by path only, so name the open folder instead.
+    follow = 0 if folder is None else _O_NOFOLLOW
+    handle = os.open(name, _O_PATH | _O_DIRECTORY | _O_CLOEXEC | follow, dir_fd=folder)
+    try:
+        earlier = stat.S_IMODE(os.fstat(handle).st_mode)
+        os.chmod(f"/proc/self/fd/{handle}", earlier | rights)
+        try:
+            return os.open(".", _FOLDER_FLAGS, dir_fd=handle), earlier
+        except OSError:
+            os.chmod(f"/proc/self/fd/{handle}", earlier)
+            raise
+    finally:
+        os.close(handle)
+
+
+@contextlib.contextmanager
+def owner_rights(
+    root: str | os.PathLike[str], rel: str = "_", *, rights: int = 0o700
+) -> Iterator[None]:
+    """For a moment, give the owner *rights* on *root* and on each folder down to *rel*.
+
+    A command can take them away, so that Agent Forge could not move a file
+    out. No link is followed. Afterwards each folder has its earlier mode again,
+    unless something else changed it meanwhile. A folder whose mode cannot be
+    changed is left alone, and what is tried inside then fails as it would have.
+    """
+    opened: list[tuple[int, int | None]] = []
+    try:
+        with contextlib.suppress(OSError):
+            for name in (os.fspath(root), *_parts(rel)[:-1]):
+                parent = opened[-1][0] if opened else None
+                opened.append(_enter_with_rights(name, parent, rights))
+        yield
+    finally:
+        for folder, earlier in reversed(opened):
+            if earlier is not None:
+                with contextlib.suppress(OSError):
+                    if stat.S_IMODE(os.fstat(folder).st_mode) == earlier | rights:
+                        os.fchmod(folder, earlier)
+            os.close(folder)
+
+
 def _regular_mode(name: str, folder: int) -> int | None:
     try:
         mode = os.stat(name, dir_fd=folder, follow_symlinks=False).st_mode
@@ -92,7 +154,7 @@ def _regular_mode(name: str, folder: int) -> int | None:
 def file_mode(root: str | os.PathLike[str], rel: str) -> int | None:
     """Permissions of the regular file *rel* under *root*; ``None`` when there is none."""
     try:
-        with _open_parent(root, rel) as (folder, name):
+        with open_parent(root, rel) as (folder, name):
             return _regular_mode(name, folder)
     except (FileNotFoundError, NotADirectoryError):
         return None
@@ -115,7 +177,7 @@ def write_file(
         UnsafePathError: *rel* leaves *root* or passes through a link.
         OSError: The file cannot be written.
     """
-    with _open_parent(root, rel, create=True) as (folder, name):
+    with open_parent(root, rel, create=True) as (folder, name):
         if mode is None:
             kept = _regular_mode(name, folder)
             mode = 0o644 if kept is None else kept
@@ -136,7 +198,7 @@ def write_file(
 
 def write_link(root: str | os.PathLike[str], rel: str, target: str) -> None:
     """Make *rel* under *root* a symbolic link to *target*, replacing a file there."""
-    with _open_parent(root, rel, create=True) as (folder, name):
+    with open_parent(root, rel, create=True) as (folder, name):
         with contextlib.suppress(FileNotFoundError):
             os.unlink(name, dir_fd=folder)
         os.symlink(target, name, dir_fd=folder)
@@ -151,7 +213,7 @@ def read_file(root: str | os.PathLike[str], rel: str, *, max_bytes: int | None =
         FileNotFoundError: There is no such file.
         ValueError: It is larger than *max_bytes*.
     """
-    with _open_parent(root, rel) as (folder, name):
+    with open_parent(root, rel) as (folder, name):
         # Non-blocking, so a pipe put in the file's place cannot hang the host.
         flags = os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK | _O_CLOEXEC
         try:
@@ -173,11 +235,17 @@ def read_file(root: str | os.PathLike[str], rel: str, *, max_bytes: int | None =
     return data
 
 
+def make_folder(root: str | os.PathLike[str], rel: str) -> None:
+    """Make the folder *rel* under *root*, and those above it; an existing one is fine."""
+    with open_parent(root, f"{rel}/_", create=True):
+        pass
+
+
 def remove_file(root: str | os.PathLike[str], rel: str) -> None:
     """Remove the file or link *rel* under *root*; a missing one is fine."""
     with (
         contextlib.suppress(FileNotFoundError, NotADirectoryError),
-        _open_parent(root, rel) as (folder, name),
+        open_parent(root, rel) as (folder, name),
     ):
         os.unlink(name, dir_fd=folder)
 
@@ -188,7 +256,7 @@ def remove_empty_parents(root: str | os.PathLike[str], rel: str) -> None:
         if not parent.parts:
             return
         try:
-            with _open_parent(root, str(parent)) as (folder, name):
+            with open_parent(root, str(parent)) as (folder, name):
                 os.rmdir(name, dir_fd=folder)
         except OSError:
             return
@@ -197,6 +265,9 @@ def remove_empty_parents(root: str | os.PathLike[str], rel: str) -> None:
 __all__ = [
     "UnsafePathError",
     "file_mode",
+    "make_folder",
+    "open_parent",
+    "owner_rights",
     "read_file",
     "remove_empty_parents",
     "remove_file",

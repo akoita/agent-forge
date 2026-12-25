@@ -52,6 +52,7 @@ JournalEntryKind = Literal[
     "attempt_result",
     "hook_decision",
     "change_allowed_for_run",
+    "protected_files",
 ]
 
 

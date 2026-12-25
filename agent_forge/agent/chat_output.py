@@ -106,6 +106,12 @@ class ReplApprovalGate:
         )
         return result
 
+    async def decide(self, request: ApprovalRequest, *, tool: Any = None) -> ApprovalDecision:
+        """Ask about a request that is not a tool call, on a line of its own."""
+        self._coordinator.finish_stream_line()
+        decision: ApprovalDecision = await self._inner.decide(request, tool=tool)
+        return decision
+
 
 async def attach_repl_event_handlers(
     event_bus: EventBus,
@@ -149,6 +155,10 @@ async def attach_repl_event_handlers(
         tokens = int(event.data.get("total_tokens", 0) or 0)
         coordinator.emit_status(f"  [subagent {sid} {state}: {tokens:,} tokens]")
 
+    async def _on_stuck_files(event: Event) -> None:
+        coordinator.emit_status(f"  [!] {event.data.get('text', '')}")
+
+    await event_bus.subscribe(EventType.PROTECTED_FILES_STUCK, _on_stuck_files)
     await event_bus.subscribe(EventType.ASSISTANT_DELTA, _on_delta)
     await event_bus.subscribe(EventType.TOOL_CALLED, _on_tool_called)
     await event_bus.subscribe(EventType.TOOL_COMPLETED, _on_tool_completed)

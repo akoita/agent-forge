@@ -53,10 +53,22 @@ Read the command, then choose:
 
 Not sure? Reject and ask "why do you need this?". Nothing is lost.
 
+**Keep these new files?** means a command created editor settings or Git hooks, which programs on your computer may run later. They are already out of your project. Read them, then choose **Keep in the project** or **Leave them out**. If you do not answer, they stay out, and the turn receipt lets you [decide later](review-and-undo.md#files-to-check).
+
+A card that starts with "Found since the last turn. It may be yours." can be about a file you made yourself. Choose **Keep in the project** then.
+
+Agent Forge looks in the project's top folder only. If a subfolder has its own editor settings, add it to `~/.agent-forge/config.toml` and restart Studio:
+
+```toml
+[security]
+protected_paths = ["packages/web/.vscode"]
+```
+
 After 3 refused steps in a row, or 20 in one turn, the turn stops and says why. Send a new message to go on.
 
 - Only your own yes starts the count over. An action that needs no question does not.
 - With nobody there to answer, the run stops at the third refused step.
+- **Leave them out** is not a refused step, and **Keep in the project** does not start the count over.
 - A thread that stopped this way is continued by you, not by the Super-Agent.
 - Calls made inside Code Mode are not counted yet.
 
