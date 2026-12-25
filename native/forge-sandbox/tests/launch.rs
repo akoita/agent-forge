@@ -399,3 +399,91 @@ fn a_nested_mount_never_lands_beside_the_path_it_names() {
     assert!(seen.iter().all(|out| !out.contains("decoy")), "{seen:?}");
     assert!(seen.iter().any(|out| out.contains("/plugins")), "{seen:?}");
 }
+
+#[test]
+fn a_nested_mount_never_shows_another_folder_than_the_one_it_is_on() {
+    if !supported() {
+        return;
+    }
+    let scratch = Scratch::new("folder-swap");
+    for (name, mark) in [("cfg", "A"), ("other", "B")] {
+        std::fs::create_dir_all(scratch.path(&format!("work/{name}/plugins"))).unwrap();
+        std::fs::write(scratch.path(&format!("work/{name}/who")), mark).unwrap();
+        std::fs::write(scratch.path(&format!("work/{name}/plugins/marker")), mark).unwrap();
+    }
+
+    // While launches run, two real folders keep trading names.
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let trader = {
+        let stop = stop.clone();
+        let a = std::ffi::CString::new(scratch.path("work/cfg")).unwrap();
+        let b = std::ffi::CString::new(scratch.path("work/other")).unwrap();
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                unsafe {
+                    libc::renameat2(
+                        libc::AT_FDCWD,
+                        a.as_ptr(),
+                        libc::AT_FDCWD,
+                        b.as_ptr(),
+                        libc::RENAME_EXCHANGE,
+                    );
+                }
+            }
+        })
+    };
+
+    // Each folder names itself and what its `plugins` shows: AA or BB when right.
+    let mut spec = base_spec(
+        "for d in /w/cfg /w/other; do (cd $d && echo $(cat who)$(cat plugins/marker)); done",
+    );
+    add_mount(
+        &mut spec,
+        json!({"kind": "bind", "source": scratch.path("work"), "dest": "/w"}),
+    );
+    add_mount(
+        &mut spec,
+        json!({"kind": "ro_bind", "source": scratch.path("work/cfg/plugins"), "dest": "/w/cfg/plugins"}),
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..600 {
+        seen.extend(text(&run(&spec).stdout).lines().map(str::to_owned));
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    trader.join().unwrap();
+    assert!(seen.contains("AA") || seen.contains("BB"), "{seen:?}");
+    assert!(!seen.contains("AB") && !seen.contains("BA"), "{seen:?}");
+}
+
+#[test]
+fn a_source_that_is_not_the_named_object_is_refused() {
+    if !supported() {
+        return;
+    }
+    use std::os::unix::fs::MetadataExt;
+    let scratch = Scratch::new("source-id");
+    std::fs::create_dir_all(scratch.path("work")).unwrap();
+    std::fs::create_dir_all(scratch.path("elsewhere")).unwrap();
+    let id = |name: &str| {
+        let meta = std::fs::metadata(scratch.path(name)).unwrap();
+        json!([meta.dev(), meta.ino()])
+    };
+
+    let mut spec = base_spec("echo started");
+    add_mount(
+        &mut spec,
+        json!({"kind": "bind", "source": scratch.path("work"), "dest": "/w", "source_id": id("work")}),
+    );
+    assert_eq!(text(&run(&spec).stdout).trim(), "started");
+
+    // The folder at that name is now another one, as after a rename by someone above it.
+    let mut spec = base_spec("echo started");
+    add_mount(
+        &mut spec,
+        json!({"kind": "bind", "source": scratch.path("work"), "dest": "/w", "source_id": id("elsewhere")}),
+    );
+    let out = run(&spec);
+    assert_eq!(out.status.code(), Some(125), "{}", text(&out.stderr));
+    assert!(text(&out.stdout).is_empty());
+    assert!(text(&out.stderr).contains("not the object the caller named"));
+}
