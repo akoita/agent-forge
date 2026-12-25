@@ -36,6 +36,6 @@ flowchart LR
 ## Consequences
 
 - A reviewer or a CI job can require "this change, checked against this spec, approved by one of these keys" offline.
-- The Go verifier does not read chains yet; `agent-forge evidence verify-chain` does. Shared vectors and `forge-verify` support follow.
+- `forge-verify` and the Python verifier both read chains, and share test vectors in `tests/fixtures/evidence/chain_vectors.json`, as they do for run reports.
 - Keyless run evidence and keyless approvals are not chained yet.
 - The verifier reads the spec's header and sections with the reader in `agent_forge.agent.frozen_spec`, so both agree on the frozen digest.

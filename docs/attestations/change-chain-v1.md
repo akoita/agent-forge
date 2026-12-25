@@ -72,3 +72,7 @@ The spec's frozen digest is the SHA-256 that `frozen_sha256` records, computed o
 ```
 
 `links` lists the links that held before the one that failed.
+
+## Test vectors
+
+`tests/fixtures/evidence/chain_vectors.json` lists chain folders with the keys to trust, the options, and the `expected_reason` and `expected_link`. The Python verifier and `forge-verify` both pass every case. A new verifier should too.

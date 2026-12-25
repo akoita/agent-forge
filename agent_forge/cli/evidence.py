@@ -213,6 +213,9 @@ def chain(
 )
 @click.option("--require-approval", is_flag=True, help="Fail unless an approver approved.")
 @click.option(
+    "--builtin", is_flag=True, help="Use the built-in Python verifier even if forge-verify exists."
+)
+@click.option(
     "--format",
     "output_format",
     type=click.Choice(["json", "text"]),
@@ -224,6 +227,7 @@ def verify_chain_command(
     keys: tuple[Path, ...],
     approver_keys: tuple[Path, ...],
     require_approval: bool,
+    builtin: bool,
     output_format: str,
 ) -> None:
     """Check every link of the chain in FOLDER.
@@ -232,31 +236,27 @@ def verify_chain_command(
     """
     import json
 
-    from agent_forge.evidence.chain import verify_chain
-    from agent_forge.evidence.keys import load_public_key
+    from agent_forge.evidence.check import EXIT_USAGE, ChainRequest, check_chain
     from agent_forge.evidence.statement import EvidenceError
 
+    request = ChainRequest(folder, list(keys), list(approver_keys), require_approval)
     try:
-        if not keys:
-            msg = "A chain needs at least one --key."
-            raise EvidenceError(msg)
-        outcome = verify_chain(
-            {path.name: _read(path) for path in sorted(folder.iterdir()) if path.is_file()},
-            [load_public_key(_read(path)) for path in keys],
-            approver_keys=[load_public_key(_read(path)) for path in approver_keys],
-            require_approval=require_approval,
-        )
+        checked = check_chain(request, prefer_binary=not builtin)
     except EvidenceError as exc:
         err_console.print(f"[red]Cannot verify:[/red] {escape(str(exc))}")
-        raise SystemExit(2) from exc
+        raise SystemExit(EXIT_USAGE) from exc
+    result = checked.result
     if output_format == "json":
-        click.echo(json.dumps(outcome.to_dict(), indent=2))
+        click.echo(json.dumps(result, indent=2))
     else:
-        for link in outcome.links:
+        for link in result.get("links") or []:
             click.echo(f"ok   {link['name']}: {link['detail']}")
-        if outcome.verified:
-            click.echo(f"VERIFIED: {outcome.detail}")
+        if result.get("verified"):
+            click.echo(f"VERIFIED: {result.get('detail')} (verifier: {checked.verifier})")
         else:
-            click.echo(f"FAIL {outcome.link}: {outcome.detail}")
-            click.echo(f"NOT VERIFIED ({outcome.reason}): link {outcome.link}")
-    raise SystemExit(0 if outcome.verified else 1)
+            click.echo(f"FAIL {result.get('link')}: {result.get('detail')}")
+            click.echo(
+                f"NOT VERIFIED ({result.get('reason')}): link {result.get('link')} "
+                f"(verifier: {checked.verifier})"
+            )
+    raise SystemExit(checked.exit_code)

@@ -8,7 +8,7 @@ A chain proves that a spec, a run, its approvals and its decision records belong
 
 - `agent-forge evidence approve` signs a person's approval or rejection of one [signed run report](signed-evidence.md).
 - `agent-forge evidence chain` copies the run, its [approved spec](change-specs.md), approvals and [decision records](software-factory.md) into one folder and signs their digests.
-- `agent-forge evidence verify-chain` checks every link offline and names the first one that fails.
+- `agent-forge evidence verify-chain` checks every link offline and names the first one that fails. So does `forge-verify`, the Go binary, given the folder.
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ flowchart LR
 
 ## Where it runs
 
-The terminal, on any machine with the files and the public keys. Install the signing extra: `pip install 'agent-forge[evidence]'`. Studio, the SDK and the hosted service do not build chains yet, and `forge-verify` does not read them yet.
+The terminal, on any machine with the files and the public keys. Install the signing extra: `pip install 'agent-forge[evidence]'`. To verify without Python, in CI for example, use [`forge-verify`](../../tools/forge-verify/README.md) or the [GitHub Action](signed-evidence.md#how-to-use-it). Studio, the SDK and the hosted service do not build chains yet.
 
 ## How to use it
 
@@ -70,6 +70,23 @@ Prerequisite: a run report signed with a key, such as `out/run.json.intoto.jsonl
 
 Exit codes: 0 verified, 1 not verified, 2 the input cannot be checked. `--format json` prints the [result](../attestations/change-chain-v1.md#result).
 
+`verify-chain` runs `forge-verify` when it is installed, and the built-in Python verifier otherwise or with `--builtin`. Both follow the same order and return the same reason and link. The binary takes the same flags:
+
+```bash
+forge-verify --key evidence.pub --approver-key dana.pub --require-approval out/run.json.chain
+```
+
+In a workflow:
+
+```yaml
+- uses: akoita/agent-forge/.github/actions/verify-evidence@<release tag or commit>
+  with:
+    evidence: out/run.json.chain
+    public-key: evidence.pub
+    approver-key: dana.pub
+    require-approval: "true"
+```
+
 | If it says | Meaning | What to do |
 | --- | --- | --- |
 | `chain_invalid`, link `chain` | The chain file is damaged or no `--key` signed it | Check you have the signer's public key |
@@ -84,14 +101,19 @@ Exit codes: 0 verified, 1 not verified, 2 the input cannot be checked. `--format
 ## How to test it
 
 ```bash
-pytest tests/unit/test_evidence_chain.py -v
+pytest tests/unit/test_evidence_chain.py tests/unit/test_verify_evidence.py -v
+(cd tools/forge-verify && go test ./...)
 ```
+
+Both verifiers read the 27 shared cases in `tests/fixtures/evidence/chain_vectors.json`. Regenerate them with `python scripts/gen_chain_vectors.py`; the output is the same on every run.
 
 ## Surfaces
 
 | Surface | Entry point | Purpose |
 | --- | --- | --- |
 | CLI | `agent-forge evidence approve`, `chain`, `verify-chain` | Sign an approval, build, verify |
+| Binary | `forge-verify <folder>` with `--approver-key`, `--require-approval` | Verify without Python |
+| GitHub Action | `.github/actions/verify-evidence` with `approver-key`, `require-approval` | Verify in a workflow |
 | Python | `agent_forge.evidence.chain` (`build_approval`, `build_chain`, `verify_chain`) | The same, on bytes |
 
 ## Limits

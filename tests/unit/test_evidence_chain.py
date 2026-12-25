@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import pytest
 from click.testing import CliRunner
@@ -23,12 +24,10 @@ from agent_forge.evidence.chain import (
     build_chain,
     verify_chain,
 )
+from agent_forge.evidence.check import VERIFIER_ENV, ChainRequest, check_chain_in_python
 from agent_forge.evidence.keys import PrivateKey, generate_private_key, private_key_pem
 from agent_forge.evidence.signing import sign_report
 from agent_forge.evidence.statement import EvidenceError, statement_bytes
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 PATCH = "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-a\n+b\n"
 SPEC_BODY = """
@@ -254,8 +253,9 @@ def test_approval_needs_a_name_and_a_known_decision(signer: PrivateKey) -> None:
 
 
 def test_cli_approve_chain_and_verify(
-    tmp_path: Path, signer: PrivateKey, approver: PrivateKey
+    tmp_path: Path, signer: PrivateKey, approver: PrivateKey, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv(VERIFIER_ENV, str(tmp_path / "missing"))
     for name, key in (("signer", signer), ("dana", approver)):
         (tmp_path / f"{name}.key").write_bytes(private_key_pem(key))
         (tmp_path / f"{name}.pub").write_bytes(key.public_key().to_pem())
@@ -303,7 +303,7 @@ def test_cli_approve_chain_and_verify(
     ]
     done = runner.invoke(evidence_group, args)
     assert done.exit_code == 0, done.output
-    assert "VERIFIED: 4 links hold." in done.output
+    assert "VERIFIED: 4 links hold. (verifier: python)" in done.output
 
     (folder / SPEC_FILE).write_bytes(spec + b"\n")
     done = runner.invoke(evidence_group, [*args, "--format", "json"])
@@ -315,3 +315,54 @@ def test_cli_approve_chain_and_verify(
     assert done.exit_code == 2
     done = runner.invoke(evidence_group, ["chain", str(run), "--key", str(tmp_path / "signer.key")])
     assert done.exit_code == 1  # the run used a spec, and the folder exists
+
+
+VECTORS = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "evidence"
+CHAIN_CASES: list[dict[str, Any]] = json.loads((VECTORS / "chain_vectors.json").read_text())[
+    "cases"
+]
+
+
+def _chain_request(case: dict[str, Any]) -> ChainRequest:
+    return ChainRequest(
+        folder=VECTORS / case["folder"],
+        keys=[VECTORS / key for key in case["keys"]],
+        approver_keys=[VECTORS / key for key in case["approver_keys"]],
+        require_approval=case["require_approval"],
+    )
+
+
+@pytest.mark.parametrize("case", CHAIN_CASES, ids=lambda c: c["name"])
+def test_shared_chain_vectors(case: dict[str, Any]) -> None:
+    result = check_chain_in_python(_chain_request(case)).result
+    assert (result["reason"], result["link"]) == (case["expected_reason"], case["expected_link"])
+    assert result["verified"] is (case["expected_reason"] == "verified")
+
+
+def test_chain_vectors_are_current(tmp_path: Path) -> None:
+    """The committed vectors are what ``scripts/gen_chain_vectors.py`` writes."""
+    import importlib.util
+    import sys
+
+    scripts = VECTORS.parents[2] / "scripts"
+    sys.path.insert(0, str(scripts))
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "gen_chain_vectors", scripts / "gen_chain_vectors.py"
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.write(tmp_path)
+    finally:
+        sys.path.remove(str(scripts))
+    assert (tmp_path / "chain_vectors.json").read_bytes() == (
+        VECTORS / "chain_vectors.json"
+    ).read_bytes()
+    written = sorted(
+        p.relative_to(tmp_path) for p in (tmp_path / "chains").rglob("*") if p.is_file()
+    )
+    kept = sorted(p.relative_to(VECTORS) for p in (VECTORS / "chains").rglob("*") if p.is_file())
+    assert written == kept
+    for rel in written:
+        assert (tmp_path / rel).read_bytes() == (VECTORS / rel).read_bytes(), rel
