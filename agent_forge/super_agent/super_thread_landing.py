@@ -6,6 +6,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.agent.command_names import NAMED_LIKE_COMMAND_KEY, NamedLikeCommand
 from agent_forge.connections import ConnectionSetupError
 from agent_forge.connections.github_sign_in import SignInSource, sign_in, sign_in_offer
 from agent_forge.orchestration.super_agent import (
@@ -417,6 +418,25 @@ class ThreadLandingMixin(_ThreadServiceState):
             return await asyncio.to_thread(_read)
         except ApplyError as exc:
             raise ThreadError(str(exc)) from exc
+
+    async def held_for_person(self, root: Path, ticket_ids: Sequence[str]) -> list[str]:
+        """Say, for each of these threads that waits for a person to look, what it adds.
+
+        A thread waits when its check listed new files named like a word of its
+        check command, or could not list them.
+        """
+
+        def _read() -> list[str]:
+            ledger = self._load(root)
+            held: list[str] = []
+            for ticket_id in ticket_ids:
+                record = self._get(ledger, ticket_id).metadata.get(NAMED_LIKE_COMMAND_KEY)
+                alike = NamedLikeCommand.from_record(record or None)
+                if alike is not None and alike.waits_for_person:
+                    held.append(f"{ticket_id}: {alike.summary()}")
+            return held
+
+        return await asyncio.to_thread(_read)
 
     @acts_on_threads
     async def resolve_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:

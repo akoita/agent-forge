@@ -19,6 +19,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.agent.command_names import NAMED_LIKE_COMMAND_KEY, NamedLikeCommand
 from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import load_config
 from agent_forge.error_catalog import describe_error, strip_cli_advice
@@ -1266,6 +1267,10 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             policy = "apply_one" if policy == "merge" else "ask"
         if policy == "apply" and not passed_its_check(ticket):
             rt.add("state", "Waits for you: only work that passed its check applies by itself")
+            return "ask"
+        alike = NamedLikeCommand.from_record(ticket.metadata.get(NAMED_LIKE_COMMAND_KEY) or None)
+        if policy not in ("ask", "pull_request") and alike is not None and alike.waits_for_person:
+            rt.add("state", "Waits for you: it adds files named like a word of its check command")
             return "ask"
         if policy not in ("ask", "pull_request") and check_timed_out(ticket):
             rt.add("state", "Waits for you: its check did not finish in time")

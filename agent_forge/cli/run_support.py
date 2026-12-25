@@ -795,6 +795,8 @@ def _add_verification_rows(table: Any, run: Any) -> None:
     if verification.spec is not None:
         for label, text in verification.spec.summary():
             table.add_row(label, text)
+    if verification.named_like_command:
+        table.add_row("Look before you trust", escape(verification.named_like_command.summary()))
     if verification.patch:
         table.add_row("Patch", "saved (path below)")
     if verification.artifacts:

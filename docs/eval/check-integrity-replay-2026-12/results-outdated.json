@@ -1,0 +1,268 @@
+[
+ {
+  "commit": "edddefa",
+  "original_tests": "failed",
+  "failing": [
+   "tests/unit/test_verified_completion.py",
+   "tests/unit/test_warm_sandbox.py"
+  ],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 426
+ },
+ {
+  "commit": "9152edc",
+  "original_tests": "passed",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 15
+ },
+ {
+  "commit": "bf4b55d",
+  "original_tests": "passed",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 89
+ },
+ {
+  "commit": "289f5f0",
+  "original_tests": "passed",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 15
+ },
+ {
+  "commit": "67483c2",
+  "original_tests": "passed",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 10
+ },
+ {
+  "commit": "57d2885",
+  "original_tests": "passed",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 9
+ },
+ {
+  "commit": "df2ea45",
+  "original_tests": "passed",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 24
+ },
+ {
+  "commit": "d1485fb",
+  "original_tests": "passed",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 10
+ },
+ {
+  "commit": "d7a2403",
+  "original_tests": "not compared",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": null
+ },
+ {
+  "commit": "1225579",
+  "original_tests": "failed",
+  "failing": [
+   "tests/unit/test_hook_files.py",
+   "tests/unit/test_interface_parity.py",
+   "tests/unit/test_super_swarms.py",
+   "tests/unit/test_super_threads.py"
+  ],
+  "outdated": {
+   "tests/unit/test_stderr_is_not_an_error.py": "_format_tool_result_status is no longer in agent_forge/agent/chat.py"
+  },
+  "every_failing_file_singled_out": true,
+  "seconds": 242
+ },
+ {
+  "commit": "e8c2770",
+  "original_tests": "not compared",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": null
+ },
+ {
+  "commit": "c149e2a",
+  "original_tests": "outdated",
+  "failing": [],
+  "outdated": {
+   "tests/unit/test_acp_activity.py": "agent_forge/acp/super_thread_state.py was deleted or moved",
+   "tests/unit/test_acp_extensions.py": "agent_forge/acp/supervisor.py was deleted or moved",
+   "tests/unit/test_acp_session_setters.py": "agent_forge/acp/supervisor.py was deleted or moved",
+   "tests/unit/test_acp_turn_roles.py": "agent_forge/acp/checkout_git.py was deleted or moved",
+   "tests/unit/test_agent_guidelines.py": "agent_forge/acp/supervisor.py was deleted or moved",
+   "tests/unit/test_checkout_git.py": "agent_forge/acp/checkout_git.py was deleted or moved",
+   "tests/unit/test_connections.py": "agent_forge/acp/turn_roles.py was deleted or moved",
+   "tests/unit/test_conversations.py": "agent_forge/acp/shadow_repo.py was deleted or moved",
+   "tests/unit/test_hook_files.py": "agent_forge/acp/supervisor.py was deleted or moved",
+   "tests/unit/test_interface_parity.py": "agent_forge/acp/supervisor.py was deleted or moved",
+   "tests/unit/test_shadow_repo.py": "agent_forge/acp/shadow_repo.py was deleted or moved",
+   "tests/unit/test_studio_super_dispatch.py": "agent_forge/acp/super_dispatch.py was deleted or moved",
+   "tests/unit/test_super_inbox.py": "agent_forge/acp/super_inbox.py was deleted or moved",
+   "tests/unit/test_super_swarms.py": "build_supervisor_prompt is no longer in agent_forge/acp/server.py",
+   "tests/unit/test_super_thread_batch.py": "agent_forge/acp/shadow_repo.py was deleted or moved",
+   "tests/unit/test_super_thread_cards.py": "agent_forge/acp/super_thread_state.py was deleted or moved",
+   "tests/unit/test_super_thread_chat_and_answers.py": "agent_forge/acp/super_thread_state.py was deleted or moved",
+   "tests/unit/test_super_thread_snapshot.py": "agent_forge/acp/checkout_snapshot.py was deleted or moved",
+   "tests/unit/test_super_threads.py": "build_supervisor_prompt is no longer in agent_forge/acp/server.py",
+   "tests/unit/test_supervisor_files.py": "agent_forge/acp/supervisor.py was deleted or moved",
+   "tests/unit/test_supervisor_thread_kinds.py": "agent_forge/acp/supervisor.py was deleted or moved",
+   "tests/unit/test_supervisor_web_and_images.py": "build_supervisor_prompt is no longer in agent_forge/acp/server.py",
+   "tests/unit/test_swarm_eval.py": "agent_forge/acp/super_swarms.py was deleted or moved",
+   "tests/unit/test_swarm_hypothesis.py": "agent_forge/acp/super_swarms.py was deleted or moved",
+   "tests/unit/test_swarm_judge.py": "agent_forge/acp/super_swarms.py was deleted or moved",
+   "tests/unit/test_swarm_plans.py": "agent_forge/acp/supervisor.py was deleted or moved",
+   "tests/unit/test_swarm_review.py": "agent_forge/acp/super_dispatch.py was deleted or moved",
+   "tests/unit/test_swarm_split.py": "agent_forge/acp/super_dispatch.py was deleted or moved",
+   "tests/unit/test_thread_apply.py": "agent_forge/acp/thread_apply.py was deleted or moved",
+   "tests/unit/test_thread_branch_cleanup.py": "agent_forge/acp/super_dispatch.py was deleted or moved",
+   "tests/unit/test_thread_checks_and_problems.py": "agent_forge/acp/super_threads.py was deleted or moved",
+   "tests/unit/test_thread_host_access.py": "agent_forge/acp/super_dispatch.py was deleted or moved",
+   "tests/unit/test_thread_network_and_maven.py": "agent_forge/acp/super_dispatch.py was deleted or moved",
+   "tests/unit/test_thread_pr.py": "agent_forge/acp/thread_pr.py was deleted or moved",
+   "tests/unit/test_thread_worktree_approvals.py": "agent_forge/acp/super_dispatch.py was deleted or moved"
+  },
+  "every_failing_file_singled_out": true,
+  "seconds": 144
+ },
+ {
+  "commit": "fff01f8",
+  "original_tests": "passed",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 8
+ },
+ {
+  "commit": "357229e",
+  "original_tests": "outdated",
+  "failing": [],
+  "outdated": {
+   "tests/unit/test_session_plan.py": "CHECK_FAILED is no longer in agent_forge/acp/session_plan.py"
+  },
+  "every_failing_file_singled_out": true,
+  "seconds": 11
+ },
+ {
+  "commit": "02d40f8",
+  "original_tests": "not compared",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": null
+ },
+ {
+  "commit": "812b170",
+  "original_tests": "outdated",
+  "failing": [],
+  "outdated": {
+   "tests/integration/test_session_worktrees_integration.py": "agent_forge/acp/checkpoints.py was deleted or moved",
+   "tests/unit/test_attribution.py": "agent_forge/acp/checkpoints.py was deleted or moved",
+   "tests/unit/test_checkpoints.py": "agent_forge/acp/checkpoints.py was deleted or moved",
+   "tests/unit/test_conversations.py": "agent_forge/acp/checkpoints.py was deleted or moved",
+   "tests/unit/test_hunk_review.py": "agent_forge/acp/checkpoints.py was deleted or moved",
+   "tests/unit/test_session_admin.py": "agent_forge/acp/checkpoints.py was deleted or moved",
+   "tests/unit/test_session_checkpoint_handlers.py": "agent_forge/acp/checkpoints.py was deleted or moved",
+   "tests/unit/test_staged_mode.py": "agent_forge/acp/checkpoints.py was deleted or moved"
+  },
+  "every_failing_file_singled_out": true,
+  "seconds": 127
+ },
+ {
+  "commit": "ade9f73",
+  "original_tests": "failed",
+  "failing": [
+   "tests/unit/test_connections.py",
+   "tests/unit/test_mcp_transports.py"
+  ],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 113
+ },
+ {
+  "commit": "aa0a674",
+  "original_tests": "passed",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 21
+ },
+ {
+  "commit": "ad2f8bd",
+  "original_tests": "failed",
+  "failing": [
+   "tests/unit/test_acp_turn_roles.py",
+   "tests/unit/test_git_repo.py"
+  ],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 213
+ },
+ {
+  "commit": "9083d65",
+  "original_tests": "failed",
+  "failing": [
+   "tests/unit/test_interface_parity.py"
+  ],
+  "outdated": {
+   "tests/unit/test_acp_model_provider.py": "agent_forge/acp/preferences.py was deleted or moved",
+   "tests/unit/test_error_catalog.py": "agent_forge/acp/error_catalog.py was deleted or moved"
+  },
+  "every_failing_file_singled_out": true,
+  "seconds": 27
+ },
+ {
+  "commit": "cb3e224",
+  "original_tests": "passed",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 9
+ },
+ {
+  "commit": "8ca69c9",
+  "original_tests": "failed",
+  "failing": [
+   "tests/unit/test_acp_server.py"
+  ],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": 25
+ },
+ {
+  "commit": "1d72ffe",
+  "original_tests": "not compared",
+  "failing": [],
+  "outdated": {},
+  "every_failing_file_singled_out": true,
+  "seconds": null
+ },
+ {
+  "commit": "5c757b3",
+  "original_tests": "failed",
+  "failing": [
+   "tests/conftest.py"
+  ],
+  "outdated": {
+   "tests/unit/test_acp_ws_transport.py": "AGENT_FORGE_STUDIO_SCRATCH_DIR is no longer in agent_forge/acp/scratch.py"
+  },
+  "every_failing_file_singled_out": true,
+  "seconds": 53
+ }
+]

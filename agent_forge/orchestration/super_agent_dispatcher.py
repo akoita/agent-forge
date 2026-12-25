@@ -138,6 +138,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
         allow_worker_remediation: bool = False,
         thread_network: str = "off",
         lanes: LanePolicy | None = None,
+        hold_listed_changes: bool = True,
     ) -> None:
         if max_concurrent_workers < 1:
             msg = "max_concurrent_workers must be >= 1"
@@ -163,6 +164,8 @@ class SuperAgentDispatcher(KeptWorkMixin):
         self._target_branch = target_branch
         self._auto_integrate = auto_integrate
         self.lanes = lanes
+        # Off where nobody can answer: the change is then only named in the result.
+        self.hold_listed_changes = hold_listed_changes
         # A callable is read at check time, so a command saved mid-run still applies.
         self._verify_source = verify_command
         self._sandbox_config = sandbox_config
@@ -947,6 +950,10 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 )
                 continue
 
+            held = await self._hold_redone(conflict_ticket, rem_run_id, finalized, verification)
+            if held is not None:
+                last_result = replace(held, target_branch=initial_result.target_branch)
+                break
             rem_integration = await self.worktree_manager.integrate(
                 rem_run_id,
                 target_branch=self._target_branch,
