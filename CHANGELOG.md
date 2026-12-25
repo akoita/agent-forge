@@ -4,13 +4,10 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
-Version 0.25.0 was tagged but never published: its release run stopped on the fault fixed here. This version carries everything listed under 0.25.0.
+## [0.25.1] - 2026-12-25
 
-### Fixed
+Version 0.25.0 was tagged but never published: its release run stopped on a fault that is fixed here, so this is the first release after 0.24.5.
 
-- **Leaving a terminal chat no longer hangs on Python 3.11** when it was following Super-Agent threads. The wait for thread news now stops as soon as the chat closes.
-
-## [0.25.0] - 2026-12-24
 
 ### Added
 - **Signed run reports ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge evidence sign` signs a verified run's report as an in-toto statement in a DSSE envelope, with a local key (`agent-forge evidence keygen`) or keylessly through Sigstore in CI. Set `signing` under `[evidence]` to sign every run saved with `--report-file`. Needs `pip install 'agent-forge[evidence]'`. See [signed run evidence](docs/features/signed-evidence.md).
@@ -41,6 +38,7 @@ Version 0.25.0 was tagged but never published: its release run stopped on the fa
 
 ### Fixed
 
+- **Leaving a terminal chat no longer hangs on Python 3.11** when it was following Super-Agent threads. The wait for thread news now stops as soon as the chat closes.
 - **A failed check no longer throws a thread's work away ([guide](docs/guide/super-agent.md#when-the-check-fails)):** the thread keeps its change, which cannot land until its check passes. **Check again** runs only the check, with no model call. **Try to fix**, or a message, continues from the change. In the terminal, use `/threads <id> check`.
 - **Queued threads ([guide](docs/guide/super-agent.md#when-a-thread-is-queued)):** a queued thread now offers **Let it run**, as its card says. Asked to start one, the Super-Agent starts it, with your approval, instead of cancelling it and creating another. After a restart, a thread that was queued waits for you and no longer starts by surprise.
 - Agents are told that the sandbox's temporary folder may be emptied after each command, so they keep logs elsewhere.
