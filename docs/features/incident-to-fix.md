@@ -30,7 +30,9 @@ flowchart TD
   D -->|yes| R[Sent back]
   D -->|no| N{Adds a test file?}
   N -->|no| R
-  N -->|yes| P{New tests name a file the change adds?}
+  N -->|yes| S{Adds another file among the tests?}
+  S -->|yes| H
+  S -->|no| P{New tests name a file the change adds?}
   P -->|yes| H[Not checked: waits for you]
   P -->|no| B{Check passes on the code as it is?}
   B -->|no| X[Fails: the check was already red]
@@ -57,9 +59,12 @@ A file the change adds whose **name** matches a test file pattern: `test_*`, `*_
 
 Add your project's pattern with `test_paths` under `[verify]`, for example `test_paths = ["checks/check_*.py"]`. Only a pattern that ends in a file-name pattern counts here.
 
-## When new tests name a new file
+## When a change waits for you
 
-The middle run adds only the new tests. If one of them names another file the change adds, it would fail only because that file is missing. Such a change is not checked: it is kept as **ready, not checked** and waits for your review.
+The middle run adds only the new tests, on a fresh checkout of the code as it is. Two kinds of change cannot be judged that way. They are kept as **ready, not checked** and wait for your review:
+
+- **A new test names another file the change adds.** It would fail only because that file is missing.
+- **The change adds a file among the tests that is not a test by its name**, for example a shared set-up file in `tests/`.
 
 A file is named by its path, with or without its extension, by that path written with dots, or by its bare name as a whole word.
 
@@ -72,7 +77,7 @@ A file is named by its path, with or without its extension, by that path written
 | `This change adds no test` | The worker retries. If your tests have other names, add the pattern to `test_paths` under `[verify]`. |
 | `The check still passes with them on the code as it is` | The worker retries. After its retries the ticket waits for you: the report may not be reproducible from the issue text. |
 | `This change edits or deletes existing tests` | The worker retries. To accept such a fix yourself, set `allow_check_changes = true` under `[verify]` in your own `config.toml` and check again. |
-| `Not checked: they name files that this change also adds` | Read the diff, then merge or discard it yourself. |
+| `Not checked: they name files that this change also adds` or `also adds files among the tests` | Read the diff, then merge or discard it yourself. |
 
 ## Where the code is
 

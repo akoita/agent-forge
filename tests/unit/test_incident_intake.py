@@ -38,6 +38,7 @@ from agent_forge.orchestration.super_agent_work import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 REPO = "acme/app"
@@ -95,6 +96,7 @@ async def _check(
     mode: str = TEST_FIRST,
     rules: VerifySettings | None = None,
     command: str = CHECK,
+    executable: Sequence[str] = (),
 ) -> TicketVerificationResult:
     base = _git(project, "rev-parse", "HEAD").strip()
     for rel, content in files.items():
@@ -103,6 +105,8 @@ async def _check(
         else:
             (project / rel).parent.mkdir(parents=True, exist_ok=True)
             (project / rel).write_text(content)
+    for rel in executable:
+        (project / rel).chmod(0o755)
     _git(project, "add", "--all")
     patch = _git(project, "diff", "--cached", "--binary", base)
     _git(project, "reset", "-q", "--hard")
@@ -169,6 +173,33 @@ class TestTestFirst:
         result = await _check(project, {"calc.py": FIXED, "tests/empty_mean.py": NEW_TEST})
 
         assert not result.passed and "adds no test" in result.summary
+
+    async def test_a_new_file_among_the_tests_that_is_no_test_waits_for_a_person(
+        self, project: Path
+    ) -> None:
+        result = await _check(project, {**INCIDENT_FIX, "tests/shared_setup.py": "x = 1\n"})
+
+        assert (result.passed, result.reason) == (False, "no_verifier")
+        assert result.summary.startswith("New tests: tests/test_empty_mean.py. Not checked")
+        assert "tests/shared_setup.py" in result.summary
+
+    async def test_the_two_runs_on_todays_code_do_not_share_a_folder(self, project: Path) -> None:
+        # The check leaves a file behind, and fails when it finds one. In a shared
+        # folder the second run would fail for that, and pass for a failing test.
+        command = f"test ! -e left_behind && touch left_behind && {CHECK}"
+        harmless = {"calc.py": FIXED, "tests/test_more.py": OLD_TEST.replace("MeanTest", "More")}
+        result = await _check(project, harmless, command=command)
+
+        assert (result.passed, result.reason) == (False, "check_failed")
+        assert "still passes" in result.summary
+
+    async def test_a_new_test_keeps_its_mode(self, project: Path) -> None:
+        script = "#!/bin/sh\npython3 -c 'from calc import mean; mean([])'\n"
+        change = {"calc.py": FIXED, "checks/test_empty.sh": script}
+        command = f"{CHECK} && (test ! -e checks/test_empty.sh || ./checks/test_empty.sh)"
+        result = await _check(project, change, command=command, executable=["checks/test_empty.sh"])
+
+        assert (result.passed, result.reason) == (True, "verified")
 
     async def test_the_users_file_name_patterns_count_as_tests(self, project: Path) -> None:
         elsewhere = {"calc.py": FIXED, "checks/check_empty.py": NEW_TEST}

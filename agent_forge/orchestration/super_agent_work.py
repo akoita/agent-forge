@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -877,18 +878,22 @@ async def _test_first(
             return GuardVerdict(False, f"The new test {rel} is not a regular file.", "check_failed")
         texts[rel] = source.read_text(encoding="utf-8", errors="replace")
 
-    async def _base() -> TicketVerificationResult:
-        failure = await _checkout_revision(candidate.repo_root, candidate.base_revision, base)
+    async def _on_base(folder: Path, tests: Sequence[str] = ()) -> TicketVerificationResult:
+        # Each run gets a checkout of its own, so nothing one run leaves reaches the other.
+        failure = await _checkout_revision(candidate.repo_root, candidate.base_revision, folder)
         if failure is not None:
             return failure
-        return await candidate.run(base, candidate.command, candidate.limit)
+        for rel in tests:
+            target = folder / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(checkout / rel, target, follow_symlinks=False)  # bytes and mode
+        return await candidate.run(folder, candidate.command, candidate.limit)
+
+    async def _base() -> TicketVerificationResult:
+        return await _on_base(base)
 
     async def _with_tests(tests: list[str]) -> TicketVerificationResult:
-        for rel in tests:
-            target = base / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(texts[rel], encoding="utf-8")
-        return await candidate.run(base, candidate.command, candidate.limit)
+        return await _on_base(checkout.parent / "base-with-tests", tests)
 
     return await new_tests_fail_first(
         changed, rules, texts, _base, _with_tests, timed_out_reason=CHECK_TIMED_OUT_REASON

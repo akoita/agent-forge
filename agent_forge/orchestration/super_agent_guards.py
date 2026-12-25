@@ -218,6 +218,18 @@ def new_tests(changed: dict[str, str], rules: VerifySettings | None) -> list[str
     )
 
 
+def support_additions(
+    changed: dict[str, str], tests: list[str], rules: VerifySettings | None
+) -> list[str]:
+    """Return the files the change adds among the tests that are not new tests.
+
+    Such a file sits in a tests folder, or a folder named like a test, without
+    a test file name: the tests may load it without naming it.
+    """
+    added = [path for path, status in changed.items() if status == "A" and path not in tests]
+    return match_paths(added, [*DEFAULT_TEST_PATHS, *(rules.test_paths if rules else [])])
+
+
 def named_additions(
     texts: Mapping[str, str], changed: dict[str, str], tests: list[str]
 ) -> list[str]:
@@ -252,10 +264,13 @@ async def new_tests_fail_first(
 
     The verdict passes when the change adds at least one test file, the check
     passes on the code as it is, and it runs to its end and fails once only
-    the new test files are added. The caller then runs the check on the whole
-    change. A run stopped at its time limit, or one that could not start, says
-    nothing. A change whose new tests name another file it adds is not judged:
-    it waits for a person.
+    the new test files are added. Both runs start from a checkout of their own.
+    The caller then runs the check on the whole change.
+
+    A run stopped at its time limit, or one that could not start, says nothing.
+    A change whose new tests name another file it adds, or that adds a file
+    among the tests that is not a test by its name, is not judged: it waits
+    for a person.
 
     Args:
         changed: Each path the change touches, with its git status letter.
@@ -275,6 +290,15 @@ async def new_tests_fail_first(
             "check_failed",
         )
     listed = ", ".join(tests)
+    support = support_additions(changed, tests, rules)
+    if support:
+        return GuardVerdict(
+            False,
+            f"New tests: {listed}. Not checked: this change also adds files among the tests "
+            f"that are not tests by their name ({', '.join(support)}). "
+            "Review the diff before you merge it.",
+            WAITS_FOR_PERSON,
+        )
     named = named_additions(texts, changed, tests)
     if named:
         return GuardVerdict(
