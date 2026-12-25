@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_forge.eval.sandbox_diff import launchers
+from agent_forge.host_programs import program_path
 from agent_forge.sandbox.base import SandboxConfig
 
 if TYPE_CHECKING:
@@ -82,7 +83,7 @@ def _project(folder: Path) -> str:
     (folder / "src").mkdir()
     for index in range(20):
         (folder / "src" / f"module_{index}.py").write_text("VALUE = 1\n", encoding="utf-8")
-    subprocess.run(["git", "init", "-q", str(folder)], check=True)  # noqa: S603, S607 - fixed argv
+    subprocess.run([program_path("git"), "init", "-q", str(folder)], check=True)  # noqa: S603
     return str(folder)
 
 
