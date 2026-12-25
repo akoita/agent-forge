@@ -51,6 +51,18 @@ agent-forge merged
 
 [What counts](review-and-undo.md#see-what-you-kept) is the same as in Studio.
 
+## Check a release against its plan
+
+Before a release, you can write down what will show that it did its job, in a [Release record](../features/software-factory.md). After the release, let Agent Forge read those signals on the published package:
+
+```bash
+agent-forge release-review docs/product/release-0.26.0.md --gather --write
+```
+
+Expected result: one line per signal with `Meets`, `Misses`, `Not enough evidence` or `Pending`, then a proposal: keep, adjust, roll back, or wait. You decide, and write the decision in the record.
+
+If a command must download from a site that is not a package registry, add `--allow-host` with that site's name. [How signals are written and judged](../features/release-review.md).
+
 ## Let it finish a task alone
 
 `run` does one task on a copy, then runs your check. Your files do not change until you apply the result.
