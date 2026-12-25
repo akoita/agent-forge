@@ -6,6 +6,10 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Added
 - **A turn stops after repeated refusals ([guide](docs/guide/stay-in-control.md)):** after 3 refused actions in a row, or 20 in one turn, the agent stops and says why, instead of trying other ways. Calls made inside Code Mode are not counted yet.
+- **Review a release against its plan ([guide](docs/guide/terminal.md#check-a-release-against-its-plan)):** `agent-forge release-review` reads a frozen Release record, runs each signal's command in a sandbox on the published package with `--gather`, fills in the results with `--write`, and proposes keep, adjust or roll back. A plan edited after it was frozen, or a command that does not name the released version, never counts as a pass. See [release review](docs/features/release-review.md).
+
+### Fixed
+- **Typed commands are checked:** text an agent types into a running terminal session is checked like any other command.
 
 ## [0.25.3] - 2026-12-25
 

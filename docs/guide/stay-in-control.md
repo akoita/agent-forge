@@ -8,6 +8,7 @@ Choose what the agent may do alone, and answer when it asks.
 - The sandbox has no internet until it is allowed.
 - Your keys never enter the sandbox.
 - It asks before each change in a [connected service](connect-services.md), at every level.
+- A command it types into a running shell is checked like any other command.
 
 ## Pick an access level
 
