@@ -154,7 +154,7 @@ describe("turn receipt", () => {
 
   it("says when nothing was verified or changed", () => {
     const md = receiptMarkdown({ ...parseReceipt(meta)!, files: [], commands: [], verification: null });
-    expect(md).toContain("No file changes.");
+    expect(md).toContain("No file was edited with the file tools.");
     expect(md).toContain("Not run in this turn.");
   });
 });

@@ -10,6 +10,8 @@ Let the agent read and write in GitHub or another service. It asks before every 
 
 The agent works only in the GitHub repository of the open project.
 
+One sign-in does both jobs: the agent's work on GitHub, and **Open PR** on a finished thread. If you signed in from **Open PR** first, **Connect** does not ask for a token again.
+
 ## Approve what it sends
 
 Before each change, Studio shows everything that would be sent. Read it, then choose **Send** or **Don't send**. No access level skips this.
@@ -27,6 +29,6 @@ You choose which actions only read and may run at once. All others ask. Connect 
 
 ## Disconnect
 
-On the service's card, choose **Remove**. Its sign-in is deleted from your computer. Also delete the token on the service's own website.
+On the service's card, choose **Remove**. Its sign-in is deleted from your computer. For GitHub, **Open PR** then asks you to sign in again. Also delete the token on the service's own website.
 
 [Connections in detail](../features/connections.md) covers the terminal commands, limits and error messages.

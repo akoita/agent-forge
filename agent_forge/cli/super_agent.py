@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import click
+from rich.markup import escape
 from rich.table import Table
 
 from agent_forge.config import ForgeConfig, load_config
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
     from typing import Literal
 
 from agent_forge.cli._console import console, err_console
-from agent_forge.cli.run_support import _build_approval_gate, _build_cli_overrides
+from agent_forge.cli.run_support import _build_approval_gate, _build_cli_overrides, _load_spec
 
 # ---------------------------------------------------------------------------
 # super
@@ -90,6 +91,18 @@ def _render_super_tickets_table(tickets: list[dict[str, Any]], title: str) -> No
             )
 
 
+def _render_spec(report: dict[str, Any] | None) -> None:
+    """Print how each ticket did against the approved spec, and what a person checks."""
+    if report is None:
+        return
+    lines = [
+        f"{ticket_id} {line}" for ticket_id, found in report["tickets"].items() for line in found
+    ]
+    lines += [f"Check by hand: {item['id']}: {item['requirement']}" for item in report["by_hand"]]
+    for line in lines or [f"Spec: {report['title']} ({report['digest'][:12]})"]:
+        console.print(line, soft_wrap=True, markup=False)
+
+
 @click.group("super")
 def super_group() -> None:
     """Orchestrate multi-ticket project inputs via the Super-Agent engine."""
@@ -121,6 +134,19 @@ def super_group() -> None:
     "--verify-command",
     default=None,
     help="Check that proves the work, for example 'python -m pytest -q'.",
+)
+@click.option(
+    "--spec",
+    "spec_file",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="An approved change spec. Every ticket is held to its acceptance checks.",
+)
+@click.option(
+    "--spec-digest",
+    default=None,
+    metavar="SHA256",
+    help="The digest you approved. Nothing is planned if --spec has another one.",
 )
 @click.option(
     "--auto-integrate/--no-auto-integrate",
@@ -162,6 +188,8 @@ def super_run(
     admission_mode: str | None,
     max_workers: int | None,
     verify_command: str | None,
+    spec_file: Path | None,
+    spec_digest: str | None,
     auto_integrate: bool | None,
     plan_only: bool,
     idempotency_key: str | None,
@@ -172,6 +200,7 @@ def super_run(
     output_format: str,
 ) -> None:
     """Split a project prompt into tickets and work on them in parallel worktrees."""
+    from agent_forge.git_freshness import check_branch
     from agent_forge.orchestration.event_stream import JournalEventSink
     from agent_forge.orchestration.events import EventBus
     from agent_forge.orchestration.folder_lock import holding_folder
@@ -180,7 +209,9 @@ def super_run(
         load_super_ledger,
         serialize_super_state,
     )
+    from agent_forge.orchestration.super_spec import report_spec
 
+    spec = _load_spec(spec_file, spec_digest, repo, None)
     overrides = _build_cli_overrides(
         model=model,
         provider=provider,
@@ -205,11 +236,18 @@ def super_run(
         verify_command=verify_command,
     )
 
+    if cfg.super_agent.check_remote and not plan_only:
+        notice = check_branch(Path(repo)).sentence()
+        if notice:
+            err_console.print(f"[yellow]{escape(notice)}[/yellow]")
+
     async def _run() -> dict[str, Any]:
         sink = JournalEventSink()
         await sink.attach(bus)
         try:
-            route = await router.route_input(prompt, source="cli", idempotency_key=idempotency_key)
+            route = await router.route_input(
+                prompt, source="cli", idempotency_key=idempotency_key, spec=spec
+            )
             if not plan_only and route.admitted_ids:
                 dispatcher, _disp_bus = _build_super_dispatcher(
                     repo,
@@ -230,6 +268,7 @@ def super_run(
         state["blocked_ids"] = list(route.blocked_ids)
         input_meta = ledger.get_input(route.project_input.input_id).metadata
         state["input_check"] = input_meta.get("input_check")
+        state["spec"] = report_spec(ledger, route.project_input.input_id)
         record = input_meta.get("planner") or {}
         state["planner"] = {
             key: record.get(key)
@@ -265,6 +304,7 @@ def super_run(
         item for item in payload["tickets"] if item.get("parent_input_id") == payload["input_id"]
     ]
     _render_super_tickets_table(input_tickets, "Super-Agent Tickets")
+    _render_spec(payload["spec"])
     whole = payload.get("input_check") or {}
     if whole:
         colour = "green" if whole.get("passed") else "red"
@@ -274,6 +314,117 @@ def super_run(
             "Some tickets failed or need you. See `agent-forge super inbox` to resolve them."
         )
         sys.exit(1)
+
+
+@super_group.command("intake")
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+@click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option(
+    "--label", default=None, help="Issue label to read (default: super_agent.intake_label)."
+)
+@click.option("--github-repo", default=None, help="owner/name (default: the folder's origin).")
+@click.option(
+    "--admission-mode",
+    type=click.Choice(["guarded", "strict", "auto"], case_sensitive=False),
+    default=None,
+)
+@click.option(
+    "--output-format",
+    default="text",
+    type=click.Choice(["text", "json"], case_sensitive=False),
+)
+def super_intake(
+    repo: str,
+    ledger_dir: Path | None,
+    label: str | None,
+    github_repo: str | None,
+    admission_mode: str | None,
+    output_format: str,
+) -> None:
+    """Bring labelled GitHub issues into the ticket ledger, once each.
+
+    Closing an issue cancels its tickets that have not started. Run it again at
+    any time: issues already in the ledger are left alone.
+    """
+    from agent_forge.orchestration.folder_lock import FolderBusyError, holding_folder
+    from agent_forge.orchestration.issue_intake import (
+        IssueIntakeError,
+        github_source_for_folder,
+        sync_issues,
+    )
+    from agent_forge.orchestration.super_agent_store import build_super_router, load_super_ledger
+
+    cfg = load_config()
+    ledger, resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    router = build_super_router(
+        repo,
+        ledger,
+        config=cfg,
+        admission_mode=admission_mode.lower() if admission_mode else None,  # type: ignore[arg-type]
+    )
+    wanted = label or cfg.super_agent.intake_label
+    try:
+        source = github_source_for_folder(Path(repo).resolve(), cfg, github_repo=github_repo)
+        with holding_folder(resolved_dir):
+            result = asyncio.run(sync_issues(router, source, label=wanted))
+    except (IssueIntakeError, FolderBusyError, ValueError) as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        sys.exit(1)
+    if output_format.lower() == "json":
+        click.echo(json.dumps(result.to_dict(), indent=2))
+        return
+    for item in result.created:
+        console.print(
+            f"Issue #{item['number']}: {len(item['ticket_ids'])} ticket(s), "
+            f"{len(item['admitted_ids'])} admitted, {len(item['blocked_ids'])} waiting on you."
+        )
+    if result.cancelled_ticket_ids:
+        console.print(f"Cancelled {len(result.cancelled_ticket_ids)} ticket(s) of closed issues.")
+    console.print(
+        f"[bold]Label '{wanted}':[/bold] {len(result.created)} new, "
+        f"{len(result.already_known)} already in the ledger."
+    )
+
+
+@super_group.command("report")
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+@click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--github-repo", default=None, help="owner/name (default: the folder's origin).")
+@click.option(
+    "--output-format",
+    default="text",
+    type=click.Choice(["text", "json"], case_sensitive=False),
+)
+def super_report(
+    repo: str,
+    ledger_dir: Path | None,
+    github_repo: str | None,
+    output_format: str,
+) -> None:
+    """Report each intake issue's result on the issue, in one comment kept up to date."""
+    from agent_forge.orchestration.folder_lock import FolderBusyError, holding_folder
+    from agent_forge.orchestration.issue_intake import IssueIntakeError, github_source_for_folder
+    from agent_forge.orchestration.super_agent_store import load_super_ledger
+    from agent_forge.super_agent.issue_report import report_issues
+    from agent_forge.super_agent.thread_pr import IssueComments, PullRequestError
+
+    cfg = load_config()
+    ledger, resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    try:
+        source = github_source_for_folder(Path(repo).resolve(), cfg, github_repo=github_repo)
+        comments = IssueComments(source.repo, api_url=cfg.super_agent.github_api_url)
+        with holding_folder(resolved_dir):
+            result = asyncio.run(report_issues(ledger, comments, source.repo))
+    except (IssueIntakeError, PullRequestError, FolderBusyError) as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        sys.exit(1)
+    if output_format.lower() == "json":
+        click.echo(json.dumps(result.to_dict(), indent=2))
+        return
+    console.print(
+        f"Reported on {len(result.created)} new and {len(result.updated)} updated issue(s); "
+        f"{len(result.unchanged)} unchanged."
+    )
 
 
 @super_group.command("status")
@@ -311,6 +462,10 @@ def super_status(
 @click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
 @click.option("--all", "include_resolved", is_flag=True, help="Include resolved Inbox items.")
 @click.option(
+    "--person", default=None, help="Show this person's queue (default: super_agent.person)."
+)
+@click.option("--everyone", is_flag=True, help="Show every open item, whoever it waits on.")
+@click.option(
     "--output-format",
     default="text",
     type=click.Choice(["text", "json"], case_sensitive=False),
@@ -319,33 +474,53 @@ def super_inbox(
     repo: str,
     ledger_dir: Path | None,
     include_resolved: bool,
+    person: str | None,
+    everyone: bool,
     output_format: str,
 ) -> None:
-    """List pending Super-Agent Attention Inbox items."""
+    """List what the Super-Agent waits on: your approvals, reviews and questions.
+
+    With a person (``--person`` or ``super_agent.person``), only items they own
+    or that nobody owns are listed. Answer one with ``agent-forge super approve``.
+    """
+    from agent_forge.orchestration.person_queue import (
+        current_person,
+        item_owners,
+        person_queue,
+    )
     from agent_forge.orchestration.super_agent_store import load_super_ledger
 
     cfg = load_config()
     ledger, _resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    who = "" if everyone else (person if person is not None else current_person(cfg))
+    if include_resolved:
+        rows = [(item, "", item_owners(ledger, item)) for item in ledger.list_inbox()]
+    else:
+        rows = [(e.item, e.group, e.owners) for e in person_queue(ledger, who)]
     items = [
-        item.model_dump(mode="json")
-        for item in ledger.list_inbox(unresolved_only=not include_resolved)
+        {**item.model_dump(mode="json"), "group": group, "owners": list(owners)}
+        for item, group, owners in rows
     ]
     if output_format.lower() == "json":
-        click.echo(json.dumps({"items": items}, indent=2))
+        click.echo(json.dumps({"person": who, "items": items}, indent=2))
         return
     if not items:
-        console.print("[dim]Attention Inbox is empty.[/dim]")
+        console.print(
+            f"[dim]Nothing waits on {who}.[/dim]" if who else "[dim]Nothing waits on anyone.[/dim]"
+        )
         return
-    table = Table(title="Super-Agent Attention Inbox")
+    table = Table(title=f"Waiting on {who}" if who else "Super-Agent Attention Inbox")
     table.add_column("Item ID", style="cyan")
-    table.add_column("Kind")
+    table.add_column("Group")
+    table.add_column("For")
     table.add_column("Resolved")
     table.add_column("Tickets")
     table.add_column("Summary")
     for item in items:
         table.add_row(
             item["item_id"],
-            item["kind"],
+            item["group"] or item["kind"],
+            ", ".join(item["owners"]) or "anyone",
             "yes" if item["resolved"] else "no",
             ", ".join(item["ticket_ids"]),
             item["summary"],
@@ -379,6 +554,7 @@ def super_approve(
     """Resolve a Super-Agent Attention Inbox escalation item."""
     from agent_forge.orchestration.folder_lock import FolderBusyError, holding_folder
     from agent_forge.orchestration.super_agent import AttentionBudget
+    from agent_forge.orchestration.super_agent_kept import discard_kept_work
     from agent_forge.orchestration.super_agent_store import load_super_ledger, serialize_super_state
 
     cfg = load_config()
@@ -391,6 +567,8 @@ def super_approve(
             updated = AttentionBudget().resolve_item(
                 ledger, item_id, normalized, resolution_note=note
             )
+            if normalized == "reject":
+                updated = [discard_kept_work(Path(repo), ledger, ticket) for ticket in updated]
     except FolderBusyError as exc:
         err_console.print(f"[red]{exc}[/red]")
         sys.exit(1)

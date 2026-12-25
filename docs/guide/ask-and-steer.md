@@ -41,6 +41,7 @@ For a bigger change, agree on the steps before anything is touched.
 
 - **Add something:** type it and press **Enter**. It is sent when the turn ends.
 - **Stop:** press `Esc`. What it already changed stays; [undo it](review-and-undo.md) if you want.
+- **If Agent Forge closes or crashes:** open the conversation again. The steps that were finished are there. Send a message, such as "go on", to continue.
 
 ## Pick the model and effort
 
@@ -52,11 +53,17 @@ Choose the model's name under the prompt box. The list shows prices, cheapest fi
 
 Open **Memory** on the left and add a short note, such as "Run `make test` before you finish". The agent reads the notes of the project in every chat. They are saved in the project, in `.agent-forge/memory.md`.
 
-If the project has an `AGENTS.md` file with instructions, the agent follows it too.
+If the project has an `AGENTS.md` file with instructions, the agent follows it too. The file must be in the project: a link to a file outside it is not read.
 
 ## See your app running
 
 Ask "start the app". When it runs, Studio opens it beside the chat, and it stays open between messages. **Processes** at the bottom lists what is still running, with a **Stop** button for each.
+
+## Use the terminal yourself
+
+Choose **Terminal** at the top right to type commands in your project.
+
+To paste a command, press `Ctrl+V` on Windows, `Ctrl+Shift+V` on Linux or `Cmd+V` on a Mac, or right-click and choose **Paste**. To copy, select the text and press the same keys with `C` in place of `V`. With nothing selected, `Ctrl+C` stops the running command.
 
 ## Useful keys
 

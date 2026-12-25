@@ -9,7 +9,6 @@ import sys
 import uuid
 from contextlib import redirect_stdout
 from dataclasses import replace
-from datetime import UTC, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -22,7 +21,6 @@ from agent_forge.acp.protocol import (
     JSONRPC_INVALID_REQUEST,
     JSONRPC_METHOD_NOT_FOUND,
     JSONRPC_PARSE_ERROR,
-    PENDING_TURN_KEY,
     USAGE_NOTIFICATION,
     PromptImageError,
     build_agent_capabilities,
@@ -104,6 +102,7 @@ from agent_forge.agent.approvals import (
     suggest_command_pattern,
 )
 from agent_forge.agent.budget import CancellationToken
+from agent_forge.agent.cut_turn import begin_turn, end_turn
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.private_details import to_client
 from agent_forge.agent.session import SessionStore
@@ -293,7 +292,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             else:
                 from agent_forge.tools import create_default_registry
 
-                registry = create_default_registry()
+                registry = create_default_registry(commit_as_host_user=True)
             if not registry.has("request_sandbox_permission"):
                 registry.register(RequestSandboxPermissionTool())
             if self.client_supports_fs_read() and registry.has("read_file"):
@@ -408,7 +407,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             else:
                 from agent_forge.tools import create_default_registry
 
-                registry = create_default_registry()
+                registry = create_default_registry(commit_as_host_user=True)
             assert session.dev_session is not None  # noqa: S101
             board = SessionPlanBoard(session.dev_session, _changed)
             registry.register(UpdatePlanTool(board), replace=True)
@@ -736,8 +735,8 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                 "mode": mode,
                 "privateDetails": to_client(request.private_details),
             }
-            if command:
-                policy["suggestedPattern"] = suggest_command_pattern(command)
+            if pattern := suggest_command_pattern(command):
+                policy["suggestedPattern"] = pattern
             params = {
                 "sessionId": session.session_id,
                 "toolCall": {
@@ -1019,13 +1018,9 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         assert session.dev_session is not None  # noqa: S101
         turns_before = len(session.dev_session.turns)
         session.turn_number = turns_before + 1
-        # Saved before the run, so a turn cut by a crash or kill still shows its
-        # prompt on reload instead of vanishing (#464).
-        session.dev_session.metadata[PENDING_TURN_KEY] = {
-            "prompt": prompt_text,
-            "started_at": datetime.now(UTC).isoformat(),
-            "role": session.acting_role,
-        }
+        # Saved before the run, so a turn cut by a crash or kill comes back with its
+        # prompt and finished steps instead of vanishing (#464, #901).
+        begin_turn(session.dev_session, prompt_text, role=session.acting_role)
         await self._save_starting_turn(session, prompt_text)
         try:
             await self._checkpoints.before_turn(
@@ -1127,7 +1122,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                 )
             )
         finally:
-            if session.dev_session.metadata.pop(PENDING_TURN_KEY, None) is not None:
+            if end_turn(session.dev_session):
                 with contextlib.suppress(Exception):
                     self._persist_acp_session(session)
             for sid in sub_ids:

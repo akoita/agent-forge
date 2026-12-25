@@ -13,7 +13,7 @@ const OPTIONS: AgentPanelProps["configOptions"] = [
   { id: "model", name: "Model", type: "select", currentValue: "m1", options: [choice("m1")] },
   { id: "access", name: "Access", type: "select", currentValue: "auto", options: [choice("auto")] },
 ];
-const RECEIPT = { files: [], commands: [], verification: null, tokens: 1, costUsd: 0, durationMs: 1 };
+const RECEIPT = { files: [], commands: [], verification: null, tokens: { prompt: 30, completion: 10, total: 40 }, costUsd: 0, durationMs: 1 };
 const MIXED = [
   { kind: "user", id: "u1", text: "Add a total", role: "agent" },
   { kind: "assistant", id: "a1", text: "Added." },
@@ -105,6 +105,11 @@ describe("one chat, two agents", () => {
     expect(roles()).toEqual(["Agent", "Super-Agent"]);
     rerender(<Chat timeline={MIXED.slice(0, 2)} />);
     expect(roles()).toEqual([]);
+  });
+
+  it("says what a Super-Agent reply cost, without a receipt card (#770)", () => {
+    render(<Chat timeline={MIXED} />);
+    expect(screen.getAllByText(/^This reply: 40 tokens · /)).toHaveLength(1);
   });
 
   it("marks a turn that started threads on the proof trail, whatever its own receipt says", () => {

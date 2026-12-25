@@ -1,7 +1,7 @@
 import { Columns2, FolderOpen, GitCompare, PanelLeft, Search, SquareTerminal, type LucideIcon } from "lucide-react";
 import { formatChord, type StudioAction } from "../utils/actions";
 import { useState, type FormEvent } from "react";
-import type { GitStatusResponse, VerificationSummary } from "../types/workspace";
+import type { GitStatusResponse, MergedChangesResponse, VerificationSummary } from "../types/workspace";
 import { GitRepoChip } from "./GitRepoChip";
 import { ProjectTabs } from "./ProjectTabs";
 import { UpdateButton } from "./UpdateButton";
@@ -13,7 +13,12 @@ interface ConnectBarProps {
   /** The open folder's git status, or null before it loads. */
   git: GitStatusResponse | null;
   onOpenFile?: (path: string) => void;
-  onRefreshGit?: () => void;
+  /** Ask the remote for newer commits; resolves to why it could not be asked, or "". */
+  onCheckRemote?: () => Promise<string>;
+  /** Fast-forward the branch from its remote. */
+  onUpdateBranch?: () => void;
+  /** Count the changes made here that are on the main branch. */
+  loadMerged?: () => Promise<MergedChangesResponse>;
   /** Absolute path of the open workspace, or "" when none is open. */
   workspaceRoot?: string;
   /** Show the folder picker. Omitted when the bridge cannot switch folders. */
@@ -50,7 +55,9 @@ export function ConnectBar({
   connecting,
   git,
   onOpenFile,
-  onRefreshGit,
+  onCheckRemote,
+  loadMerged,
+  onUpdateBranch,
   workspaceRoot = "",
   onOpenFolder,
   onConnect,
@@ -117,7 +124,7 @@ export function ConnectBar({
           </>
         ) : null}
         {git && git.is_repo !== false && (git.branch || git.detached) ? (
-          <GitRepoChip status={git} onOpenFile={onOpenFile} onRefresh={onRefreshGit} />
+          <GitRepoChip status={git} onOpenFile={onOpenFile} onCheck={onCheckRemote} onUpdate={onUpdateBranch} loadMerged={loadMerged} />
         ) : null}
       </div>
 

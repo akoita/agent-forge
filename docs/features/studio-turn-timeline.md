@@ -82,7 +82,7 @@ While a turn runs, a meter under the prompt box shows it against its limits. It 
 
 Every turn that called a tool ends with a receipt. It is one line: a check or a cross for the verify result, then a summary. Click it for the details, or let it open by itself when files changed, a check failed or a problem was reported:
 
-- Files changed, with added and removed lines. Click a file to open it.
+- Files the agent edited with its file tools, with added and removed lines. Click a file to open it. Files that a command changed are not listed.
 - Commands run, with exit code and duration.
 - The verify command and its result, when the turn ran one.
 - Cost and duration of the turn.

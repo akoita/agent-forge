@@ -231,6 +231,31 @@ class TestACPTransportSecurity:
 class TestWorkspaceCompanionAPI:
     """Contained file operations, git inspection, and workspace watcher."""
 
+    def test_a_link_to_the_git_folder_opens_nothing(self, tmp_path: Path) -> None:
+        app, repo = _make_app(tmp_path)
+        client = TestClient(app)
+        headers = _auth_headers()
+        (repo / "x").symlink_to(".git")
+        (repo / "docs").mkdir(exist_ok=True)
+        (repo / "docs" / "deep").symlink_to("../.git/hooks")
+        before = (repo / ".git" / "config").read_text()
+
+        for path in ("x/config", "x/hooks/pre-commit", "docs/deep/pre-commit"):
+            assert (
+                client.get("/workspace/file", params={"path": path}, headers=headers).status_code
+                == 400
+            )
+            wrote = client.post(
+                "/workspace/file", json={"path": path, "content": "pwn"}, headers=headers
+            )
+            assert wrote.status_code == 400
+            assert (
+                client.get("/workspace/image", params={"path": path}, headers=headers).status_code
+                == 400
+            )
+        assert (repo / ".git" / "config").read_text() == before
+        assert not (repo / ".git" / "hooks" / "pre-commit").exists()
+
     def test_image_route_serves_workspace_images_only(self, tmp_path: Path) -> None:
         app, repo = _make_app(tmp_path)
         client = TestClient(app)
@@ -295,6 +320,12 @@ class TestWorkspaceCompanionAPI:
         assert status_resp.status_code == 200
         assert any(item["path"] == "src/app.py" for item in status_resp.json()["entries"])
 
+        # The check answers with the same status, plus why the remote was not asked.
+        check_resp = client.post("/workspace/git/check", headers=headers)
+        assert check_resp.status_code == 200
+        assert check_resp.json()["entries"] == status_resp.json()["entries"]
+        assert isinstance(check_resp.json()["check_note"], str)
+
         diff_resp = client.get(
             "/workspace/git/diff",
             params={"path": "src/app.py"},
@@ -313,6 +344,11 @@ class TestWorkspaceCompanionAPI:
             "escaped_link.txt",
             ".git/config",
             ".git/hooks/pre-commit",
+            # Names that other file systems open as .git.
+            ".GIT/config",
+            ".git./config",
+            "GIT~1/config",
+            ".g\u200cit/hooks/pre-commit",
         ]
         for bad in forbidden_paths:
             assert (

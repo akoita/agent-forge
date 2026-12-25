@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
+from waiting import polling
 
 from agent_forge.acp.server import ACPServer
 from agent_forge.acp.server_state import _requested_role
@@ -233,7 +234,7 @@ def test_message_to_running_thread_is_queued_then_applied(repo: Path) -> None:
         workers = _FakeWorkers(hold=True)
         service = ThreadService(dispatch_fn=workers)
         item = await service.start_thread(repo, title="T", instructions="Do it.")
-        for _ in range(100):
+        for _ in polling():
             if service.list_threads(repo)[0]["status"] == "running":
                 break
             await asyncio.sleep(0.01)
@@ -242,7 +243,7 @@ def test_message_to_running_thread_is_queued_then_applied(repo: Path) -> None:
         result = await service.message_thread(repo, item["id"], "Use port 9000.")
         assert result["outcome"] == "queued"
         workers.gate.set()
-        for _ in range(200):
+        for _ in polling():
             if len(workers.calls) == 2 and service.list_threads(repo)[0]["status"] == "ready":
                 break
             await asyncio.sleep(0.01)
@@ -253,7 +254,7 @@ def test_message_to_running_thread_is_queued_then_applied(repo: Path) -> None:
 
 
 async def _running(service: ThreadService, repo: Path) -> None:
-    for _ in range(200):
+    for _ in polling():
         if service.list_threads(repo)[0]["status"] == "running":
             return
         await asyncio.sleep(0.01)
@@ -413,6 +414,8 @@ def test_supervisor_tools_start_list_and_read(repo: Path) -> None:
             "read_thread",
             "wait_for_threads",
             "message_thread",
+            "rerun_check",
+            "start_queued_thread",
             "cancel_thread",
             "integrate_thread",
             "open_pull_request",
@@ -523,7 +526,7 @@ def test_thread_routes_drive_a_thread(repo: Path, monkeypatch: pytest.MonkeyPatc
         item = client.portal.call(_start) if hasattr(client, "portal") else None
         assert item is not None
         tid = item["id"]
-        for _ in range(200):
+        for _ in polling():
             if client.get("/workspace/super/threads").json()["threads"][0]["status"] == "ready":
                 break
             time.sleep(0.01)
@@ -532,6 +535,10 @@ def test_thread_routes_drive_a_thread(repo: Path, monkeypatch: pytest.MonkeyPatc
         assert detail.json()["goal"] == "Do it."
         missing = client.get("/workspace/super/threads/tkt-0000000000")
         assert missing.status_code == 404
+        # Its check did not fail, and it has no earlier run: both say so.
+        for action in ("recheck", "earlier-result"):
+            refused = client.post(f"/workspace/super/threads/{tid}/{action}", headers=headers)
+            assert refused.status_code == 409, action
         cancel = client.post(f"/workspace/super/threads/{tid}/cancel", headers=headers)
         assert cancel.status_code == 200
         assert cancel.json()["thread"]["status"] == "cancelled"
@@ -1298,8 +1305,9 @@ def test_thread_over_the_token_budget_waits_then_starts_on_its_own(repo: Path) -
     asyncio.run(scenario())
 
 
-def test_a_run_that_ends_while_the_list_is_read_is_not_shown_as_stopped(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("read", ["list_threads", "detail"])
+def test_a_run_that_ends_while_it_is_read_is_not_shown_as_stopped(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, read: str
 ) -> None:
     """The saved state and the live state are read a moment apart (#768)."""
 
@@ -1319,7 +1327,10 @@ def test_a_run_that_ends_while_the_list_is_read_is_not_shown_as_stopped(
 
         endings: list[Any] = []
         monkeypatch.setattr(service, "_load", _run_ends_after_the_read)
-        assert service.list_threads(repo)[0]["status"] in ("queued", "running")
+        seen = (
+            service.detail(repo, item["id"]) if read == "detail" else service.list_threads(repo)[0]
+        )
+        assert seen["status"] in ("queued", "running")
         rt.task = endings[0]
         workers.gate.set()
         assert (await _settle(service, repo, item["id"]))["status"] == "ready"
@@ -1334,7 +1345,7 @@ def test_check_command_saved_while_a_thread_runs_applies_to_it(repo: Path) -> No
         workers = _FakeWorkers(hold=True)
         service = ThreadService(dispatch_fn=workers)
         item = await service.start_thread(repo, title="T", instructions="Do it.")
-        for _ in range(200):
+        for _ in polling():
             if workers.calls:
                 break
             await asyncio.sleep(0.01)
@@ -1422,3 +1433,24 @@ def test_threads_another_studio_runs_hold_no_budget_here(repo: Path) -> None:
             await _settle(before, repo, item["id"])
 
     asyncio.run(scenario())
+
+
+async def test_a_cancelled_wait_ends_even_when_a_thread_changes_at_that_moment(repo: Path) -> None:
+    """Python 3.11's ``wait_for`` swallowed such a cancellation, and the wait went on."""
+    workers = _FakeWorkers(hold=True)
+    service = ThreadService(dispatch_fn=workers)
+    item = await service.start_thread(repo, title="T", instructions="Do it.")
+    waiting = asyncio.create_task(service.wait(repo, ticket_ids=[item["id"]], timeout_seconds=60))
+    try:
+        async with asyncio.timeout(10):
+            while not service._changed._waiters:  # the wait is parked on the event
+                await asyncio.sleep(0.01)
+        service._changed.set()
+        waiting.cancel()
+        done, _ = await asyncio.wait([waiting], timeout=3)
+        assert done
+        assert waiting.cancelled()
+    finally:
+        waiting.cancel()
+        workers.gate.set()
+        await service.aclose()

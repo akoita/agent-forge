@@ -10,7 +10,7 @@ import pytest
 from agent_forge.agent.approvals import ApprovalGate, ApprovalRequest
 from agent_forge.orchestration.events import Event, EventType
 from agent_forge.orchestration.super_agent import TicketState
-from agent_forge.orchestration.super_agent_dispatcher import _granted_hosts
+from agent_forge.orchestration.super_agent_kept import granted_hosts
 from agent_forge.orchestration.super_agent_store import load_super_ledger
 from agent_forge.orchestration.super_agent_work import (
     GRANTED_HOSTS_KEY,
@@ -36,6 +36,8 @@ if TYPE_CHECKING:
     from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 # The thread service tests share their git repo fixture and helpers.
+from waiting import polling
+
 from tests.unit.test_super_threads import _init_repo
 
 
@@ -112,6 +114,72 @@ def test_exact_hosts_mode_allows_only_the_named_hosts(tmp_path: Path) -> None:
     assert policy is not None
     assert policy.domains == ("upload.wikimedia.org",)
     assert not policy.allow_any_public
+
+
+def test_what_is_shown_is_what_is_granted() -> None:
+    long_host = "docs." + "a" * 60 + "." + "b" * 60 + ".example.com"
+    arguments = {
+        "hosts": ["Docs.Python.org", " ", "", " ", " ", "other.example.com", long_host],
+        "reason": "x",
+    }
+    hosts = ("docs.python.org", "other.example.com", long_host)
+
+    async def scenario() -> None:
+        tool = RequestHostAccessTool()
+        service = ThreadService(dispatch_fn=None)
+        request = ApprovalRequest(
+            tool_name=tool.name,
+            arguments={**arguments, "reason": "docs\x1b[2K\nonly"},
+            category=HOST_ACCESS_CATEGORY,
+            reason="",
+        )
+        asked = asyncio.create_task(service.ask_host_access("tkt-1", request))
+        await asyncio.sleep(0)
+        shown = service._rt("tkt-1").host_request
+        answer = service._rt("tkt-1").host_answer
+        assert shown is not None
+        assert answer is not None
+        assert tuple(shown["hosts"]) == hosts
+        assert shown["reason"] == "docs [2K only"
+        answer.set_result(True)
+        assert await asked
+        sandbox = _NetworkSandbox()
+        await tool.execute(arguments, sandbox)
+        assert sandbox.calls == [("", list(hosts))]
+        assert all(host in tool.approval_summary(arguments) for host in hosts)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "hosts",
+    [
+        ["*.example.com"],
+        ["a.example.com", "https://b.example.com"],
+        [],
+        [f"h{i}.io" for i in range(6)],
+    ],
+)
+def test_an_invalid_request_is_refused_before_anyone_is_asked(hosts: list[str]) -> None:
+    asked: list[ApprovalRequest] = []
+
+    async def ask(request: ApprovalRequest) -> bool:
+        asked.append(request)
+        return True
+
+    async def scenario() -> None:
+        gate = ApprovalGate(mode="prompt", callback=ask)
+        tool = RequestHostAccessTool()
+        arguments = {"hosts": hosts, "reason": "x"}
+        _request, decision = await gate.evaluate(tool.name, arguments, tool=tool)
+        assert decision is not None
+        assert not decision.approved
+        assert decision.decided_by == "policy:invalid_request"
+        assert decision.reason
+        assert not gate.person_decides(tool.name, arguments, tool=tool)
+
+    asyncio.run(scenario())
+    assert asked == []
 
 
 def test_host_request_refuses_wildcards_too_many_hosts_and_fixed_sandboxes() -> None:
@@ -236,7 +304,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 async def _wait_for_request(service: ThreadService, repo: Path, tid: str) -> dict[str, Any]:
-    for _ in range(500):
+    for _ in polling():
         item = next(t for t in service.list_threads(repo) if t["id"] == tid)
         if item.get("host_request"):
             return item
@@ -325,10 +393,10 @@ def test_only_the_runs_own_check_gets_the_hosts_allowed_for_it() -> None:
     registries = _isolated_sandbox_config(None, "registries", ["upload.wikimedia.org"])
     assert registries.network_mode == "allowlist"
     # A run that was allowed nothing leaves its check as closed as before.
-    closed = _isolated_sandbox_config(None, "off", _granted_hosts(WorkerExecutionResult(True)))
+    closed = _isolated_sandbox_config(None, "off", granted_hosts(WorkerExecutionResult(True)))
     assert (closed.network_mode, closed.allowed_egress_domains) == ("off", [])
     granted = WorkerExecutionResult(True, metadata={GRANTED_HOSTS_KEY: ["a.example.com"]})
-    assert _granted_hosts(granted) == ("a.example.com",)
+    assert granted_hosts(granted) == ("a.example.com",)
 
 
 def test_a_report_that_names_the_setting_offers_it_only_once_the_thread_stopped() -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import json
 import re
@@ -14,6 +15,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_forge.agent.check_integrity import CHECK_TAMPERED_REASON
+from agent_forge.contained_files import read_file
 from agent_forge.host_git import isolated_git_env, safe_git_argv
 from agent_forge.workspace_root import sandbox_root, under_root
 
@@ -171,7 +174,11 @@ class PatchAppliesCleanlyClause(ContractClause):
 
     async def evaluate(self, context: ContractContext) -> ClauseResult:
         ver = context.verification
-        if ver is not None and ver.reason in ("verified", "check_failed"):
+        if ver is not None and ver.reason in (
+            "verified",
+            "check_failed",
+            CHECK_TAMPERED_REASON,
+        ):
             return ClauseResult(
                 clause_id=self.clause_id,
                 description=self.description,
@@ -255,6 +262,8 @@ class VerificationChecksPassedClause(ContractClause):
             if ver is not None
             else "Independent verification result missing."
         )
+        if ver is not None and ver.integrity is not None and ver.integrity.tampered:
+            detail = ver.integrity.explain()
         return ClauseResult(
             clause_id=self.clause_id,
             description=self.description,
@@ -481,9 +490,8 @@ class JsonArtifactClause(ContractClause):
             Path(context.run.repo_path) if context.run.repo_path else None
         )
         if base_dir is not None:
-            candidate = base_dir / self.relative_path
-            if candidate.is_file():
-                return candidate.read_text(encoding="utf-8", errors="replace")
+            with contextlib.suppress(OSError):
+                return read_file(base_dir, self.relative_path).decode("utf-8", errors="replace")
 
         if context.sandbox is not None and await context.sandbox.is_alive():
             sandbox_path = under_root(self.relative_path, sandbox_root(context.sandbox))

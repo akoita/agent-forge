@@ -26,6 +26,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from xml.sax.saxutils import escape
 
+from agent_forge.contained_files import write_file
+
 #: Host directory, relative to the user's home, offered read-only as Maven's tail.
 MAVEN_HOST_REPOSITORY = ".m2/repository"
 
@@ -61,13 +63,20 @@ def maven_settings_xml(proxy_url: str) -> str:
     return f"<settings><proxies>{''.join(blocks)}</proxies></settings>\n"
 
 
-def write_maven_settings(home_dir: Path, proxy_url: str) -> bool:
-    """Write the proxy ``settings.xml`` under *home_dir* (a host path); report success."""
-    target = home_dir / ".m2" / "settings.xml"
+def write_maven_settings(root: Path, proxy_url: str, *, home: str = "") -> bool:
+    """Write the proxy ``settings.xml`` for a sandbox home and report success.
+
+    Sandboxed commands can change everything below *root*, so no symbolic link
+    there is followed: the file is always written inside *root*.
+
+    Args:
+        root: Host path of the folder mounted into the sandbox.
+        proxy_url: The egress proxy, with its credentials.
+        home: The sandbox home relative to *root*; empty when *root* is the home.
+    """
+    target = (Path(home) / ".m2" / "settings.xml").as_posix()
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(maven_settings_xml(proxy_url), encoding="utf-8")
-        target.chmod(0o600)
+        write_file(root, target, maven_settings_xml(proxy_url).encode(), mode=0o600)
     except OSError:
         return False
     return True

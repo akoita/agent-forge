@@ -221,6 +221,10 @@ class RunExecutionMixin(_HostedRunState):
             profile_id=profile.id if profile else None,
             reasoning_effort=(profile.reasoning_effort if profile else None)
             or agent.reasoning_effort,
+            protected_paths=list(self._config.verify.protected_paths),
+            allow_check_changes=self._config.verify.allow_check_changes,
+            compare_original_tests=self._config.verify.compare_original_tests,
+            test_paths=list(self._config.verify.test_paths),
         )
 
     async def _run_leased_task_agent(
@@ -258,7 +262,14 @@ class RunExecutionMixin(_HostedRunState):
 
         task_ref = record.request.task
         workspace_cm: Any = (
-            VerificationWorkspace(task.repo_path, task_ref.verify_command)
+            VerificationWorkspace(
+                task.repo_path,
+                task_ref.verify_command,
+                protected_paths=agent_config.protected_paths,
+                allow_check_changes=agent_config.allow_check_changes,
+                compare_original_tests=agent_config.compare_original_tests,
+                test_paths=agent_config.test_paths,
+            )
             if task_ref is not None
             else contextlib.nullcontext()
         )

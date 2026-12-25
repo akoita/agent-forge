@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import os
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
+from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.sandbox.base import SandboxConfig, SandboxState
 from agent_forge.sandbox.docker import DockerSandbox
+from agent_forge.sandbox.exec_kill import EXEC_ID_VAR
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -54,6 +56,24 @@ class TestSandboxLifecycle:
 
             assert sandbox.state == SandboxState.RUNNING
             mock_docker_client.containers.run.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_start_refuses_a_disk_that_ignores_case(
+        self, mock_docker_client: MagicMock
+    ) -> None:
+        """There the read-only mounts do not hold, so no container is created."""
+        with (
+            patch("agent_forge.sandbox.docker.docker") as mock_docker,
+            patch("agent_forge.host_git.disk_ignores_case", return_value=True),
+        ):
+            mock_docker.from_env.return_value = mock_docker_client
+            sandbox = DockerSandbox()
+            config = SandboxConfig(setup_command="touch setup-ran")
+            with pytest.raises(SandboxStartupError, match="Move the project"):
+                await sandbox.start("/tmp/repo", config=config)
+
+            assert sandbox.state != SandboxState.RUNNING
+            mock_docker_client.containers.run.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_start_security_opts(self, mock_docker_client: MagicMock) -> None:
@@ -181,7 +201,8 @@ class TestSandboxExec:
                 ["bash", "-c", "echo hello"],
                 demux=True,
                 user=f"{os.getuid()}:{os.getgid()}",
-                environment=None,
+                # The id a stop finds the command's processes by.
+                environment={EXEC_ID_VAR: ANY},
             )
 
     @pytest.mark.asyncio
@@ -271,10 +292,10 @@ class TestSandboxMounts:
             await sandbox.start("/home/user/project")
 
             call_kwargs = mock_docker_client.containers.run.call_args[1]
-            volumes = call_kwargs["volumes"]
-            assert "/home/user/project" in volumes
-            assert volumes["/home/user/project"]["bind"] == "/workspace"
-            assert volumes["/home/user/project"]["mode"] == "rw"
+            mounts = {mount["Source"]: mount for mount in call_kwargs["mounts"]}
+            assert mounts["/home/user/project"]["Target"] == "/workspace"
+            assert mounts["/home/user/project"]["Type"] == "bind"
+            assert not mounts["/home/user/project"]["ReadOnly"]
 
     @pytest.mark.asyncio
     async def test_git_hooks_config_and_editor_tasks_are_read_only(
@@ -288,13 +309,13 @@ class TestSandboxMounts:
             sandbox = DockerSandbox()
             await sandbox.start(str(tmp_path))
 
-            volumes = mock_docker_client.containers.run.call_args[1]["volumes"]
-            assert volumes[str(tmp_path)]["mode"] == "rw"
-            assert volumes[f"{tmp_path}/.git/hooks"] == {
-                "bind": "/workspace/.git/hooks",
-                "mode": "ro",
-            }
-            assert volumes[f"{tmp_path}/.git/config"]["mode"] == "ro"
-            assert volumes[f"{tmp_path}/.vscode"]["mode"] == "ro"
-            # A missing path is not mounted, so nothing is created in the folder.
-            assert f"{tmp_path}/.idea" not in volumes
+            run_kwargs = mock_docker_client.containers.run.call_args[1]
+            mounts = {mount["Source"]: mount for mount in run_kwargs["mounts"]}
+            assert not mounts[str(tmp_path)]["ReadOnly"]
+            assert mounts[f"{tmp_path}/.git/hooks"]["Target"] == "/workspace/.git/hooks"
+            assert mounts[f"{tmp_path}/.git/hooks"]["ReadOnly"]
+            assert mounts[f"{tmp_path}/.git/config"]["ReadOnly"]
+            assert mounts[f"{tmp_path}/.vscode"]["ReadOnly"]
+            # A missing path is not mounted, and a bind fails instead of creating it.
+            assert f"{tmp_path}/.idea" not in mounts
+            assert "volumes" not in run_kwargs

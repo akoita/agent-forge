@@ -75,6 +75,7 @@ function fakeApi(saved: ConnectionSummary[] = [], available: AvailableConnection
     review: vi.fn(async (_name: string, _seen: Record<string, string>, _reads: string[]): Promise<ConnectionResult> => ({
       connection: details(NOTES, [tool("find", "read"), tool("add", "change")]),
     })),
+    signOut: vi.fn(async (): Promise<ConnectionResult> => ({})),
     remove: vi.fn(async (name: string): Promise<ConnectionResult> => {
       connections.splice(connections.findIndex((item) => item.name === name), 1);
       return {};
@@ -207,5 +208,12 @@ describe("connections tab", () => {
     await user.click(screen.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(screen.queryByText("notes")).toBeNull());
     expect(api.remove).toHaveBeenCalledWith("notes");
+  });
+
+  it("signs out of a saved GitHub sign-in that no connection uses", async () => {
+    const api = fakeApi([], [{ ...GITHUB, tokenFrom: "store" }]);
+    render(<ConnectionsTab api={api} connected />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(api.signOut).toHaveBeenCalledWith("github");
   });
 });

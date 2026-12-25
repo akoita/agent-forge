@@ -18,6 +18,7 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | The agent's sandbox could not start | [Prepare the sandbox](install.md#2-prepare-the-sandbox), then **Try again**. |
 | `setting up uid map: Permission denied` | Ubuntu blocks the sandbox. [Allow it once](../getting-started.md#bubblewrap-fails-on-ubuntu). |
 | Docker is not running | Start Docker, then **Try again**. |
+| The folder is on a disk that ignores upper and lower case | The sandbox cannot protect a project there, such as one on a Windows drive under `/mnt/c`. Move the project to your Linux home folder, for example `~/projects`, and open it from there. With Docker on a Mac, the default disk is such a disk: use a case-sensitive volume. |
 | A command such as `node` or `java` is not found | Install that tool on your computer. On Windows, install it in Ubuntu. If it already works in your terminal, close Studio and open it again: Studio reads where your tools are when it starts. |
 | A thread could not download something and never asked you | Update the app: a thread now asks you to allow the site. If you declined or missed the question, tell the thread to try again. |
 
@@ -32,6 +33,15 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | The provider could not be reached | Check your internet connection or company network. |
 | The conversation no longer fits the model's context | Choose **Start a new conversation**, and say briefly where you were. |
 
+## GitHub
+
+| Message | What to do |
+| --- | --- |
+| Sign in to GitHub to open this pull request | Sign in on the thread. Studio then opens the pull request. |
+| Your GitHub sign-in is not allowed to do this. It needs read and write access to **Contents** or **Pull requests** | Your token lacks that permission. On GitHub, edit the token and add it, or create a new one from the link on the thread. |
+| This sign-in cannot reach your repository | The token does not include this repository, or your organization must approve it. Edit the token on GitHub. |
+| The token in `GITHUB_TOKEN` is not allowed to do this | That variable comes before your sign-in. Fix it or remove it, then start Studio again. |
+
 ## Results
 
 | Problem | What to do |
@@ -41,6 +51,7 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | It says it is done, but it is not | Read **Commands run** in the receipt. Ask it to run your check and fix what fails. |
 | A thread seems stuck | [See whether it still moves](super-agent.md#is-it-slow-or-stuck). |
 | A thread's check did not finish in time | Your work is kept. [What you can do](super-agent.md#set-a-check). For a very slow project, allow more time: put `check_timeout_seconds = 3600` under `[sandbox]` in `~/.agent-forge/config.toml`, then run the thread again. |
+| It fixed something that was already fixed | Your copy of the project was old. Click the branch name in the top bar: Studio looks for newer work and offers **Update**. The Super-Agent asks you before it starts on an old copy. |
 | It cannot install a package | Allow package downloads when it asks. |
 | I lost my own edits after a Rewind | [Take back the Rewind](review-and-undo.md#go-back). |
 

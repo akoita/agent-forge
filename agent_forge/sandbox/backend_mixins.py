@@ -13,6 +13,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Protocol
 
 from agent_forge.llm.errors import SandboxStartupError
+from agent_forge.sandbox import live_workspaces
 from agent_forge.sandbox.network_policy import resolve_egress_policy
 
 if TYPE_CHECKING:
@@ -50,6 +51,16 @@ class SessionManager(Protocol):
     async def list_sessions(self) -> list[SessionSnapshot]: ...
 
     async def close_all(self) -> None: ...
+
+
+class LiveRecordMixin:
+    """Keep the record that tells other sandboxes this one is running on its folder."""
+
+    _live_token: str | None = None
+
+    def _forget_live(self) -> None:
+        live_workspaces.unregister(self._live_token)
+        self._live_token = None
 
 
 class SessionDelegateMixin:

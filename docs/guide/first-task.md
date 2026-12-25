@@ -8,7 +8,7 @@ Choose **Open folder**, or **+** in the top bar when a project is already open. 
 
 Start with a small project you know, or a copy. For an empty start, type a name under **New folder** and choose **Create and open**.
 
-On Windows, the folders shown are the ones in Ubuntu. Your Windows drive is under `/mnt/c`, but projects there are slow: keep them in your Ubuntu home.
+On Windows, the folders shown are the ones in Ubuntu. Your Windows drive is under `/mnt/c`, but the agent's sandbox does not start there: keep projects in your Ubuntu home.
 
 No folder to open? You can also just chat. See [chats without a project](projects-and-chats.md#chat-without-a-project).
 
@@ -33,7 +33,7 @@ Then ask for a change, and say how to check it:
 
 > The health check should return 200 with status "ok". Fix it, then run the tests.
 
-The agent's steps appear as it works: files it reads, edits it makes, commands it runs. Click a line to see its details. **Stop** or `Esc` ends the turn.
+The agent's steps appear as it works: files it reads, edits it makes, commands it runs. Click a line to see its details. **Stop** or `Esc` ends the turn at once, with the command it is running. Files already changed stay changed, and you can [take them back](review-and-undo.md#go-back).
 
 If it asks for permission, read the command and choose **Allow once** or **Reject**. [Stay in control](stay-in-control.md) explains each choice.
 

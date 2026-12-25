@@ -4,6 +4,114 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Lane rules in the policy file ([guide](docs/guide/terminal.md#decide-what-lands-without-you)):** `[lanes]` in a project's `.agent-forge/policy.toml` sets the risk lanes and their rules, so one file holds protected paths, the change budget and what waits for a person. `.agent-forge/lanes.toml` still works; setting lanes in both is an error.
+- **Super-Agent threads respect protected files ([guide](docs/guide/super-agent.md#protect-your-tests)):** a thread that changes a file listed in `protected_paths` under `[verify]` cannot land until you allow it. With `compare_original_tests = true`, a finished thread also says which edited tests fail in their original version.
+
+## [0.25.2] - 2026-12-25
+
+### Security
+- **The Docker sandbox checks its folders before it is used:** a new container is used only when every folder it shows is the one Agent Forge asked for. Otherwise it is stopped and the start reports why. Docker Desktop, a Docker daemon on another machine and a container image that Agent Forge does not ship cannot confirm everything: there the sandbox is shown as "folders not confirmed", and it does not start while another sandbox runs on the same folder or on a folder around it. Close running sandboxes before you update, because sandboxes of an older version are only seen when they run in Docker. This check was not tested on Docker Desktop.
+
+## [0.25.1] - 2026-12-25
+
+Version 0.25.0 was tagged but never published: its release run stopped on a fault that is fixed here, so this is the first release after 0.24.5.
+
+
+### Added
+- **Signed run reports ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge evidence sign` signs a verified run's report as an in-toto statement in a DSSE envelope, with a local key (`agent-forge evidence keygen`) or keylessly through Sigstore in CI. Set `signing` under `[evidence]` to sign every run saved with `--report-file`. Needs `pip install 'agent-forge[evidence]'`. See [signed run evidence](docs/features/signed-evidence.md).
+- **Check a signed run report offline ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge verify-evidence` checks the signature, that the patch and outputs match, and with `--require-passed` that the check passed. It exits 0, 1 or 2 and prints JSON with `--format json`. `forge-verify` does the same as one Go binary for CI, keyless Sigstore bundles included.
+- **A GitHub Action to check signed evidence in CI:** `akoita/agent-forge/.github/actions/verify-evidence` fails a job unless a signed run report verifies. Releases now include `forge-verify` binaries for Linux, macOS and Windows. See [signed run evidence](docs/features/signed-evidence.md#in-ci-without-python).
+- **Keep an agent's change small ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** a policy file, `.agent-forge/policy.toml` or `~/.agent-forge/policy.toml`, sets protected paths and a change budget (files, added and deleted lines). A verified run whose change is larger fails and names the limit, for example `budget.max_files: 31, limit 20`. Where both files set a limit, the smaller one applies. See [change policy](docs/features/change-policy.md).
+- **Take work from GitHub issues ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** `agent-forge super intake` brings every issue labelled `agent-forge` into the Super-Agent as one ticket each, linked to the issue. Running it again leaves known issues alone, and closing an issue cancels work that has not started. Choose the label with `super_agent.intake_label` or `--label`.
+- **Risky changes wait for you ([guide](docs/guide/terminal.md#decide-what-lands-without-you)):** with `super_agent.risk_lanes = true` or a `.agent-forge/lanes.toml`, each Super-Agent ticket goes to a lane: `unattended`, `fast`, `long` or `always-human`. Migrations, sign-in and secrets, billing, dependency files and CI workflows are `always-human`: they start only when you approve them and land only when you do, even when the change touched those files without planning to.
+- **See only what waits on you ([guide](docs/guide/super-agent.md#see-only-what-waits-on-you)):** set `super_agent.person` to your GitHub login, and **Needs you** in Studio and `agent-forge super inbox` list your approvals, reviews and questions first. Work from an issue waits on its assignees, and a risk-lane rule can name owners.
+- **Issues hear back ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** `agent-forge super report` puts one comment on each issue the intake took: where its work stands, each check, the pull request and the risk lane. Later runs edit that comment instead of adding one.
+- **Open PR asks you to sign in to GitHub, then carries on ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** paste a token, or use the GitHub CLI's sign-in if you agree. It works on the thread in Studio and with `/threads <id> pr` in the terminal. One sign-in now serves both **Open PR** and **Connect GitHub**, and a missing permission is named.
+- **A thread no longer starts on old code without asking.** When your branch is behind its remote, a new Super-Agent thread waits and offers **Update and start** or **Start anyway**. In the terminal, use `/threads update` or `/threads <id> run`. `agent-forge super run` prints a notice. Turn it off with `check_remote = false` under `[super_agent]`.
+- **Update your branch from the top bar.** Click the branch name: Studio checks the remote and offers **Update**, which never overwrites uncommitted changes.
+- **See what the Super-Agent costs ([guide](docs/guide/super-agent.md#see-what-it-costs)):** an open thread shows its tokens and cost, also after a restart, and each Super-Agent reply that used a tool shows its own.
+- **See how many changes you kept ([guide](docs/guide/review-and-undo.md#see-what-you-kept)):** click the branch name in Studio, or run `agent-forge merged`, to count and list the changes made with Agent Forge that reached your main branch. The count stays on your computer.
+- **Use earlier result.** When a finished thread runs again and that run fails, one click brings the finished work back. `/threads <id> earlier` does the same in the terminal.
+
+### Security
+
+- **The default Linux sandbox and the Docker sandbox no longer start in a folder on a disk that ignores upper and lower case ([what to do](docs/guide/troubleshooting.md#sandbox)).** Examples are a Windows drive under `/mnt/c` and a default macOS volume used with Docker. The sandbox cannot keep a project's protected files read-only there. Move the project to a disk that keeps the two apart, such as your Linux home folder. If an agent already worked in a project on such a disk, read its `.git/config` and `.git/hooks` once.
+- Protected paths are recognised the same way on every kind of disk. Agent Forge's own `git diff`, `show` and `log` no longer run external diff or text conversion programs.
+
+### Changed
+
+- **A conversation keeps its finished steps when Agent Forge is killed or crashes ([guide](docs/guide/ask-and-steer.md#while-it-works)):** it used to keep only your message. Studio and the terminal chat now show each finished step, and your next message continues from them. A Super-Agent thread also keeps its files: message it or retry it, and the new run continues from there.
+- **A thread's pull request describes the change, not the task ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** what changed, why, how it was checked and what was skipped. You read and edit it before it is posted, with private details already removed.
+- **An agent asks before it opens a pull request**, as it did for a push. With a GitHub sign-in from Connections or **Open PR**, both ask even at **Full access**. Tokens in `GITHUB_TOKEN` or from `agent-forge auth` still follow the approval mode ([configuration](docs/configuration.md)).
+
+### Fixed
+
+- **Leaving a terminal chat no longer hangs on Python 3.11** when it was following Super-Agent threads. The wait for thread news now stops as soon as the chat closes.
+- **A failed check no longer throws a thread's work away ([guide](docs/guide/super-agent.md#when-the-check-fails)):** the thread keeps its change, which cannot land until its check passes. **Check again** runs only the check, with no model call. **Try to fix**, or a message, continues from the change. In the terminal, use `/threads <id> check`.
+- **Queued threads ([guide](docs/guide/super-agent.md#when-a-thread-is-queued)):** a queued thread now offers **Let it run**, as its card says. Asked to start one, the Super-Agent starts it, with your approval, instead of cancelling it and creating another. After a restart, a thread that was queued waits for you and no longer starts by surprise.
+- Agents are told that the sandbox's temporary folder may be emptied after each command, so they keep logs elsewhere.
+- Stopping a thread that ran again no longer hides its earlier finished work: **Open PR**, **Apply** and **Merge** stay available.
+
+## [0.24.5] - 2026-12-24
+
+### Security
+- **The Linux sandbox checks its folders before each command starts:** a command runs only when every folder the sandbox shows is the one Agent Forge asked for. Otherwise the sandbox stops and the command reports exit code 125. Needs no setup.
+- **A tool's saved sign-in stays out of the sandbox:** agents run the tools in your home folder's tool folders as before, but the files there that can hold a token, a key or a password are now hidden from them. Settings a tool keeps in the same files, such as Cargo's, are hidden too.
+- **The network proxy of a sandbox reads less into memory and refuses unclear requests:** it passes a large upload on in pieces, keeps a bounded list of hosts, and refuses a request that states its length twice.
+- **A plan step counts as checked only when its check surely ran:** a command that hides the check in a comment or behind `||` no longer counts.
+- **The desktop app runs on Electron 45.8.0,** which carries backported Chromium security fixes. The tools that build the installers are updated too.
+
+### Added
+- **See when an edited test hides a failure ([guide](docs/features/check-integrity.md#see-whether-the-original-tests-still-pass)):** set `compare_original_tests = true` under `[verify]` in your user config. When a verified run edits or deletes existing tests, the check then runs again with the original versions, and the summary, the receipt and the report name the tests that pass only as edited.
+- **Hold a change to a spec you approved ([guide](docs/guide/terminal.md#hold-a-change-to-a-spec)):** `agent-forge run --spec FILE` judges the run by the acceptance checks in an approved change spec. If the agent edits one of those checks, the approved version is used and the summary lists the edit. A spec or check file that changed since the approval stops the run and shows both digests. In a chat, `/check FILE` checks the work so far. The Python SDK takes `spec` and `spec_digest`.
+- **Split a big change without losing your checks ([guide](docs/guide/terminal.md#hold-a-change-to-a-spec)):** `agent-forge super run --spec FILE` gives the approved spec to the planner and to every ticket. A ticket merges only when its part of the checks passes and it broke none of the others, and all of them run once more on the merged result. The ledger records which spec and digest each ticket used.
+
+### Changed
+- **`Ctrl+C` in the terminal chat stops the turn and keeps the chat open ([guide](docs/guide/terminal.md#chat)):** it used to close the chat. Press it again to leave.
+
+### Fixed
+- **Copy and paste work in Studio's terminal ([guide](docs/guide/ask-and-steer.md#use-the-terminal-yourself)):** on Windows, `Ctrl+V` pastes and `Ctrl+C` copies the selected text. `Ctrl+Shift+C` now copies on Windows and Linux. `Ctrl+C` with nothing selected still stops the command.
+- **The desktop app has a right-click menu** with **Cut**, **Copy** and **Paste**, and **Paste** in the code editor's own menu works.
+- **Stop ends a running command at once ([guide](docs/guide/first-task.md)):** it used to wait until the command ended, up to 30 minutes. The command and everything it started are killed, and the step keeps what it printed. The same goes for a Super-Agent thread and for the final check.
+- **A Docker sandbox command that reaches its time limit is really ended.** It kept running in the container.
+- **You can send a message after stopping a turn between two steps.** Some providers refused the conversation because a step had no result.
+- **A plan's check that passed now shows as passed:** a command that succeeded but wrote to stderr, as Python's `unittest` does, was marked failed and its step "done without proof".
+- **Super-Agent threads follow all of your provider's settings:** they used its address but ignored the rest, such as `api_mode` and OpenRouter's `data_collection` and `zdr` privacy choices.
+- **Agents take private paths out of a pasted traceback** before they post it. They used to send it again unchanged, and left you to notice the marked paths.
+- **"Allow commands like this" is offered only when it can work.** For joined commands such as `cd app && rm notes.txt` it saved a pattern that never matched.
+- **Agents can commit when your Git name and email are only in your global settings.** `chat`, `run` and Studio's Agent pass those two values to the commit, and nothing else from your Git settings. The hosted service does not. A Python SDK app can turn it on with `create_default_registry(commit_as_host_user=True)`.
+- **Terminal lines about threads read right:** they wait for the end of a reply instead of splitting it, and `/threads <id> allow` confirms the site you allowed.
+- **Receipts say what they leave out:** the list of files covers the agent's file edits, not files that a command changed or deleted.
+- **MCP results that arrive as both text and data** no longer reach the model twice, which cost extra tokens.
+
+## [0.24.4] - 2026-12-24
+
+This security release tightens what an agent's work can do to your computer. Update every installed version.
+
+**On the desktop app 0.23.0 or later?** Click the update button in the top bar. From 0.24.0 or later, your open projects come back by themselves; from 0.23.0 or 0.23.1, you may have to open them again. From 0.22.0 or older, download and run the installer by hand.
+
+**Using the command line or the SDK?** Install the new wheel from this release.
+
+### Security
+- **Work that your editor or Agent Forge could run waits for you ([guide](docs/guide/super-agent.md#when-a-thread-needs-you)):** a thread that changes `.vscode`, `.idea`, or this project's hooks or plugins no longer merges or applies by itself, and the Super-Agent cannot land it. Read the change, then choose **Merge** or **Apply** yourself. An agent's edit of project hooks or plugins now asks you first, as editor settings already did.
+- **Agent Forge stays inside your project when it writes your files:** applying a thread's work, rewinding, reviewing changes and saving from the editor no longer follow a link that leads out of the project. An `AGENTS.md` that is a link to a file outside the project is not read ([guide](docs/guide/ask-and-steer.md)); copy the file into the project instead.
+- **You see the whole of what you approve:** invisible and control characters in an agent's command, file name or reason are now shown as codes in Studio and the terminal, as they already were for connected services. `agent-forge run` also prints the command it asks about.
+- **A thread's network request shows every site it asks for, in full ([guide](docs/guide/super-agent.md)):** what you allow is exactly what the card lists. A request with a site that cannot be allowed is refused before you are asked.
+- **Git runs on your computer only with the project's own settings:** Agent Forge checks which repository a thread's folder belongs to before it runs git there, and sandboxed commands can no longer change git's records of other worktrees.
+
+### Added
+- **An agent can no longer pass by weakening its own tests ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** add `--protect-path tests` to `agent-forge run`. A run that adds, edits or deletes a file there ends as `check_tampered`, even when the check passes, and the report lists the files. `--allow-check-changes` permits it when the task calls for new tests. You can also set this for every run under `[verify]`, or from the Python SDK and the MCP server.
+
+### Fixed
+- **A merged Super-Agent ticket is no longer reported as only ready:** when one ticket passed its check while another was merging, the run's result could say it still waited for review, although it was merged.
+- **A thread or swarm member that ends while Studio reads it no longer shows as failed** for a moment in its own view.
+- **Tools installed with a version manager run in threads ([#903](https://github.com/akoita/agent-forge/issues/903)):** a version manager's command was found, but not the versions you installed with it, so it refused to run.
+- **A host you allow for an offline thread now reaches every tool.** Tools that read their proxy from a settings file still failed after you allowed the download.
+- **A thread shows "Running checks" while its check runs**, instead of its last step.
+- **The settings file a sandbox gets for its network** can only be written inside that sandbox's own folder.
+- **The install guide's Ubuntu and Debian commands work on a new computer ([guide](docs/guide/install.md)):** they refresh the package list first, without which `apt` may not find the sandbox.
+
 ## [0.24.3] - 2026-12-24
 
 A project's first full check now has the time and CPU it needs, and a check that still runs out of time keeps the thread's work.

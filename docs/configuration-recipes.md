@@ -233,7 +233,7 @@ published_ports = ["127.0.0.1:8080:8080"]
 session_idle_timeout_seconds = 1800  # Studio/ACP: stop a conversation's warm sandbox after this idle time (0 = never)
 ```
 
-Repositories with `.devcontainer/devcontainer.json` or `.devcontainer.json` resolve automatically when `toolchain = "auto"` and default `image` are set (explicit `--sandbox-dockerfile`, `--sandbox-image`, and `--toolchain` take precedence). Stock upstream images (such as `mcr.microsoft.com/dotnet/sdk:9.0`, `haskell:9.8`, `php:8.4-cli`, `ghcr.io/foundry-rs/foundry`, `gcc:14`, `alpine`) work directly via `--sandbox-image`.
+Repositories with `.devcontainer/devcontainer.json` or `.devcontainer.json` resolve automatically when `toolchain = "auto"` and default `image` are set (explicit `--sandbox-dockerfile`, `--sandbox-image`, and `--toolchain` take precedence). Stock upstream images (such as `mcr.microsoft.com/dotnet/sdk:9.0`, `haskell:9.8`, `php:8.4-cli`, `ghcr.io/foundry-rs/foundry`, `gcc:14`, `alpine`) work directly via `--sandbox-image`. With such an image, only one sandbox at a time can run on a folder: see ["Folders not confirmed"](#folders-not-confirmed-on-the-docker-backend).
 
 ## Sandbox Images & Toolchains
 
@@ -266,7 +266,7 @@ What the bwrap sandbox enforces for every command:
 
 | Control | How |
 | --- | --- |
-| Filesystem | read-only root, writable workspace and `/tmp`, home not mounted, host toolchains read-only, protected paths read-only |
+| Filesystem | read-only root, writable workspace and `/tmp`, home not mounted, host toolchains read-only with their sign-in files hidden, protected paths read-only |
 | Network | one network namespace per sandbox with only loopback; the egress proxy listens inside it and is the only way out |
 | Privileges | own user, PID, IPC and UTS namespaces; all capabilities dropped; no nested user namespaces (`--disable-userns`) |
 | System calls | seccomp filter (`agent_forge/sandbox/seccomp.py`): no namespace creation, mounts, kernel keyring, BPF, perf events, modules or reboot |
@@ -280,7 +280,7 @@ What the Seatbelt sandbox enforces on macOS, with a profile generated per comman
 | Control | How |
 | --- | --- |
 | Workspace path | the project's real path, because macOS cannot remount it at `/workspace`; the agent's prompt names that path |
-| Filesystem | reads limited to system paths, toolchain folders, the project and a per-session temp folder; home not readable; writes only to the project and the temp folder; protected paths read-only, and `.git/hooks` and `.git/config` cannot be created |
+| Filesystem | reads limited to system paths, toolchain folders without their sign-in files, the project and a per-session temp folder; home not readable; writes only to the project and the temp folder; protected paths read-only, and `.git/hooks` and `.git/config` cannot be created |
 | Network | none, or only the egress proxy's loopback port, so every network mode goes through the proxy |
 | Listening | off, except on `published_ports` or after you allow local servers |
 | Limits | `ulimit -u` allows 256 new processes per command and core dumps are off; a watchdog sums the memory footprint of each command's process tree every 50 ms and kills the tree over `memory_limit` (exit 137), because macOS ignores `RLIMIT_AS` |
@@ -296,6 +296,22 @@ Servers cannot listen by default on macOS, as in Claude Code's sandbox. Seatbelt
 A server you let listen that binds `0.0.0.0` is reachable from your LAN, unless the macOS firewall blocks it. Commands still cannot connect to other local services. Seatbelt cannot run inside another sandbox, so the preflight fails there and `auto` uses Docker.
 
 `native` and `auto` run a preflight first: a throwaway sandbox with the same namespaces a session uses. No value falls back to running commands unsandboxed. Run `agent-forge doctor` to see which backends work on your machine.
+
+### "Folders not confirmed" on the Docker backend
+
+Before a Docker sandbox is used, Agent Forge checks that the new container shows exactly the folders it asked for. What happens next depends on where Docker runs and on the image:
+
+| Setup | Result |
+| --- | --- |
+| Docker on this Linux computer, with an image Agent Forge ships | Every folder is confirmed, or the start fails with the reason. Start again. |
+| Docker Desktop, or a Docker daemon on another machine | The sandbox starts and is shown as "folders not confirmed". |
+| An image Agent Forge does not ship, a project Dockerfile or a devcontainer | The sandbox starts and is shown as "folders not confirmed". |
+
+A sandbox shown as "folders not confirmed" does not start while another sandbox runs on the same folder, or on a folder around it. The message names that folder. Stop the other sandbox, for example by closing its conversation, then start again. Agents that work in their own worktree are not affected by a sandbox on the main project.
+
+This check has not been tested on Docker Desktop yet. On a disk that ignores upper and lower case, such as a default macOS volume, the Docker sandbox does not start at all: see [troubleshooting](guide/troubleshooting.md#sandbox).
+
+A Docker daemon on another machine that is reached through a forwarded local socket counts as local, and its starts fail. Reach it with `DOCKER_HOST=ssh://...` or `tcp://...` instead.
 
 ## Network Modes
 

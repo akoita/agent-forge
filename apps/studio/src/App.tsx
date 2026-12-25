@@ -73,7 +73,9 @@ export function StudioApp({
           connecting={conn.connecting}
           git={tree.git}
           onOpenFile={(path) => void store.editor.openFile(path)}
-          onRefreshGit={() => void tree.refreshGit().catch(() => undefined)}
+          onCheckRemote={tree.checkRemote}
+          loadMerged={tree.loadMerged}
+          onUpdateBranch={() => void store.superAgent.pull()}
           workspaceRoot={conn.workspaceRoot}
           host={store.project ? host : undefined}
           onOpenFolder={

@@ -10,6 +10,9 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.agent.open_calls import describe_tool_call as describe_tool_call
+from agent_forge.agent.open_calls import shorten
+from agent_forge.agent.original_tests import PASSED, OriginalTests
 from agent_forge.agent.tool_progress import describe_progress, format_duration
 from agent_forge.error_catalog import strip_cli_advice
 from agent_forge.host_git import safe_git_argv
@@ -17,7 +20,11 @@ from agent_forge.orchestration.super_agent import (
     TicketKind,
     TicketState,
 )
-from agent_forge.orchestration.super_agent_work import check_timed_out, is_unverified
+from agent_forge.orchestration.super_agent_work import (
+    ORIGINAL_TESTS_KEY,
+    check_timed_out,
+    is_unverified,
+)
 from agent_forge.orchestration.worktree import WorktreeManager
 
 if TYPE_CHECKING:
@@ -27,13 +34,17 @@ if TYPE_CHECKING:
 
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
+    from agent_forge.connections.github_sign_in import SignInOffer
+    from agent_forge.git_freshness import BranchFreshness
     from agent_forge.orchestration.super_agent import Ticket, TicketLedger
     from agent_forge.super_agent.super_dispatch import DispatchFn
+    from agent_forge.super_agent.thread_pr_text import PullRequestText
 
     #: Opens a pull request for a branch and returns its URL. Tests pass a fake.
     PullRequestOpener = Callable[..., Awaitable[str]]
 
 _logger = logging.getLogger(__name__)
+_short = shorten
 
 
 ThreadStatus = Literal[
@@ -89,6 +100,15 @@ _RESOLVE_NOTE = (
 )
 
 
+def _host_run_text(files: list[str]) -> str:
+    """Why a change that holds *files* does not land by itself."""
+    more = f" and {len(files) - 3} more" if len(files) > 3 else ""
+    return (
+        f"it changes {', '.join(files[:3])}{more}. Your editor or Agent Forge can run what is "
+        "there on your computer, so read it before you merge or apply"
+    )
+
+
 def _files_phrase(files: list[str]) -> str:
     """``a, b, c`` with at most four names, then ``and N more``."""
     shown = ", ".join(files[:4])
@@ -116,11 +136,10 @@ _WORK_LOST_DETAIL = "Its earlier work is no longer in the repository. Choose Let
 
 _ACTIVE_STATUSES = frozenset({"queued", "running", "checking"})
 _MAX_ACTIVITY = 200
-_MAX_ARG_CHARS = 90
 _SLOW_STEP_S = 10.0
 """A step without its own progress says how long it has run from here on."""
 _THREAD_SOURCE_TAG = "super_thread"
-_STALE_DETAIL = "Stopped when Agent Forge closed. Send it a message to run it again."
+_STALE_DETAIL = "Stopped when Agent Forge closed. Send it a message to continue."
 
 
 class ThreadError(Exception):
@@ -129,6 +148,14 @@ class ThreadError(Exception):
     def __init__(self, message: str, *, status_code: int = 409) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+class ThreadSignInError(ThreadError):
+    """A pull request waits for the user to sign in to GitHub in one of the offered ways."""
+
+    def __init__(self, message: str, offer: SignInOffer) -> None:
+        super().__init__(message)
+        self.offer = offer
 
 
 @dataclass
@@ -161,6 +188,8 @@ class _ThreadRuntime:
     model: str | None = None
     #: Why the last merge did not happen, or a note about the merge, shown on the thread.
     integration: dict[str, Any] | None = None
+    # What the user wrote for the pull request, and the commit it describes.
+    pr_text: tuple[Any, PullRequestText] | None = None
     #: The finished run is merging into the current branch right now.
     merging: bool = False
     #: Clashes the thread resolved on its own since its work last reached the user's files.
@@ -244,19 +273,6 @@ class _ThreadRuntime:
         self.activity.append(_ActivityItem(at=time.time(), kind=kind, text=text))
 
 
-def _short(value: Any, limit: int = _MAX_ARG_CHARS) -> str:
-    text = " ".join(str(value).split())
-    return text if len(text) <= limit else text[: limit - 1] + "…"
-
-
-def describe_tool_call(name: str, arguments: dict[str, Any]) -> str:
-    """Render one worker tool call as a short, readable step."""
-    for key in ("command", "path", "pattern", "query", "url", "name"):
-        if arguments.get(key):
-            return f"{name} {_short(arguments[key])}"
-    return name
-
-
 OnReady = Literal["ask", "apply", "merge", "pull_request"]
 _ON_READY_VALUES: tuple[str, ...] = ("ask", "apply", "merge", "pull_request")
 _SETTINGS_FILE = "studio-thread-settings.json"
@@ -329,6 +345,9 @@ def _ready_text(ticket: Ticket) -> str:
         return "Done, unchecked: its check did not finish in time."
     if is_unverified(ticket):
         return "Done, unchecked: no check command is set."
+    compared = OriginalTests.from_record(ticket.metadata.get(ORIGINAL_TESTS_KEY) or None)
+    if compared is not None and compared.status != PASSED:
+        return f"Done, checks passed. Original tests: {compared.summary()}"
     return "Done, checks passed."
 
 
@@ -379,14 +398,22 @@ class _ThreadServiceState:
     _slots: asyncio.Semaphore | None
     _recovery_checked: set[str]
     _retried: set[str]
+    _remote_lock: asyncio.Lock
+    _remote_checks: dict[str, tuple[float, BranchFreshness]]
+    _accepted_old: dict[str, tuple[str, str]]
+    _queued_here: set[str]
 
     if TYPE_CHECKING:
 
         def _config(self) -> ForgeConfig | None: ...
 
+        def _worker_messages(self, ticket: Ticket) -> list[Any]: ...
+
         def _rt(self, ticket_id: str) -> _ThreadRuntime: ...
 
         def _summary(self, ticket: Ticket) -> dict[str, Any]: ...
+
+        def _worker_messages(self, ticket: Ticket) -> list[Any]: ...
 
         @staticmethod
         def _is_thread(ticket: Ticket) -> bool: ...
@@ -422,4 +449,13 @@ class _ThreadServiceState:
             model: str | None,
         ) -> None: ...
 
+        @staticmethod
+        def _close_ticket_inbox(ledger: TicketLedger, ticket_id: str, note: str) -> None: ...
+
         async def _start_waiting(self, root: Path) -> None: ...
+
+        def _is_queued_here(self, ticket: Ticket) -> bool: ...
+
+        async def _release_held(self, root: Path) -> int: ...
+
+        async def _drop_thread_branch(self, root: Path, branch: str) -> None: ...

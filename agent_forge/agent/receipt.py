@@ -10,6 +10,9 @@ import difflib
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.agent.check_integrity import CheckIntegrity
+from agent_forge.agent.frozen_spec import SpecOutcome
+from agent_forge.agent.original_tests import OriginalTests
 from agent_forge.llm.base import TokenUsage
 from agent_forge.observability.cost import _estimate_cost
 from agent_forge.tools.report_problem import problems_from_journal
@@ -24,6 +27,10 @@ if TYPE_CHECKING:
 #: Tools whose ``command`` argument is a shell command the receipt lists.
 _COMMAND_TOOLS = frozenset({"run_shell", "shell_start"})
 _MAX_COMMAND_CHARS = 200
+
+
+#: What the list of files leaves out. Each interface shows it next to the list.
+COMMAND_FILES_NOTE = "Files changed by a command are not listed."
 
 
 def _relative(path: str, root: str | None) -> str:
@@ -113,6 +120,26 @@ def _parse_time(value: str) -> datetime | None:
         return None
 
 
+def _verification(data: Mapping[str, Any]) -> dict[str, Any]:
+    """The independent check, with what the change did to its own tests, if anything."""
+    check: dict[str, Any] = {
+        "command": data.get("command") or "",
+        "passed": bool(data.get("passed")),
+        "exit_code": data.get("exit_code"),
+        "reason": data.get("reason") or "",
+    }
+    integrity = CheckIntegrity.from_record(data.get("integrity"))
+    if integrity is not None and integrity.touched:
+        check["protected_changes"] = integrity.touched
+    originals = OriginalTests.from_record(data.get("original_tests"))
+    if originals is not None:
+        check["original_tests"] = originals.summary()
+    spec = SpecOutcome.from_record(data.get("spec"))
+    if spec is not None:
+        check["spec"] = [f"{label}: {text}" for label, text in spec.summary()]
+    return check
+
+
 def build_turn_receipt(
     entries: Iterable[JournalEntry],
     *,
@@ -185,12 +212,7 @@ def build_turn_receipt(
             if exit_code == 0 and not result.get("error"):
                 _file_changes(result, files, workspace_root)
         elif entry.kind == "verification_recorded":
-            verification = {
-                "command": data.get("command") or "",
-                "passed": bool(data.get("passed")),
-                "exit_code": data.get("exit_code"),
-                "reason": data.get("reason") or "",
-            }
+            verification = _verification(data)
         elif entry.kind == "state_transition":
             state = str(data.get("to_state") or state)
 
@@ -245,8 +267,9 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
         for item in receipt["files"]:
             lines.append(f"| {_code(item['path'])} | +{item['added']} | -{item['removed']} |")
     else:
-        lines.append("No file changes.")
+        lines.append("No file was edited with the file tools.")
     if receipt["commands"]:
+        lines += ["", COMMAND_FILES_NOTE]
         lines += ["", "## Commands run", ""]
         for item in receipt["commands"]:
             status = "passed" if item["exit_code"] == 0 else f"exit {item['exit_code']}"
@@ -258,6 +281,12 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
         reason = f" ({check['reason']})" if check["reason"] else ""
         verdict = "passed" if check["passed"] else "failed"
         lines.append(f"- {_code(check['command'] or 'verify')}: {verdict}{reason}")
+        if check.get("protected_changes"):
+            changed = ", ".join(_code(path) for path in check["protected_changes"])
+            lines.append(f"- Protected files changed: {changed}")
+        if check.get("original_tests"):
+            lines.append(f"- Original versions of the edited tests: {check['original_tests']}")
+        lines += [f"- {line}" for line in check.get("spec") or []]
     else:
         lines.append("No independent check ran.")
     if receipt["problems"]:

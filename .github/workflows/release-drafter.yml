@@ -1,28 +1,38 @@
 name: Release Drafter
 
+# GitHub blocks pull_request_target in public repositories, so pull requests are
+# labelled on pull_request. That event's token is read-only for a fork, so a
+# maintainer labels those by hand.
 on:
   push:
     branches:
       - main
-  # pull_request_target lets the autolabeler label fork PRs. It is safe here:
-  # the job never checks out or runs PR code, only the pinned action.
-  pull_request_target: # zizmor: ignore[dangerous-triggers]
-    types:
-      - opened
-      - reopened
-      - synchronize
-      - labeled
-      - unlabeled
+  pull_request:
+    types: [opened, reopened, synchronize]
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   update-release-draft:
     name: Draft Release Notes
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
     steps:
       - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  label-pull-request:
+    name: Label Pull Request
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: release-drafter/release-drafter/autolabeler@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7

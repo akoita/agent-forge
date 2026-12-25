@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from waiting import polling
 
 from agent_forge.agent.journal import replay_journal
 from agent_forge.eval import (
@@ -978,7 +979,7 @@ async def test_parallel_worktree_benchmark_tasks_zero_cross_contamination(
         )
 
     await worker.start()
-    for _ in range(300):
+    for _ in polling():
         statuses = [await queue.get_status(tid) for tid in all_ids]
         if all(s not in (TaskStatus.QUEUED, TaskStatus.PROCESSING) for s in statuses):
             break
@@ -3185,6 +3186,7 @@ async def test_deterministic_eval_paired_code_mode_and_subagents_smoke() -> None
         "deterministic-oracle",
         "deterministic-noop",
         "deterministic-incomplete",
+        "deterministic-tampered",
         "deterministic-oracle-code-mode",
         "deterministic-oracle-subagents",
     }

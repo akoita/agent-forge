@@ -136,6 +136,8 @@ External MCP client integration (stdio + Streamable HTTP transports, `ApprovalGa
 
 ACP server JSON-RPC framing, `StreamEvent` -> `session/update` mapping, bidirectional `session/request_permission` approval handling, cancellation, `agent-forge acp` stdio isolation, full ACP protocol conformance (`authenticate`, `session/list`, `session/set_config_option`, `session/set_mode`, live token streaming, structured `diff` + `locations`, `plan`, and workspace-contained `fs/read_text_file`), the authenticated `--transport ws` WebSocket/HTTP + workspace companion API (`test_acp_ws_transport.py`), and ACP Registry manifest + subprocess/WebSocket E2E interop (`test_acp_e2e_interop.py`) are tested in `tests/unit/test_acp_server.py`, `tests/unit/test_acp_stateful_sessions.py`, `tests/unit/test_acp_conformance.py`, `tests/unit/test_acp_ws_transport.py`, `tests/unit/test_acp_e2e_interop.py`, and `tests/eval/test_benchmark_corpus.py`.
 
+The [real-project eval](eval/real-projects-2026-12.md) runs Super-Agent threads and checks on five public projects with a scripted model. It needs the network, so run it by hand before a release that changes the sandbox, the network modes or thread checks. Its logic is covered in `tests/unit/test_real_projects_eval.py` and `tests/integration/test_real_projects_eval.py`.
+
 Host service credential storage (`~/.agent-forge/credentials.json`), `agent-forge auth` CLI commands, `CreatePRTool`/`HttpMCPTransport` credential fallbacks, secret scrubbing, and offline-sandbox host-brokered `git_push` (with `ApprovalGate` enforcement) are covered in `tests/unit/test_auth_and_git_push.py` and `tests/eval/test_benchmark_corpus.py`.
 
 Polyglot toolchain detection (`go.mod`, `Cargo.toml`, `pom.xml`/`build.gradle*`, `package.json`, `pyproject.toml`), loopback port publishing validation/forwarding, and greenfield empty-directory verification (`VerificationWorkspace` bootstrap without pre-existing Git commits) are covered in `tests/unit/test_polyglot_sandbox_and_greenfield.py` and `tests/eval/test_benchmark_corpus.py`.
@@ -353,9 +355,17 @@ Triggered manually via GitHub Actions UI:
 - Builds sandbox Docker image
 - Runs all e2e tests
 
+## A test that hangs
+
+`make test-unit` gives each test 300 seconds. A test that runs longer fails, and its output shows where every thread and task was waiting. The other tests still run.
+
+- **Change the limit for one run:** `make test-unit TEST_TIMEOUT=60`.
+- **Reproduce a hang CI reported on Python 3.11:** create a 3.11 environment, then run that test with `python -m pytest <test> --timeout=30`.
+- **Code that waits with a time limit:** use `async with asyncio.timeout(...)`, not `asyncio.wait_for(...)`. On Python 3.11, `wait_for` can swallow a cancellation, and the cancelled task then never ends.
+
 ## Coverage
 
-`make test-unit` fails when line coverage of `agent_forge` and `agent_forge_cloud` drops below the floor in the `Makefile` (`COVERAGE_FLOOR`, 86%). CI runs it on every pull request. The target is 90%.
+`make test-unit` fails when line coverage of `agent_forge` and `agent_forge_cloud` drops below the floor in the `Makefile` (`COVERAGE_FLOOR`, 86%). CI runs it on every pull request, on Python 3.11 and 3.13. The target is 90%.
 
 - **A PR fails the floor:** add tests for the code it adds, or for the uncovered lines the report lists.
 - **Coverage rose well above the floor:** raise `COVERAGE_FLOOR` in the same PR, so the gain is kept.

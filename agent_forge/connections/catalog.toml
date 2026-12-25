@@ -11,9 +11,10 @@ auth = "token"
 # Also accepts the token from `agent-forge auth login github`, GITHUB_TOKEN or GH_TOKEN.
 credential = "github"
 token_help = """\
-Create a fine-grained token at https://github.com/settings/personal-access-tokens/new
-for the repositories you want, with read access to Actions and read and write
-access to Issues and Pull requests."""
+Create a fine-grained token at https://github.com/settings/personal-access-tokens/new?name=Agent+Forge&contents=write&pull_requests=write&issues=write&actions=read
+for the repositories you want. The permissions are filled in: read access to Actions,
+and read and write access to Contents, Issues and Pull requests. Contents lets Open PR
+push a branch with the same sign-in."""
 drop_args = ["parent_owner", "parent_repo"]
 # Search is left out: its query can reach other repositories. Merging is left out:
 # Agent Forge lands work through its own checks.

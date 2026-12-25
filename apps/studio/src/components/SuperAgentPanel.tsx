@@ -1,3 +1,4 @@
+import { formatCost, formatTokens } from "./RunMeter";
 import { ThreadHostRequestCard } from "./ThreadHostRequest";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -18,11 +19,13 @@ import {
   Play,
   RotateCcw,
   ShieldAlert,
+  Undo2,
   ExternalLink,
   GitPullRequest,
   X,
   XCircle,
 } from "lucide-react";
+import { GitHubSignInCard } from "./GitHubSignInCard";
 import type { SessionConfigSelectOption } from "../types/acp";
 import { GroupedOptions } from "./ModelPicker";
 import type { AgentPanelProps } from "./AgentPanel";
@@ -41,6 +44,7 @@ import type {
   ThreadBatch,
   ThreadError,
   ThreadFolder,
+  GitHubSignInChoice,
   ThreadIntegration,
   ThreadStatus,
 } from "../types/workspace";
@@ -343,9 +347,16 @@ interface ThreadActionsProps {
   busy: boolean;
   integration?: ThreadIntegration;
   onOpen: () => void;
+  /** Let a waiting thread run; for one that waits on an old branch, start it anyway. */
+  onApprove?: () => void;
+  /** After a failed rerun: go back to the earlier finished work. */
+  onUseEarlierResult?: () => void;
+  /** After a failed check: run only the check again, on the kept change. */
+  onRecheck?: () => void;
   onReviewDiff?: () => void;
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
+  onSignIn?: (choice: GitHubSignInChoice) => Promise<void>;
   /** Apply the change to your files as uncommitted edits. */
   onApply?: () => void;
   /** Fast-forward your branch after its pull request merged on GitHub. */
@@ -474,8 +485,121 @@ function LandActions({
   );
 }
 
+/** For a thread that waits because the branch is behind: update first, or start on the old code. */
+function BehindActions({
+  thread,
+  busy,
+  onPull,
+  onApprove,
+}: {
+  thread: SuperThread;
+  busy: boolean;
+  onPull?: () => void;
+  onApprove?: () => void;
+}) {
+  if (!thread.behind) return null;
+  return (
+    <>
+      {onPull ? (
+        <button
+          type="button"
+          className="super-btn super-btn-primary"
+          disabled={busy}
+          title={`Bring ${thread.behind.branch} up to date with ${thread.behind.upstream}, then start. Your uncommitted changes are never overwritten.`}
+          onClick={onPull}
+        >
+          <ArrowDownToLine size={ICON} /> Update and start
+        </button>
+      ) : null}
+      {onApprove ? (
+        <button
+          type="button"
+          className="super-btn"
+          disabled={busy}
+          title="Start from your files as they are now."
+          onClick={onApprove}
+        >
+          <Play size={ICON} /> Start anyway
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+/** For a thread whose check failed and whose change is kept: continue it, or only check it again. */
+function FailedCheckActions({
+  thread,
+  busy,
+  onFix,
+  onRecheck,
+}: {
+  thread: SuperThread;
+  busy: boolean;
+  onFix?: () => void;
+  onRecheck?: () => void;
+}) {
+  if (!thread.can_recheck) return null;
+  return (
+    <>
+      {onFix ? (
+        <button
+          type="button"
+          className="super-btn super-btn-primary"
+          disabled={busy}
+          title="The worker continues from its change, with the output of the check."
+          onClick={onFix}
+        >
+          <Play size={ICON} /> Try to fix
+        </button>
+      ) : null}
+      {onRecheck ? (
+        <button
+          type="button"
+          className="super-btn"
+          disabled={busy}
+          title="Run only the check again, on the same change. Use it when the problem was not in the code."
+          onClick={onRecheck}
+        >
+          <RotateCcw size={ICON} /> Check again
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+/** For a failed rerun: the way back to what an earlier run finished. */
+function EarlierResultAction({
+  thread,
+  busy,
+  onUse,
+}: {
+  thread: SuperThread;
+  busy: boolean;
+  onUse?: () => void;
+}) {
+  if (!thread.earlier_result || !onUse) return null;
+  return (
+    <button
+      type="button"
+      className="super-btn"
+      disabled={busy}
+      title="This run failed, but an earlier one finished. Go back to its work to review it or open a pull request."
+      onClick={onUse}
+    >
+      <Undo2 size={ICON} /> Use earlier result
+    </button>
+  );
+}
+
 /** Where the work is. */
 function CommittedNote({ thread }: { thread: SuperThread }) {
+  if (thread.can_recheck && thread.branch) {
+    return (
+      <p className="thread-committed">
+        Its change is kept on <code>{thread.branch}</code>. It cannot land until its check passes.
+      </p>
+    );
+  }
   if (!isCommitted(thread) || !thread.branch) return null;
   return (
     <p className="thread-committed">
@@ -529,14 +653,19 @@ function ProblemNote({ thread }: { thread: SuperThread }) {
 function IntegrationNote({
   integration,
   busy = false,
+  onSignIn,
   onResolve,
   onApplyMarked,
 }: {
   integration: ThreadIntegration;
   busy?: boolean;
+  onSignIn?: (choice: GitHubSignInChoice) => Promise<void>;
   onResolve?: () => void;
   onApplyMarked?: () => void;
 }) {
+  if (integration.sign_in && onSignIn) {
+    return <GitHubSignInCard detail={integration.detail} offer={integration.sign_in} onSignIn={onSignIn} />;
+  }
   const clash = integration.status === "conflict";
   return (
     <div className="thread-integration is-blocked" role="status">
@@ -673,8 +802,12 @@ export function ThreadCard({
   busy,
   integration,
   onOpen,
+  onApprove,
+  onUseEarlierResult,
+  onRecheck,
   onReviewDiff,
   onIntegrate,
+  onSignIn,
   onOpenPullRequest,
   onApply,
   onPull,
@@ -713,6 +846,9 @@ export function ThreadCard({
             <FileDiff size={ICON} /> Review diff
           </button>
         ) : null}
+        <BehindActions thread={thread} busy={busy} onPull={onPull} onApprove={onApprove} />
+        <FailedCheckActions thread={thread} busy={busy} onFix={onApprove} onRecheck={onRecheck} />
+        <EarlierResultAction thread={thread} busy={busy} onUse={onUseEarlierResult} />
         <LandActions
           thread={thread}
           busy={busy}
@@ -731,6 +867,7 @@ export function ThreadCard({
         <IntegrationNote
           integration={integration}
           busy={busy}
+          onSignIn={onSignIn}
           onResolve={onResolve}
           onApplyMarked={onApplyMarked}
         />
@@ -991,8 +1128,12 @@ interface ThreadViewProps {
   onCancel?: () => void;
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
+  onSignIn?: (choice: GitHubSignInChoice) => Promise<void>;
   onApply?: () => void;
   onPull?: () => void;
+  onUseEarlierResult?: () => void;
+  /** After a failed check: run only the check again, on the kept change. */
+  onRecheck?: () => void;
   folder?: ThreadFolder | null;
   onResolve?: () => void;
   onApplyMarked?: () => void;
@@ -1055,9 +1196,12 @@ export function ThreadView({
   onAnswerHostRequest,
   onCancel,
   onIntegrate,
+  onSignIn,
   onOpenPullRequest,
   onApply,
   onPull,
+  onUseEarlierResult,
+  onRecheck,
   folder,
   onResolve,
   onApplyMarked,
@@ -1116,10 +1260,25 @@ export function ThreadView({
             {base.started_at ? (
               <span>{formatElapsed(base.started_at, base.finished_at, now)}</span>
             ) : null}
+            {latest?.tokens ? (
+              <span title="What this thread's model used, all runs together">
+                {formatTokens(latest.tokens)} tokens{latest.cost_usd ? ` · ${formatCost(latest.cost_usd)}` : ""}
+              </span>
+            ) : null}
           </div>
           <div className="thread-actions">
-        {base.status === "needs_you" && !hostRequest && onApprove ? (
-          <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={onApprove}>
+        <BehindActions thread={base} busy={busy} onPull={onPull} onApprove={onApprove} />
+        <FailedCheckActions thread={base} busy={busy} onFix={onApprove} onRecheck={onRecheck} />
+        <EarlierResultAction thread={base} busy={busy} onUse={onUseEarlierResult} />
+        {(base.waits_for_budget ||
+          (base.status === "needs_you" && !hostRequest && !base.behind && !base.can_recheck)) &&
+        onApprove ? (
+          <button
+            type="button"
+            className={base.waits_for_budget ? "super-btn" : "super-btn super-btn-primary"}
+            disabled={busy}
+            onClick={onApprove}
+          >
             <Play size={ICON} /> Let it run
           </button>
         ) : null}
@@ -1159,6 +1318,7 @@ export function ThreadView({
           <IntegrationNote
             integration={integration}
             busy={busy}
+            onSignIn={onSignIn}
             onResolve={onResolve}
             onApplyMarked={onApplyMarked}
           />
@@ -1298,7 +1458,13 @@ export function ThreadView({
       <div className="thread-message">
         <p className="thread-message-target">
           To this thread only: <strong>{base.title}</strong>
-          <span className="super-muted"> · {messageHint(base.status)}</span>
+          <span className="super-muted">
+            {" "}
+            · {base.behind ? "It gets your message when it starts."
+              : base.can_recheck
+                ? "It continues from its change with your message."
+                : messageHint(base.status)}
+          </span>
         </p>
         <PromptComposer
           sessionId={`thread:${base.id}`}

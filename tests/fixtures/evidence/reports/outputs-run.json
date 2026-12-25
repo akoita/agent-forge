@@ -1,0 +1,36 @@
+{
+  "schema_version": "agent-forge-run-result-v1",
+  "run_id": "run-0001",
+  "state": "completed",
+  "task": "Fix the failing /health check to return 200 OK",
+  "repo_path": "/home/example/project",
+  "iterations": 4,
+  "created_at": "2026-12-24T08:00:00+00:00",
+  "completed_at": "2026-12-24T08:03:00+00:00",
+  "duration_seconds": 180.0,
+  "error": null,
+  "total_tokens": {
+    "prompt_tokens": 1200,
+    "completion_tokens": 300,
+    "total_tokens": 1500
+  },
+  "artifacts": {
+    "run_dir": "/home/example/.agent-forge/runs/run-0001"
+  },
+  "verification": {
+    "base_revision": "0123456789abcdef0123456789abcdef01234567",
+    "patch": "",
+    "reason": "verified",
+    "command": "python -m pytest -q",
+    "exit_code": 0,
+    "stdout": "1 passed",
+    "stderr": "",
+    "kind": "artifacts",
+    "artifacts": {
+      "out/summary.json": {
+        "bytes": 14,
+        "sha256": "a94b0e0dcfd4f4771397bfe1d20857de2f06cd3f84e51c04b1e7ac517e3a10a2"
+      }
+    }
+  }
+}

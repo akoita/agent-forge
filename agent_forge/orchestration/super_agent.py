@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,6 +32,10 @@ from agent_forge.token_budget import (
     DEFAULT_TICKET_STEPS,
     DEFAULT_TICKET_TOKENS,
 )
+
+if TYPE_CHECKING:
+    from agent_forge.agent.frozen_spec import FrozenSpec
+    from agent_forge.orchestration.lanes import LanePolicy
 
 _IGNORED_REPO_DIRS = frozenset(
     {
@@ -155,8 +159,9 @@ VALID_TICKET_TRANSITIONS: dict[TicketState, frozenset[TicketState]] = {
     # A landed thread can run again in place when the user follows up on it (#633),
     # and waits again when the user undoes applying it.
     TicketState.INTEGRATED: frozenset({TicketState.BLOCKED_ON_HUMAN, TicketState.READY_FOR_REVIEW}),
-    TicketState.FAILED: frozenset(),
-    TicketState.CANCELLED: frozenset(),
+    # A run that ended without a result can give the thread its earlier one back.
+    TicketState.FAILED: frozenset({TicketState.READY_FOR_REVIEW}),
+    TicketState.CANCELLED: frozenset({TicketState.READY_FOR_REVIEW}),
 }
 
 _TERMINAL_TICKET_STATES = frozenset(
@@ -179,13 +184,17 @@ class TicketBudget(BaseModel):
     max_duration_seconds: float | None = Field(default=None, gt=0.0)
 
 
+InputSource = Literal["cli", "acp", "studio", "webhook", "api", "issue"]
+"""Where a project input came from. ``issue``: a labelled issue read by the intake (#840)."""
+
+
 class ProjectInput(BaseModel):
     """Normalized incoming project request entering the Super-Agent router."""
 
     model_config = ConfigDict(extra="forbid")
 
     input_id: str = Field(default_factory=lambda: f"inp-{uuid.uuid4().hex[:12]}")
-    source: Literal["cli", "acp", "studio", "webhook", "api"] = "cli"
+    source: InputSource = "cli"
     raw_text: str = Field(min_length=1)
     repo_path: str = Field(min_length=1)
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -611,6 +620,33 @@ async def heuristic_repartition(
     return drafts
 
 
+def whole_draft(
+    project_input: ProjectInput,
+    context: ProjectContextSnapshot,
+    *,
+    default_max_iterations: int = DEFAULT_TICKET_STEPS,
+    default_max_tokens: int = DEFAULT_TICKET_TOKENS,
+) -> TicketDraft:
+    """Return one draft for the whole input: its first line as title, all of it as goal.
+
+    Used when an input is one unit of work, such as an issue, and no model split it:
+    the heuristic split would turn its headings and acceptance criteria into tickets.
+    """
+    text = project_input.raw_text.strip()
+    kind, risk, external = _infer_kind_and_risk(text)
+    first_line = text.splitlines()[0].strip()
+    memory_note = context.memory_entries[-1].text if context.memory_entries else ""
+    return TicketDraft(
+        title=first_line[:72].rstrip() + ("..." if len(first_line) > 72 else ""),
+        goal=f"{text}\n\n[Memory context] {memory_note}" if memory_note else text,
+        kind=kind,
+        scope_globs=_extract_scope_globs(text, context),
+        risk_level=risk,
+        requires_external_action=external,
+        budget=TicketBudget(max_iterations=default_max_iterations, max_tokens=default_max_tokens),
+    )
+
+
 class TicketLedger:
     """Durable append-only JSONL ledger with atomic snapshots and DAG queries."""
 
@@ -738,6 +774,19 @@ class TicketLedger:
         self._inputs[project_input.input_id] = project_input
         self._append_record("input", project_input.model_dump(mode="json"), idempotency_key)
         return project_input
+
+    def list_inputs(self) -> list[ProjectInput]:
+        """Return every recorded input, oldest first."""
+        return sorted(self._inputs.values(), key=lambda item: item.created_at)
+
+    def find_input(self, idempotency_key: str) -> ProjectInput | None:
+        """Return the input recorded with *idempotency_key*, or ``None``."""
+        if idempotency_key not in self._seen_keys:
+            return None
+        for existing in self._inputs.values():
+            if existing.metadata.get("idempotency_key") == idempotency_key:
+                return existing
+        return None
 
     def update_input_metadata(self, input_id: str, metadata_update: dict[str, Any]) -> ProjectInput:
         """Merge *metadata_update* into a recorded input's metadata and journal it."""
@@ -1155,9 +1204,11 @@ class SuperAgentRouter:
         default_ticket_max_iterations: int = DEFAULT_TICKET_STEPS,
         default_ticket_max_tokens: int = DEFAULT_TICKET_TOKENS,
         verify_command: str = "",
+        lanes: LanePolicy | None = None,
     ) -> None:
         self.repo_path = Path(repo_path).resolve()
         self._verify_command = verify_command
+        self.lanes = lanes
         self.ledger = ledger or TicketLedger()
         self.admission = admission or AdmissionPolicy()
         self.attention_budget = attention_budget or AttentionBudget()
@@ -1175,26 +1226,38 @@ class SuperAgentRouter:
         self,
         project_input: ProjectInput,
         context: ProjectContextSnapshot,
+        *,
+        whole: bool = False,
     ) -> tuple[list[TicketDraft], dict[str, Any]]:
         """Return the drafts and a planner record to journal on the input.
 
+        With *whole*, only a model may split the input: any other split becomes
+        one ticket for the whole text, and the record says so under ``kept_whole``.
+
         A planner that exposes ``take_record()`` (the LLM planner) supplies its
         own record, with the request, raw response, usage and cost. With a verify
-        command set, a split that no order of merges could check becomes one
+        command or a spec, a split that no order of merges could check becomes one
         ticket (see :func:`~agent_forge.orchestration.super_planner.split_needs_one_ticket`).
         """
         drafts, record = await self._planner_drafts(project_input, context)
-        if self._verify_command.strip():
-            from agent_forge.orchestration.super_planner import (
-                SPLIT_MERGED_KEY,
-                merge_drafts,
-                split_needs_one_ticket,
-            )
+        if whole and record.get("planner") != "llm" and len(drafts) != 1:
+            record["kept_whole"] = len(drafts)
+            drafts = [
+                whole_draft(
+                    project_input,
+                    context,
+                    default_max_iterations=self._default_ticket_max_iterations,
+                    default_max_tokens=self._default_ticket_max_tokens,
+                )
+            ]
+        from agent_forge.orchestration import super_planner as plan
+        from agent_forge.orchestration.super_spec import assign_input_spec, input_spec
 
-            if split_needs_one_ticket(drafts):
-                record[SPLIT_MERGED_KEY] = len(drafts)
-                drafts = [merge_drafts(drafts)]
-        return drafts, record
+        spec = input_spec(project_input.metadata)
+        if (self._verify_command.strip() or spec) and plan.split_needs_one_ticket(drafts):
+            record[plan.SPLIT_MERGED_KEY] = len(drafts)
+            drafts = [plan.merge_drafts(drafts)]
+        return assign_input_spec(drafts, spec), record
 
     async def _planner_drafts(
         self,
@@ -1247,15 +1310,41 @@ class SuperAgentRouter:
                     raw_tickets[idx].depends_on.append(dep_id)
         return serialize_overlapping_scopes(raw_tickets)
 
+    def _add_ticket(self, ticket: Ticket, project_input: ProjectInput) -> None:
+        if self.lanes is not None:  # Risk lanes (#841).
+            self.lanes.assign(ticket, project_input.metadata)
+        self.ledger.add_ticket(ticket)
+
+    def _admission_for(self, ticket: Ticket) -> AdmissionPolicy:
+        if self.lanes is None:
+            return self.admission
+        return self.lanes.admission_for_ticket(ticket, self.admission)
+
     async def route_input(
         self,
         raw_text: str,
         *,
-        source: Literal["cli", "acp", "studio", "webhook", "api"] = "cli",
+        source: InputSource = "cli",
         idempotency_key: str | None = None,
         metadata: dict[str, Any] | None = None,
+        whole: bool = False,
+        spec: FrozenSpec | None = None,
     ) -> RouteResult:
-        """Normalize incoming input, repartition into DAG tickets, and apply admission policy."""
+        """Normalize incoming input, repartition into DAG tickets, and apply admission policy.
+
+        Args:
+            raw_text: The request.
+            source: Where it came from.
+            idempotency_key: Routes the same key only once.
+            metadata: Stored on the input.
+            whole: The input is one unit of work: only a model planner may split it.
+            spec: An approved change spec that every ticket is held to (``super_spec``).
+
+        Raises:
+            ValueError: Empty text, a dependency cycle, or a key reused with another spec.
+        """
+        from agent_forge.orchestration.super_spec import require_same_spec, with_spec
+
         cleaned = raw_text.strip()
         if not cleaned:
             raise ValueError("Project input raw_text must not be empty")
@@ -1265,6 +1354,7 @@ class SuperAgentRouter:
                 ProjectInput(source=source, raw_text=cleaned, repo_path=str(self.repo_path)),
                 idempotency_key=idempotency_key,
             )
+            require_same_spec(existing_input.metadata, spec)
             existing_tickets = tuple(
                 self.ledger.list_tickets(parent_input_id=existing_input.input_id)
             )
@@ -1287,7 +1377,7 @@ class SuperAgentRouter:
                 source=source,
                 raw_text=cleaned,
                 repo_path=str(self.repo_path),
-                metadata=dict(metadata or {}),
+                metadata=with_spec(metadata, spec),
             ),
             idempotency_key=idempotency_key,
         )
@@ -1298,7 +1388,7 @@ class SuperAgentRouter:
         )
 
         context = await asyncio.to_thread(capture_project_context, self.repo_path)
-        drafts, plan_record = await self._plan_drafts(project_input, context)
+        drafts, plan_record = await self._plan_drafts(project_input, context, whole=whole)
         plan_record["drafts"] = [d.model_dump(mode="json") for d in drafts]
         project_input = self.ledger.update_input_metadata(
             project_input.input_id, {"planner": plan_record}
@@ -1311,7 +1401,7 @@ class SuperAgentRouter:
                 ticket.metadata["planner_tokens"] = share
 
         for ticket in built_tickets:
-            self.ledger.add_ticket(ticket)
+            self._add_ticket(ticket, project_input)
         if self.ledger.has_cycle():
             raise ValueError("Repartitioned ticket graph contains a dependency cycle")
 
@@ -1322,7 +1412,7 @@ class SuperAgentRouter:
 
         for ticket in built_tickets:
             triaged = self.ledger.transition_ticket(ticket.ticket_id, TicketState.TRIAGED)
-            decision = self.admission.evaluate(
+            decision = self._admission_for(triaged).evaluate(
                 triaged,
                 # The planning call already spent tokens from the run budget.
                 allocated_tokens=self.ledger.allocated_active_tokens()
@@ -1385,6 +1475,7 @@ __all__ = [
     "AdmissionPolicy",
     "AttentionBudget",
     "InboxItem",
+    "InputSource",
     "InvalidTicketTransitionError",
     "ProjectContextSnapshot",
     "ProjectInput",
@@ -1404,4 +1495,5 @@ __all__ = [
     "looks_like_question",
     "scopes_overlap",
     "serialize_overlapping_scopes",
+    "whole_draft",
 ]

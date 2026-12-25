@@ -13,16 +13,20 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 import click
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
+from agent_forge.agent.access import shell_command
 from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, load_config
 from agent_forge.llm.credentials import resolve_api_key
 from agent_forge.llm.factory import create_provider, provider_names
+from agent_forge.visible_text import one_line, quoted_lines
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from agent_forge.agent.frozen_spec import FrozenSpec
     from agent_forge.orchestration.event_stream import RunEventStream, StreamEvent
     from agent_forge.sandbox.base import SandboxConfig
 from agent_forge.cli._console import console, err_console
@@ -94,21 +98,85 @@ def _create_configured_provider(cfg: Any, provider_name: str, api_key: str) -> A
     return create_provider(provider_name, api_key, **kwargs)
 
 
-def _validate_outputs(
-    outputs: tuple[str, ...], verify_command: str | None, queue_backend: str | None
-) -> None:
-    if outputs and verify_command is None:
-        err_console.print("[red]--output needs --verify-command: it checks the outputs.[/red]")
+def _validate_outputs(outputs: tuple[str, ...], has_check: bool, queue_backend: str | None) -> None:
+    if outputs and not has_check:
+        msg = "--output needs --verify-command or --spec: it checks the outputs."
+        err_console.print(f"[red]{msg}[/red]")
         sys.exit(2)
     if outputs and queue_backend is not None:
         err_console.print("[red]--output is not supported in queue mode yet.[/red]")
         sys.exit(2)
 
 
+def _apply_check_rules(repo: str, task: str, agent_config: Any, contract: Any) -> tuple[str, Any]:
+    """Protect the check and enforce the change policy (#827, #853) for a verified run.
+
+    Adds the policy's protected paths to the run, tells the model what it must
+    leave alone and how large its change may be, and adds the budget clause to
+    the completion contract. Returns the task text and the contract.
+    """
+    from agent_forge.agent.check_integrity import describe_protected_paths
+    from agent_forge.policy import apply_change_policy, describe_change_budget
+
+    policy = _load_policy_or_exit(repo)
+    agent_config.protected_paths = list(
+        dict.fromkeys([*agent_config.protected_paths, *policy.protected_paths])
+    )
+    task += describe_protected_paths(
+        agent_config.protected_paths, allowed=agent_config.allow_check_changes
+    )
+    task += describe_change_budget(policy)
+    return task, apply_change_policy(policy, contract)
+
+
+def _load_policy_or_exit(repo: str | None) -> Any:
+    """The user's and the repository's change policy (#853); exit 1 when a file is invalid."""
+    from agent_forge.policy import PolicyError, load_change_policy
+
+    try:
+        return load_change_policy(repo, USER_CONFIG_DIR)
+    except PolicyError as exc:
+        err_console.print(f"[red]{escape(str(exc))}[/red]")
+        sys.exit(1)
+
+
+def _validate_protected_paths(paths: tuple[str, ...], has_check: bool) -> None:
+    """Refuse ``--protect-path`` that would do nothing or cannot match, before the run."""
+    from agent_forge.agent.check_integrity import normalize_protected_paths
+
+    if paths and not has_check:
+        msg = "--protect-path needs --verify-command or --spec: it protects what they rely on."
+        raise click.UsageError(msg)
+    try:
+        normalize_protected_paths(paths)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
+
+
 def _validate_verification_mode(command: str | None, queue_backend: str | None) -> None:
     if command is not None and (queue_backend is not None or not command.strip()):
         msg = "--verify-command requires direct mode and a non-empty command."
         raise click.UsageError(msg)
+
+
+def _load_spec(
+    path: Path | None, digest: str | None, repo: str, queue_backend: str | None
+) -> FrozenSpec | None:
+    """Read ``--spec`` before the run, and refuse one that is not as approved."""
+    from agent_forge.agent.frozen_spec import SpecError, load_frozen_spec
+
+    if path is None:
+        if digest is not None:
+            msg = "--spec-digest needs --spec: it is the digest that spec must have."
+            raise click.UsageError(msg)
+        return None
+    if queue_backend is not None:
+        msg = "--spec is not supported in queue mode yet."
+        raise click.UsageError(msg)
+    try:
+        return load_frozen_spec(path, repo, expected_digest=digest)
+    except SpecError as exc:
+        raise click.UsageError(str(exc)) from exc
 
 
 def _exit_unless_completed(state: str) -> None:
@@ -131,6 +199,7 @@ async def _run_agent(
     instructions: str | None = None,
     event_writer: Any | None = None,
     allow_changes: frozenset[str] = frozenset(),
+    spec: FrozenSpec | None = None,
 ) -> Any:
     """Execute the full agent pipeline (direct mode).
 
@@ -139,8 +208,10 @@ async def _run_agent(
     the caller's own text, added to the system prompt; *event_writer* receives
     the live stream events (``--output-format stream-json``). *allow_changes*
     names the changes in connected services that need no answer in this run.
+    *spec* is an approved change spec whose checks decide the run.
     """
     from agent_forge.agent.contracts import resolve_completion_contract
+    from agent_forge.agent.frozen_spec import describe_spec
     from agent_forge.agent.models import AgentRun
     from agent_forge.agent.runner import (
         APP_INSTRUCTIONS_HEADER,
@@ -159,19 +230,27 @@ async def _run_agent(
     task += describe_outputs(outputs)
     sandbox_config = _build_sandbox_config(cfg, repo_path=repo)
     agent_config = _build_agent_config(cfg, provider_name, profile=profile, repo_path=repo)
-    prompt_scope = profile.prompt_scope if profile else None
+    has_check = verify_command is not None or spec is not None
+    if spec is not None:
+        agent_config.frozen_spec = spec.to_record()
+        task += describe_spec(spec)
     completion_contract = resolve_completion_contract(
         profile=profile,
         contract_mode=contract_mode,
-        has_verifier=verify_command is not None,
+        has_verifier=has_check,
         has_outputs=bool(outputs),
     )
+    if has_check:
+        task, completion_contract = _apply_check_rules(
+            repo, task, agent_config, completion_contract
+        )
+    prompt_scope = profile.prompt_scope if profile else None
     context_engine = _resolve_context_engine_for_config(repo, task, cfg, agent_config)
 
     event_bus = EventBus()
     if event_writer is not None:
         await event_writer.attach(event_bus)
-    tools = create_default_registry()
+    tools = create_default_registry(commit_as_host_user=True)
     attach_skill_tool(cfg, tools, repo)
     attach_web_tools(cfg, tools, enabled=agent_config.web_tools)
     connections = await attach_connections(
@@ -208,12 +287,12 @@ async def _run_agent(
         agent_run = AgentRun(task=task, repo_path=repo, config=agent_config)
         run_holder.append(agent_run)
         ws_kwargs: dict[str, Any] = {"verify_command": verify_command}
-        if outputs:
-            ws_kwargs["outputs"] = outputs
-        if completion_contract is not None:
-            ws_kwargs["completion_contract"] = completion_contract
-        if context_engine is not None:
-            ws_kwargs["context_engine"] = context_engine
+        optional = {
+            "outputs": outputs or None,
+            "completion_contract": completion_contract,
+            "context_engine": context_engine,
+        }
+        ws_kwargs.update({key: value for key, value in optional.items() if value is not None})
         return await _execute_with_workspace(
             agent_run,
             cfg,
@@ -305,11 +384,13 @@ async def _execute_with_workspace(
 
     from agent_forge.agent.budget import CancellationToken
     from agent_forge.agent.checkpoint import save_checkpoint
+    from agent_forge.agent.frozen_spec import FrozenSpec
     from agent_forge.agent.runner import execute_agent_run
     from agent_forge.agent.verification import VerificationWorkspace
     from agent_forge.orchestration.event_stream import JournalEventSink
     from agent_forge.sandbox.factory import create_sandbox
 
+    spec = FrozenSpec.from_record(agent_run.config.frozen_spec)
     sandbox_config = _build_sandbox_config(cfg, repo_path=agent_run.repo_path)
     sandbox = create_sandbox(sandbox_config)
     sink = JournalEventSink(run_id=agent_run.id)
@@ -321,8 +402,13 @@ async def _execute_with_workspace(
             base_revision=base_revision,
             initial_patch=initial_patch,
             outputs=outputs,
+            protected_paths=agent_run.config.protected_paths,
+            allow_check_changes=agent_run.config.allow_check_changes,
+            compare_original_tests=agent_run.config.compare_original_tests,
+            test_paths=agent_run.config.test_paths,
+            spec=spec,
         )
-        if verify_command is not None
+        if verify_command is not None or spec is not None
         else nullcontext()
     )
 
@@ -549,7 +635,9 @@ def _build_approval_gate(mode: object, *, spinner: Any | None = None) -> Any:
         return ApprovalGate(mode=normalized)
 
     async def _confirm(request: ApprovalRequest) -> bool:
-        prompt = f"Approve destructive {request.tool_name} ({request.category}): {request.reason}?"
+        prompt = one_line(
+            f"Approve destructive {request.tool_name} ({request.category}): {request.reason}?"
+        )
         if spinner is not None:
             spinner.stop()
         try:
@@ -559,6 +647,8 @@ def _build_approval_gate(mode: object, *, spinner: Any | None = None) -> Any:
                 shown = render_change(request.reason, request.arguments, request.private_details)
                 click.echo(shown, err=True)
                 prompt = "Do it?"
+            elif command := shell_command(request):
+                click.echo("\n".join(quoted_lines(command)), err=True)
             return bool(click.confirm(prompt, default=False, err=True))
         finally:
             if spinner is not None:
@@ -616,6 +706,8 @@ def _build_cli_overrides(
     done_condition: str | None = None,
     judge: bool | None = None,
     context_reset_tokens: int | None = None,
+    protect_path: tuple[str, ...] = (),
+    allow_check_changes: bool = False,
 ) -> dict[str, Any] | None:
     """Collect non-empty CLI overrides into config dotted keys."""
     mapping = {
@@ -638,6 +730,8 @@ def _build_cli_overrides(
         "agent.thinking_level": thinking_level.lower() if thinking_level is not None else None,
         "agent.thinking_budget_tokens": thinking_budget,
         "subagents.enabled": subagents,
+        "verify.protected_paths": list(protect_path) if protect_path else None,
+        "verify.allow_check_changes": True if allow_check_changes else None,
         "sandbox.image": sandbox_image,
         "sandbox.dockerfile": sandbox_dockerfile,
         "sandbox.setup_command": setup_command,
@@ -692,6 +786,15 @@ def _add_verification_rows(table: Any, run: Any) -> None:
     verification = run.verification
     table.add_row("Verification", verification.reason)
     table.add_row("Base revision", verification.base_revision)
+    integrity = verification.integrity
+    if integrity is not None:
+        label = "Check files changed (allowed)" if integrity.allowed else "Check files changed"
+        table.add_row(label, ", ".join(integrity.touched) or "none")
+    if verification.original_tests is not None:
+        table.add_row("Original tests", verification.original_tests.summary())
+    if verification.spec is not None:
+        for label, text in verification.spec.summary():
+            table.add_row(label, text)
     if verification.patch:
         table.add_row("Patch", "saved (path below)")
     if verification.artifacts:
@@ -832,14 +935,54 @@ def _emit_run_output(
     report_file: Path | None,
     profile: Any | None = None,
     event_writer: Any | None = None,
+    evidence: Any | None = None,
 ) -> None:
-    """Emit either rich text or machine-readable JSON for a run."""
+    """Emit either rich text or machine-readable JSON for a run.
+
+    With ``evidence`` signing on and a ``report_file``, the report is also
+    signed next to it (#850). A signing failure exits 1 after the output.
+    """
     payload = _run_output_payload(run, profile=profile)
+    signing_error: str | None = None
 
     if report_file is not None:
         report_file.parent.mkdir(parents=True, exist_ok=True)
         report_file.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        signing_error = _sign_report_file(payload, report_file, evidence)
+    try:
+        _print_run_output(run, payload, output_format=output_format, event_writer=event_writer)
+    finally:
+        if signing_error is not None:
+            err_console.print(f"[red]The run report was not signed:[/red] {escape(signing_error)}")
+            sys.exit(1)
 
+
+def _sign_report_file(payload: dict[str, object], report_file: Path, evidence: Any) -> str | None:
+    """Sign the saved report when evidence signing is on; return an error message or None."""
+    if evidence is None or getattr(evidence, "signing", "off") == "off":
+        return None
+    from agent_forge.evidence.signing import sign_report_payload
+    from agent_forge.evidence.statement import EvidenceError
+
+    if "verification" not in payload:
+        err_console.print(
+            "Evidence signing is on, but this run had no --verify-command; "
+            "the report stays unsigned."
+        )
+        return None
+    try:
+        signed = sign_report_payload(payload, report_file, evidence)
+    except EvidenceError as exc:
+        return str(exc)
+    if signed is not None:
+        err_console.print(f"Signed report ({signed.mode}): {signed.path}", soft_wrap=True)
+    return None
+
+
+def _print_run_output(
+    run: Any, payload: dict[str, object], *, output_format: str, event_writer: Any | None
+) -> None:
+    """Write the run's result as a stream event, JSON or the rich summary."""
     if event_writer is not None:
         event_writer.write_result(payload)
         return

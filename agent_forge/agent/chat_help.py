@@ -4,6 +4,8 @@ HELP_TEXT = """Available slash commands:
   /compact [keep_recent]  Compact older conversation turns while keeping working set
   /cost                   Show what this session spent, per turn and in total
   /receipt [<turn>]       Show what a turn changed, ran, verified and cost, as Markdown
+  /check <spec> [<digest>]
+                          Check the folder's work so far against an approved change spec
   /context                Show token usage, mode flags, active files, and warm sandbox status
   /diff [--stat]          Show uncommitted workspace changes in the active repository
   /undo [--force]         Revert the last turn's workspace edits (checks for external edits)
@@ -15,8 +17,10 @@ HELP_TEXT = """Available slash commands:
                           anything, carry it out, or comment on a step
   /super <request>        Hand this message to the Super-Agent, which works through threads
                           in separate copies of the folder
-  /threads [<id> [diff | apply | merge | pr | say <text> | unsay | run | stop | allow | decline]]
+  /threads [<id> [diff | apply | merge | pr | say <text> | unsay | run | check | stop
+                  | earlier | allow | decline]]
                           List its threads, show one, or act on it
+  /threads update         Update your branch from its remote; threads that wait for it start
   /access [<level>]       Show or pick what the agent may do without asking
   /subagents              List committed subagent worker branches ready for integration
   /apply <branch> [--strategy merge|rebase]

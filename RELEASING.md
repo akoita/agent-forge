@@ -11,11 +11,13 @@ flowchart LR
     C --> D[milestone-release.yml: check milestone, tag main vX.Y.Z]
     D -->|workflow_dispatch on the tag| E[release.yml: validate, integration, desktop installers, build]
     E --> F[GitHub Release: CHANGELOG notes, both wheels, sdists, desktop installers, SHA256SUMS.txt]
+    F --> G[first-verified-fix.yml: install the release by the guide, time a first fix]
 ```
 
 - `.github/workflows/milestone-release.yml` runs when a milestone closes. It refuses a milestone with open issues or a version on `main` that is already tagged.
 - It creates the annotated tag `v<X.Y.Z>` on `main`, titled `v<X.Y.Z> — <milestone name>`, then dispatches `release.yml` on that tag. A tag created with `GITHUB_TOKEN` starts no workflow by itself.
 - `release.yml` publishes the GitHub Release. Its notes are the `CHANGELOG.md` section for the version, followed by GitHub's list of merged PRs.
+- `first-verified-fix.yml` then follows the [user guide](docs/guide/install.md) on Linux, macOS and Windows with WSL, from the download to a first fix whose tests pass. A scripted model stands in for a real one. The run's page lists the minutes of each step, and Linux must stay under 10.
 - To close a milestone without a release, such as one closed as not planned, put a line `release: none` in its description first.
 
 Nothing is published to PyPI. Never push release commits directly to `main`, never force-push tags, and never re-tag a published version.
@@ -63,7 +65,7 @@ gh run list --repo akoita/agent-forge --workflow release.yml --limit 3
 gh release view v<X.Y.Z> --repo akoita/agent-forge
 ```
 
-Expected: both runs succeed, the wheel smoke test prints `<X.Y.Z>`, the Studio smoke test loads the UI from the wheel, and the release has the `agent_forge` and `agent_forge_cloud` `.whl` and `.tar.gz` files, the desktop app as `.deb`, `.dmg` and `.exe`, and `SHA256SUMS.txt`.
+Expected: both runs succeed, the three **First verified fix** jobs pass, the wheel smoke test prints `<X.Y.Z>`, the Studio smoke test loads the UI from the wheel, and the release has the `agent_forge` and `agent_forge_cloud` `.whl` and `.tar.gz` files, the desktop app as `.deb`, `.dmg` and `.exe`, and `SHA256SUMS.txt`.
 
 ## When it fails
 
@@ -72,6 +74,7 @@ Expected: both runs succeed, the wheel smoke test prints `<X.Y.Z>`, the Studio s
 | `Milestone Release` says the milestone has open issues | Close or move them, then rerun: Actions → Milestone Release → Run workflow, with the milestone number. |
 | `Milestone Release` says the version is already released | Merge the release PR from step 2, then rerun the workflow for the milestone. |
 | `Release` fails before publishing | Fix the defect by PR, prepare `v<X.Y.(Z+1)>`, and rerun `Milestone Release`. Delete the unpublished tag only if no release was published. |
+| **First verified fix** fails | The release is already published. The job's page names the step that failed, and its artifact holds a picture of Studio. If the guide is wrong, correct it by PR. If the release is wrong, follow the next row. |
 | A defect is found after publishing | Never move or delete the tag. Mark the release as a pre-release (`gh release edit v<X.Y.Z> --prerelease`), note the defect, and ship `v<X.Y.(Z+1)>`. |
 
 To publish a release by hand, for example when Actions is unavailable, tag `main` and push the tag. The push starts `release.yml` directly:

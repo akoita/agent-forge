@@ -15,6 +15,9 @@ if TYPE_CHECKING:
 class SpawnSubagentTool(Tool):
     """Delegate a focused research or worktree-isolated coding subtask to a subagent."""
 
+    #: The child runs share the stop signal and end by themselves, with their cleanup.
+    stop_grace_seconds = 10.0
+
     def __init__(self, runner: SubagentRunner) -> None:
         self._runner = runner
 

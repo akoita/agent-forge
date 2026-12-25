@@ -318,12 +318,24 @@ class SuperAgentSettings(BaseModel):
     worktree_root: str = ""
     worktree_branch_prefix: str = "agent-forge/super"
     auto_integrate: bool = True
+    check_remote: bool = True
+    """Ask the branch's remote for newer commits before a thread starts."""
     #: What Studio does with a thread's committed branch: ask, merge it, or open a PR.
     on_thread_ready: Literal["ask", "merge", "pull_request"] = "ask"
     #: What a thread's sandbox may reach: nothing, or only the package registries of
     #: the project's ecosystems, read-only, through the egress proxy (#636).
     thread_network: Literal["off", "registries"] = "off"
     approval_mode: Literal["auto", "prompt", "deny"] = "prompt"
+    #: Issues with this label enter the ticket ledger through `agent-forge super intake` (#840).
+    intake_label: str = "agent-forge"
+    #: Who you are in the per-person queue (#842): a login or name that issue
+    #: assignees and lane owners use. Empty shows every open decision.
+    person: str = ""
+    #: Route tickets through risk lanes with the built-in rules (#841). A folder's
+    #: `.agent-forge/lanes.toml` turns lanes on by itself.
+    risk_lanes: bool = False
+    #: GitHub REST API root the issue intake reads from.
+    github_api_url: str = "https://api.github.com"
     swarms_enabled: bool = False
     swarm_default_members: int = Field(default=3, ge=1, le=16)
     swarm_max_members: int = Field(default=8, ge=1, le=16)
@@ -616,6 +628,29 @@ class SubagentSettings(BaseModel):
     branch_prefix: str = "agent-forge/subagent"
 
 
+class VerifySettings(BaseModel):
+    """What a verified run may do to its own check (#827)."""
+
+    protected_paths: list[str] = Field(default_factory=list)
+    """Paths or globs a run may not change. Every config source adds to the list."""
+    allow_check_changes: bool = False
+    """Let runs change protected files. A project file cannot set this."""
+    compare_original_tests: bool = False
+    """Check a passing change again with the original versions of the tests it
+    edits, and report the ones that fail. A project file cannot set this. Off
+    by default: on this repository's own history every report was a false alarm
+    (docs/eval/check-integrity-replay-2026-12.md)."""
+    test_paths: list[str] = Field(default_factory=list)
+    """Paths or globs that hold tests, besides the usual names such as ``tests``."""
+
+    @field_validator("protected_paths", "test_paths")
+    @classmethod
+    def _validate_protected_paths(cls, value: list[str]) -> list[str]:
+        from agent_forge.agent.check_integrity import normalize_protected_paths
+
+        return normalize_protected_paths(value)
+
+
 class SecuritySettings(BaseModel):
     """Which project config files agent-forge trusts with host-affecting settings.
 
@@ -625,6 +660,22 @@ class SecuritySettings(BaseModel):
     trusted_projects: list[str] = Field(default_factory=list)
     """Folders whose ``agent-forge.toml`` may set every key in
     :data:`PROJECT_HOST_KEYS` (hooks still need ``hooks.allow_project``)."""
+
+
+class EvidenceSettings(BaseModel):
+    """Signed run reports (#850): an in-toto statement in a DSSE envelope.
+
+    Off by default; unsigned reports are unchanged. Needs the ``evidence`` extra.
+    """
+
+    signing: Literal["off", "key", "keyless"] = "off"
+    """``key`` signs with ``signing_key``; ``keyless`` signs through Sigstore."""
+    signing_key: str = ""
+    """Path to a PKCS#8 PEM private key (ECDSA P-256 or Ed25519)."""
+    key_password_env: str = "AGENT_FORGE_EVIDENCE_KEY_PASSWORD"  # noqa: S105 - a variable name
+    """Environment variable holding the private key's password, if it has one."""
+    keyless_staging: bool = False
+    """Use Sigstore's staging instance instead of production, for tests."""
 
 
 class ForgeConfig(BaseModel):
@@ -647,6 +698,8 @@ class ForgeConfig(BaseModel):
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     service: ServiceSettings = Field(default_factory=ServiceSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
+    verify: VerifySettings = Field(default_factory=VerifySettings)
+    evidence: EvidenceSettings = Field(default_factory=EvidenceSettings)
     model_profiles: dict[str, ModelProfileSettings] = Field(default_factory=dict)
     providers: dict[str, ProviderSettings] = Field(default_factory=_default_providers)
 
@@ -711,6 +764,8 @@ _SECTION_MODELS: dict[str, type[BaseModel]] = {
     "logging": LoggingSettings,
     "service": ServiceSettings,
     "security": SecuritySettings,
+    "verify": VerifySettings,
+    "evidence": EvidenceSettings,
 }
 
 
@@ -918,7 +973,9 @@ PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
     "service": frozenset(
         {"host", "root_dir", "auth_enabled", "clients_path", "allow_local_path_sources"}
     ),
+    "verify": frozenset({"allow_check_changes", "compare_original_tests"}),
     "security": "*",
+    "evidence": "*",
 }
 _PER_ENTRY_SECTIONS = frozenset({"providers", "model_profiles"})
 
@@ -995,6 +1052,18 @@ def _drop_project_host_keys(
         )
 
 
+def _join_verify_paths(layers: list[dict[str, Any]], key: str) -> list[str]:
+    """Every layer's ``verify`` *key* list, so a repository cannot clear the user's."""
+    joined: list[str] = []
+    for layer in layers:
+        section = layer.get("verify")
+        paths = section.get(key) if isinstance(section, dict) else None
+        for path in paths if isinstance(paths, list) else []:
+            if path not in joined:
+                joined.append(path)
+    return joined
+
+
 def _drop_project_local_servers(project_data: dict[str, Any], path: Path) -> None:
     """A repository cannot let its own servers listen on the user's network (#500)."""
     sandbox = project_data.get("sandbox")
@@ -1058,6 +1127,10 @@ def load_config(
     # Layer 1: CLI flags
     cli_data = _flatten_cli_overrides(cli_overrides) if cli_overrides else {}
     merged = _deep_merge(merged, cli_data)
+    for key in ("protected_paths", "test_paths"):
+        joined = _join_verify_paths([user_data, project_data, env_data, cli_data], key)
+        if joined:
+            merged["verify"][key] = joined
 
     config = ForgeConfig(**merged)
     _match_model_to_provider(config, [user_data, project_data, env_data, cli_data])

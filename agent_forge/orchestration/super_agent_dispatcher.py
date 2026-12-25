@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.orchestration.events import Event, EventBus, EventType
+from agent_forge.orchestration.lanes import ask_person_to_land, hold_for_person
 from agent_forge.orchestration.super_agent import (
     _ANSWER_KINDS,
     _READ_ONLY_KINDS,
@@ -19,20 +21,29 @@ from agent_forge.orchestration.super_agent import (
     TicketState,
     scopes_overlap,
 )
+from agent_forge.orchestration.super_agent_kept import (
+    KEPT_WORK_NOTE,
+    NO_FAILED_CHECK,
+    NO_KEPT_WORK,
+    RECHECK_KEY,
+    KeptWork,
+    KeptWorkMixin,
+    delete_kept_branch,
+    failed_check_feedback,
+    granted_hosts,
+    kept_work,
+    usable_kept_work,
+)
 from agent_forge.orchestration.super_agent_store import keep_ticket_change
 from agent_forge.orchestration.super_agent_work import (
     _MAX_WORKER_ANSWER,
     CHECK_COMMAND_KEY,
-    CHECK_FAILED_KEY,
-    CHECK_OUTPUT_KEY,
     CHECK_TIMED_OUT_REASON,
     FOLLOW_UPS_KEY,
-    GRANTED_HOSTS_KEY,
     INPUT_CHECK_KEY,
     NO_CHANGE_SUMMARY,
     NO_VERIFIER_SUMMARY,
     PART_UNCHECKED_SUMMARY,
-    REPORTED_PROBLEMS_KEY,
     UNVERIFIED_REASON,
     USAGE_COMPLETION_TOKENS_KEY,
     USAGE_COST_KEY,
@@ -49,19 +60,28 @@ from agent_forge.orchestration.super_agent_work import (
     WorkerExecutionResult,
     _failure_detail,
     _git_sync,
+    _retry_skip_note,
     _review_bundle_summary,
-    check_output_tail,
     is_unverified,
     verify_patch_independently,
     worker_session_id,
 )
+from agent_forge.orchestration.super_spec import (
+    explain_empty_patch,
+    record_spec_result,
+    spec_text,
+    ticket_spec,
+    whole_spec,
+    work_to_spec,
+)
 from agent_forge.orchestration.worktree import IntegrationResult, WorktreeManager
-from agent_forge.tools.report_problem import has_environment_problem
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
     from pathlib import Path
 
+    from agent_forge.config import VerifySettings
+    from agent_forge.orchestration.lanes import LanePolicy
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
 __all__ = [
     "CHECK_COMMAND_KEY",
@@ -88,27 +108,7 @@ __all__ = [
 ]
 
 
-def _retry_skip_note(worker_result: WorkerExecutionResult) -> str:
-    """Why a failed check is not retried, or ``""`` when a retry may help.
-
-    A retry runs in the same environment, so when the worker reported that the
-    environment is broken it would fail the same way at full cost (#755).
-    """
-    if has_environment_problem(worker_result.metadata.get(REPORTED_PROBLEMS_KEY) or []):
-        return (
-            " Not retried: the worker reported a problem with its environment,"
-            " which a retry would hit again."
-        )
-    return ""
-
-
-def _granted_hosts(result: WorkerExecutionResult) -> tuple[str, ...]:
-    """Hosts the user allowed for the run that gave *result*; its check reaches them too."""
-    hosts = result.metadata.get(GRANTED_HOSTS_KEY)
-    return tuple(str(host) for host in hosts) if isinstance(hosts, list | tuple) else ()
-
-
-class SuperAgentDispatcher:
+class SuperAgentDispatcher(KeptWorkMixin):
     """Coordinate parallel worktree workers, independent verification, and ordered integration."""
 
     def __init__(
@@ -131,11 +131,13 @@ class SuperAgentDispatcher:
         auto_integrate: bool = True,
         verify_command: str | Callable[[], str] = "",
         sandbox_config: SandboxConfig | None = None,
+        verify_rules: VerifySettings | None = None,
         sandbox_factory: Callable[[SandboxConfig], Sandbox] | None = None,
         worktree_root: str | Path | None = None,
         worktree_branch_prefix: str = "agent-forge/super",
         allow_worker_remediation: bool = False,
         thread_network: str = "off",
+        lanes: LanePolicy | None = None,
     ) -> None:
         if max_concurrent_workers < 1:
             msg = "max_concurrent_workers must be >= 1"
@@ -160,9 +162,11 @@ class SuperAgentDispatcher:
         self._merge_strategy: Literal["merge", "rebase"] = merge_strategy
         self._target_branch = target_branch
         self._auto_integrate = auto_integrate
+        self.lanes = lanes
         # A callable is read at check time, so a command saved mid-run still applies.
         self._verify_source = verify_command
         self._sandbox_config = sandbox_config
+        self._verify_rules = verify_rules
         self._thread_network = thread_network
         self._sandbox_factory = sandbox_factory
         self._allow_worker_remediation = allow_worker_remediation
@@ -237,12 +241,13 @@ class SuperAgentDispatcher:
         verification_summary: str | None = None,
         metadata_update: dict[str, Any] | None = None,
         options: list[str] | None = None,
+        branch: str = "",
     ) -> Ticket:
         updated = self.ledger.transition_ticket(
             ticket.ticket_id,
             TicketState.BLOCKED_ON_HUMAN,
             blocked_reason=blocked_reason,
-            branch="",
+            branch=branch,
             verification_summary=verification_summary,
             metadata_update=metadata_update,
         )
@@ -293,6 +298,7 @@ class SuperAgentDispatcher:
             approval_gate=ApprovalGate(mode="auto"),
         )
         try:
+            ctx = replace(ctx, spec_text=spec_text(self.ledger, dispatched))
             worker_res = await self._worker_fn(ctx)
         except asyncio.CancelledError:
             self._mark_cancelled_sync(ticket.ticket_id)
@@ -339,6 +345,7 @@ class SuperAgentDispatcher:
                 base_revision=lease.base_revision,
                 attempt=attempt,
                 approval_gate=self.approval_gate,
+                spec_text=spec_text(self.ledger, dispatched),
             )
             worker_res = await self._worker_fn(ctx)
         except asyncio.CancelledError:
@@ -433,13 +440,16 @@ class SuperAgentDispatcher:
         prior_feedback: str = "",
         conflict_context: ConflictContext | None = None,
         worker_callable: TicketWorkerFn | None = None,
+        kept: KeptWork | None = None,
     ) -> tuple[WorkerExecutionResult, Any]:
         fn = worker_callable or self._worker_fn
         self._active_worktree_runs.add(run_id)
         try:
             resume_from = str(ticket.metadata.get("resume_from") or "") or None
             lease = await self.worktree_manager.create(
-                run_id, base_ref=self._base_ref_for(ticket), start_from=resume_from
+                run_id,
+                base_ref=kept.base if kept else self._base_ref_for(ticket),
+                start_from=kept.commit if kept else resume_from,
             )
             await self._publish(
                 EventType.WORKTREE_CREATED,
@@ -456,7 +466,7 @@ class SuperAgentDispatcher:
                 prior_verification_feedback=prior_feedback,
                 conflict_context=conflict_context,
             )
-            worker_result = await fn(ctx)
+            worker_result = await work_to_spec(self.ledger, ctx, fn, _git_sync)
             self._record_worker_usage(ticket.ticket_id, worker_result)
         except BaseException:
             # Run synchronous abort immediately so cancellation never leaks worktrees.
@@ -499,9 +509,42 @@ class SuperAgentDispatcher:
         )
         return worker_result, finalized
 
+    async def _fail_worker_run(
+        self,
+        ticket: Ticket,
+        worker_result: WorkerExecutionResult,
+        finalized: Any,
+        kept: KeptWork | None,
+    ) -> TicketDispatchOutcome:
+        """End a ticket whose worker stopped, and note the unfinished work it left."""
+        has_work = finalized is not None and finalized.has_changes and finalized.commit_sha
+        partial = finalized if has_work else None
+        if partial is not None:
+            await asyncio.to_thread(delete_kept_branch, self.repo_root, kept)
+        failed = self.ledger.transition_ticket(
+            ticket.ticket_id,
+            TicketState.FAILED,
+            blocked_reason=worker_result.error or "Worker execution failed.",
+            branch=partial.branch if partial is not None else None,
+            metadata_update={
+                # Unfinished work holds what an earlier attempt kept.
+                **(NO_KEPT_WORK if partial is not None else {}),
+                "stopped_on_limit": bool(worker_result.metadata.get("stopped_on_limit")),
+                "partial_commit": partial.commit_sha if partial is not None else "",
+                "worker_session_id": worker_result.session_id,
+            },
+        )
+        await self._emit_ticket_state(
+            EventType.SUPER_TICKET_FAILED,
+            failed,
+            {"error": worker_result.error or "worker_failed"},
+        )
+        return TicketDispatchOutcome(ticket=failed, worker_result=worker_result)
+
     async def _execute_mutating_ticket(self, initial_ticket: Ticket) -> TicketDispatchOutcome:
         ticket = initial_ticket
-        prior_feedback = ""
+        kept = await asyncio.to_thread(usable_kept_work, self.repo_root, ticket)
+        prior_feedback = failed_check_feedback(ticket) if kept is not None else ""
         last_worker_result: WorkerExecutionResult | None = None
         last_verification: TicketVerificationResult | None = None
 
@@ -523,6 +566,7 @@ class SuperAgentDispatcher:
                     run_id=run_id,
                     attempt=attempt,
                     prior_feedback=prior_feedback,
+                    kept=kept,
                 )
             except asyncio.CancelledError:
                 self._mark_cancelled_sync(ticket.ticket_id)
@@ -540,28 +584,7 @@ class SuperAgentDispatcher:
 
             last_worker_result = worker_result
             if not worker_result.success or finalized is None:
-                partial = (
-                    finalized
-                    if finalized is not None and finalized.has_changes and finalized.commit_sha
-                    else None
-                )
-                failed = self.ledger.transition_ticket(
-                    ticket.ticket_id,
-                    TicketState.FAILED,
-                    blocked_reason=worker_result.error or "Worker execution failed.",
-                    branch=partial.branch if partial is not None else None,
-                    metadata_update={
-                        "stopped_on_limit": bool(worker_result.metadata.get("stopped_on_limit")),
-                        "partial_commit": partial.commit_sha if partial is not None else "",
-                        "worker_session_id": worker_result.session_id,
-                    },
-                )
-                await self._emit_ticket_state(
-                    EventType.SUPER_TICKET_FAILED,
-                    failed,
-                    {"error": worker_result.error or "worker_failed"},
-                )
-                return TicketDispatchOutcome(ticket=failed, worker_result=worker_result)
+                return await self._fail_worker_run(ticket, worker_result, finalized, kept)
 
             candidate_branch = finalized.branch if finalized.has_changes else ""
             verifying = self.ledger.transition_ticket(
@@ -569,6 +592,8 @@ class SuperAgentDispatcher:
                 TicketState.VERIFYING,
                 branch=candidate_branch,
             )
+            # A check can run for many minutes: say that it started.
+            await self._emit_ticket_state(EventType.SUPER_TICKET_UPDATED, verifying)
 
             if not finalized.has_changes or not finalized.patch.strip():
                 satisfied = await self._complete_if_already_satisfied(
@@ -578,77 +603,54 @@ class SuperAgentDispatcher:
                     return satisfied
                 verification = TicketVerificationResult(
                     passed=False,
-                    summary="Worker produced an empty patch.",
+                    summary=explain_empty_patch(self.ledger, verifying.ticket_id),
                     reason="empty_patch",
                 )
             else:
-                verification = await self._verify_candidate(
-                    verifying, finalized, run_id, granted_hosts=_granted_hosts(worker_result)
-                )
+                try:
+                    verification = await self._verify_candidate(
+                        verifying,
+                        finalized.base_revision,
+                        finalized.patch,
+                        granted_hosts=granted_hosts(worker_result),
+                    )
+                except asyncio.CancelledError:
+                    await self.worktree_manager.remove(run_id, delete_branch=True)
+                    self._mark_cancelled_sync(verifying.ticket_id)
+                    raise
 
             last_verification = verification
-            if verification.reason in ("no_verifier", CHECK_TIMED_OUT_REASON):
+            if verification.passed or verification.reason in (
+                "no_verifier",
+                CHECK_TIMED_OUT_REASON,
+            ):
                 # No check, or one stopped at its limit, says nothing about the change,
                 # so a retry is pointless. Hand it over for review, marked unchecked.
-                return await self._hand_over_unverified(
+                await asyncio.to_thread(delete_kept_branch, self.repo_root, kept)
+                return await self._hand_over(
                     verifying, finalized, run_id, worker_result, verification
                 )
-            if verification.passed:
-                self._ticket_run_ids[ticket.ticket_id] = run_id
-                self._ticket_patches[ticket.ticket_id] = finalized.patch
-                ready = self.ledger.transition_ticket(
-                    verifying.ticket_id,
-                    TicketState.READY_FOR_REVIEW,
-                    branch=finalized.branch,
-                    verification_summary=verification.summary,
-                    metadata_update={
-                        "commit_sha": finalized.commit_sha,
-                        "verification_reason": verification.reason,
-                        "verification_exit_code": verification.exit_code,
-                        "worker_session_id": worker_result.session_id,
-                        "worktree_run_id": run_id,
-                    },
-                )
-                await self._emit_ticket_state(
-                    EventType.SUPER_TICKET_VERIFIED,
-                    ready,
-                    {"verification_reason": verification.reason},
-                )
-                return TicketDispatchOutcome(
-                    ticket=ready,
-                    worker_result=worker_result,
-                    verification=verification,
-                )
 
-            await self.worktree_manager.remove(run_id, delete_branch=True)
+            kept = await self._keep_failed_work(verifying, finalized, run_id, worker_result, kept)
             ticket = verifying
             retries_left = attempt_idx < self._max_verification_retries
             skip_note = _retry_skip_note(worker_result)
             if retries_left and not skip_note:
                 prior_feedback = "\n".join(
                     part
-                    for part in (verification.summary, verification.stderr, verification.stdout)
+                    for part in (
+                        KEPT_WORK_NOTE if kept is not None else "",
+                        verification.summary,
+                        verification.stderr,
+                        verification.stdout,
+                    )
                     if part
                 )
                 continue
 
             reason_msg = f"Verification failed after {attempt} attempt(s): {verification.summary}"
             reason_msg += skip_note if retries_left else ""
-            blocked = await self._escalate_to_human(
-                verifying,
-                kind="approval",
-                options=["retry", "cancel"],
-                blocked_reason=reason_msg,
-                summary=f"{verifying.title}: verification failed",
-                detail=_failure_detail(verification),
-                verification_summary=verification.summary,
-                # The card shows why the check failed, not only its exit code.
-                metadata_update={
-                    "verification_reason": verification.reason,
-                    CHECK_FAILED_KEY: reason_msg,
-                    CHECK_OUTPUT_KEY: check_output_tail(verification),
-                },
-            )
+            blocked = await self._ask_about_failed_check(verifying, verification, reason_msg, kept)
             return TicketDispatchOutcome(
                 ticket=blocked,
                 worker_result=worker_result,
@@ -660,40 +662,6 @@ class SuperAgentDispatcher:
             ticket=self.ledger.get_ticket(ticket.ticket_id),
             worker_result=last_worker_result,
             verification=last_verification,
-        )
-
-    async def _hand_over_unverified(
-        self,
-        verifying: Ticket,
-        finalized: Any,
-        run_id: str,
-        worker_result: WorkerExecutionResult,
-        verification: TicketVerificationResult,
-    ) -> TicketDispatchOutcome:
-        """Move a changed ticket to review, marked unchecked, when no check finished."""
-        reason = UNVERIFIED_REASON if verification.reason == "no_verifier" else verification.reason
-        self._ticket_run_ids[verifying.ticket_id] = run_id
-        self._ticket_patches[verifying.ticket_id] = finalized.patch
-        ready = self.ledger.transition_ticket(
-            verifying.ticket_id,
-            TicketState.READY_FOR_REVIEW,
-            branch=finalized.branch,
-            verification_summary=verification.summary,
-            metadata_update={
-                "commit_sha": finalized.commit_sha,
-                "verification_reason": reason,
-                "verification_exit_code": None,
-                "worker_session_id": worker_result.session_id,
-                "worktree_run_id": run_id,
-            },
-        )
-        await self._emit_ticket_state(
-            EventType.SUPER_TICKET_UPDATED,
-            ready,
-            {"verification_reason": reason},
-        )
-        return TicketDispatchOutcome(
-            ticket=ready, worker_result=worker_result, verification=verification
         )
 
     @property
@@ -715,23 +683,30 @@ class SuperAgentDispatcher:
     async def _verify_candidate(
         self,
         verifying: Ticket,
-        finalized: Any,
-        run_id: str,
+        base_revision: str,
+        patch: str,
         *,
         granted_hosts: tuple[str, ...] = (),
     ) -> TicketVerificationResult:
         """Verify a non-empty candidate patch on a clean checkout, failing closed on errors."""
         verifier_fn, command = self._ticket_check(verifying)
-        if verifier_fn is None and not command.strip() and CHECK_COMMAND_KEY in verifying.metadata:
-            return TicketVerificationResult(
-                passed=False, summary=PART_UNCHECKED_SUMMARY, reason="no_verifier"
-            )
         try:
-            return await verify_patch_independently(
+            spec = ticket_spec(self.ledger, verifying)
+            if (
+                spec is None
+                and verifier_fn is None
+                and not command.strip()
+                and CHECK_COMMAND_KEY in verifying.metadata
+            ):
+                return TicketVerificationResult(
+                    passed=False, summary=PART_UNCHECKED_SUMMARY, reason="no_verifier"
+                )
+            result = await verify_patch_independently(
                 repo_root=self.repo_root,
-                base_revision=finalized.base_revision,
-                patch=finalized.patch,
+                base_revision=base_revision,
+                patch=patch,
                 ticket=verifying,
+                rules=self._verify_rules,
                 verifier_fn=verifier_fn,
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
@@ -739,11 +714,10 @@ class SuperAgentDispatcher:
                 granted_hosts=granted_hosts,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
+                spec=spec,
             )
-        except asyncio.CancelledError:
-            await self.worktree_manager.remove(run_id, delete_branch=True)
-            self._mark_cancelled_sync(verifying.ticket_id)
-            raise
+            record_spec_result(self.ledger, verifying.ticket_id, result)
+            return result
         except Exception as exc:  # noqa: BLE001
             return TicketVerificationResult(
                 passed=False,
@@ -773,7 +747,9 @@ class SuperAgentDispatcher:
             does not pass verification.
         """
         verifier_fn, command = self._ticket_check(verifying)
-        if verifier_fn is None and not command.strip():
+        spec = ticket_spec(self.ledger, verifying)
+        has_spec_check = spec is not None and bool(spec.required)
+        if verifier_fn is None and not command.strip() and not has_spec_check:
             return await self._complete_no_change(
                 verifying,
                 base_revision,
@@ -795,10 +771,11 @@ class SuperAgentDispatcher:
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
                 thread_network=self._thread_network,
-                granted_hosts=_granted_hosts(worker_result),
+                granted_hosts=granted_hosts(worker_result),
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
                 allow_empty=True,
+                spec=spec,
             )
         except asyncio.CancelledError:
             raise
@@ -806,6 +783,7 @@ class SuperAgentDispatcher:
             return None
         if not verification.passed:
             return None
+        record_spec_result(self.ledger, verifying.ticket_id, verification)
         return await self._complete_no_change(
             verifying,
             base_revision,
@@ -832,6 +810,7 @@ class SuperAgentDispatcher:
     ) -> TicketDispatchOutcome:
         """Close a ticket whose worker changed nothing, without a merge."""
         await self.worktree_manager.remove(run_id, delete_branch=True)
+        await asyncio.to_thread(delete_kept_branch, self.repo_root, kept_work(verifying))
         summary = verification.summary
         ready = self.ledger.transition_ticket(
             verifying.ticket_id,
@@ -839,6 +818,7 @@ class SuperAgentDispatcher:
             branch="",
             verification_summary=summary,
             metadata_update={
+                **NO_FAILED_CHECK,
                 "verification_reason": verification.reason,
                 "verification_exit_code": verification.exit_code,
                 "worker_session_id": worker_result.session_id,
@@ -866,6 +846,10 @@ class SuperAgentDispatcher:
             return await self._execute_read_only_ticket(ticket)
         if ticket.kind == TicketKind.INVESTIGATE:
             return await self._execute_investigate_ticket(ticket)
+        if ticket.metadata.get(RECHECK_KEY):
+            kept = await asyncio.to_thread(usable_kept_work, self.repo_root, ticket)
+            if kept is not None:
+                return await self._check_kept_work(ticket, kept)
         return await self._execute_mutating_ticket(ticket)
 
     async def _attempt_conflict_remediation(
@@ -938,13 +922,15 @@ class SuperAgentDispatcher:
                 base_revision=finalized.base_revision,
                 patch=finalized.patch,
                 ticket=conflict_ticket,
+                rules=self._verify_rules,
                 verifier_fn=self._verifier_fn,
                 verify_command=self._verify_command,
                 sandbox_config=self._sandbox_config,
                 thread_network=self._thread_network,
-                granted_hosts=_granted_hosts(worker_res),
+                granted_hosts=granted_hosts(worker_res),
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
+                spec=ticket_spec(self.ledger, conflict_ticket),
             )
             last_verification = verification
             if not verification.passed:
@@ -1015,6 +1001,7 @@ class SuperAgentDispatcher:
         *,
         parent_input_id: str | None = None,
         ticket_ids: Sequence[str] | None = None,
+        in_flight: Collection[str] = (),
     ) -> list[TicketDispatchOutcome]:
         """Integrate ``READY_FOR_REVIEW`` tickets in topological dependency order.
 
@@ -1023,6 +1010,8 @@ class SuperAgentDispatcher:
             ticket_ids: Only integrate these tickets. Naming a ticket is how a
                 reviewer accepts one that no verifier checked; without this
                 argument, unchecked tickets are skipped.
+            in_flight: Tickets whose dispatch has not returned yet. They are left
+                for a later pass, even when their work is already checked.
 
         Returns:
             One outcome per ticket that integration was attempted for.
@@ -1031,8 +1020,14 @@ class SuperAgentDispatcher:
         async with self._integration_lock:
             ordered = self.ledger.topological_order()
             outcomes: list[TicketDispatchOutcome] = []
+            held: list[Ticket] = []
             for ticket in ordered:
-                if not self._should_integrate(ticket, parent_input_id, chosen):
+                if ticket.ticket_id in in_flight:
+                    continue
+                # Only a person naming the ticket lands a lane that needs one (#841).
+                if not self._should_integrate(ticket, parent_input_id, chosen) or (
+                    chosen is None and await hold_for_person(self, ticket, held)
+                ):
                     continue
 
                 run_id = self._ticket_run_ids.get(ticket.ticket_id) or str(
@@ -1165,6 +1160,7 @@ class SuperAgentDispatcher:
                 # work. Keep the branch and the ticket as they are, so the
                 # reviewer can fix the folder and integrate again.
                 outcomes.append(TicketDispatchOutcome(ticket=ticket, integration=int_result))
+            ask_person_to_land(self.attention_budget, self.ledger, held)
         merged_inputs = dict.fromkeys(
             o.ticket.parent_input_id
             for o in outcomes
@@ -1196,7 +1192,8 @@ class SuperAgentDispatcher:
         if len(changing) < 2 and not own_checks:
             return None
         command = self._verify_command.strip()
-        if not command and self._verifier_fn is None:
+        spec = whole_spec(self.ledger, input_id)
+        if not command and self._verifier_fn is None and spec is None:
             return None
         try:
             revision = await self.worktree_manager.revision(self._target_branch or "HEAD")
@@ -1221,6 +1218,7 @@ class SuperAgentDispatcher:
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
                 allow_empty=True,
+                spec=spec,
             )
         except Exception as exc:  # noqa: BLE001 — a check that cannot run fails closed
             result = TicketVerificationResult(
@@ -1342,8 +1340,11 @@ class SuperAgentDispatcher:
                 outcomes_by_id[ticket.ticket_id] = done_task.result()
 
             if self._auto_integrate:
+                # A ticket is ready in the ledger just before its dispatch returns. Merging it
+                # in between would let its older "ready" outcome replace the merged one.
                 integrated_outcomes = await self.integrate_ready_tickets(
-                    parent_input_id=parent_input_id
+                    parent_input_id=parent_input_id,
+                    in_flight={t.ticket_id for t in active_tasks.values()},
                 )
                 for int_outcome in integrated_outcomes:
                     prev = outcomes_by_id.get(int_outcome.ticket.ticket_id)

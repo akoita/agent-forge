@@ -53,17 +53,24 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
 
   test:
-    name: Test (Python 3.13)
+    name: Test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    # A hung run ends here, not at GitHub's six hours.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest and the newest supported Python. A release checks 3.12 too.
+        python-version: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Set up Python 3.13
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
         run: pip install -e ".[dev,service,gcs]" -e packages/agent-forge-cloud
@@ -75,6 +82,38 @@ jobs:
         run: |
           pip install -r tests/fixtures/sample_repo/requirements.txt
           make eval
+
+  forge-verify:
+    name: Go evidence verifier (forge-verify)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/forge-verify/go.mod
+          cache-dependency-path: tools/forge-verify/go.sum
+
+      - name: Vet and test against the shared vectors
+        working-directory: tools/forge-verify
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          go vet ./...
+          go test ./...
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      # The Python and Go verifiers must agree on every shared vector (#852).
+      - name: Check that both verifiers agree
+        run: |
+          pip install -e ".[dev]"
+          pytest tests/unit/test_verify_evidence.py tests/unit/test_evidence.py -q
 
   core-only:
     name: Core without the cloud package
@@ -311,7 +350,7 @@ jobs:
           python-version: "3.13"
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm

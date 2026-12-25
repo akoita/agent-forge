@@ -229,21 +229,30 @@ class TestACPReplayAndStatefulSessions:
         assert kept_turn_cards(dev_session, 1) == {}
 
     def test_replay_keeps_the_prompt_of_a_turn_cut_by_a_crash(self, tmp_path: Path) -> None:
-        """A kill mid-turn leaves only the pending prompt; replay shows it with a note (#464)."""
-        dev_session = DevSession(
-            repo_path=str(tmp_path),
-            id="sess_replay_pending",
-            metadata={"pending_turn": {"prompt": "Run the slow command", "started_at": "x"}},
+        """A kill mid-turn leaves a pending turn; replay shows it with a note (#464, #901)."""
+        store = SessionStore(tmp_path / "sessions")
+        store.save(
+            DevSession(
+                repo_path=str(tmp_path),
+                id="sess_replay_pending",
+                metadata={"pending_turn": {"prompt": "Run the slow command", "started_at": "x"}},
+            )
         )
 
-        updates = [item["update"] for item in build_replay_updates(dev_session)]
+        loaded = store.load("sess_replay_pending")
+        updates = [item["update"] for item in build_replay_updates(loaded)]
         assert [u["sessionUpdate"] for u in updates] == [
             "user_message_chunk",
             "agent_message_chunk",
         ]
         assert updates[0]["content"]["text"] == "Run the slow command"
         assert "cut off" in updates[1]["content"]["text"]
-        # The same session while its turn really is running replays nothing extra.
+
+    def test_replay_leaves_out_the_turn_that_runs_now(self, tmp_path: Path) -> None:
+        dev_session = DevSession(
+            repo_path=str(tmp_path),
+            metadata={"pending_turn": {"prompt": "Run the slow command", "started_at": "x"}},
+        )
         assert build_replay_updates(dev_session, live_turn=True) == []
 
     def test_replay_leaves_completed_turns_untouched(self, tmp_path: Path) -> None:
