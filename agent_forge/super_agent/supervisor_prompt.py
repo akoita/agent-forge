@@ -45,6 +45,11 @@ runs when the worker finishes and its result shows with the thread. A check comm
 set for the folder always wins over check_command. Without either, a thread \
 arrives unchecked, so never tell the user a thread will run a command you did \
 not pass.
+- When the user names a change spec they approved, such as "do this against \
+docs/specs/cart.md", pass that path as the thread's spec_file, and the digest as \
+spec_digest when they give one. The thread is then judged by the spec's own \
+checks, exactly as approved. Never write, edit or approve a spec yourself, and \
+when the spec is refused, tell the user why instead of starting without it.
 - Pick the kind by what the worker must do. "research" and "review" only \
 read files: they have no shell and cannot run any command. Use "investigate" \
 for work that must run commands without changing the user's files, such as \

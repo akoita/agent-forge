@@ -37,6 +37,7 @@ agent-forge run --repo . \
 | CLI | `--spec FILE`, with or without `--verify-command`. With both, both must pass. |
 | Terminal chat | `/check FILE [DIGEST]` checks the folder as it is now, without changing it |
 | Super-Agent | `agent-forge super run --spec FILE` holds [every ticket](#split-the-work-into-tickets) to the spec |
+| Studio, and the terminal chat's Super-Agent | Name the spec's file in your message: [the thread is held to it](#hold-a-studio-thread-to-a-spec) |
 | Python SDK | `agent.run(..., spec="docs/product/cart-total.md", spec_digest="...")` |
 
 **Pass the digest you approved.** Someone who can edit the spec can also recompute the digest inside it. Keep the approved value where the agent cannot write, such as your CI settings or the issue comment, and give it with `--spec-digest`. Without it, the digest in the file is trusted.
@@ -96,6 +97,26 @@ flowchart TD
 
 `super run` prints a **Spec** line per ticket and what is left to **Check by hand**. The ticket ledger keeps the title, digest, checks and results under `metadata.spec` of each ticket, and the approved spec with its files under `metadata.spec` of the input. A run you continue later uses that copy.
 
+## Hold a Studio thread to a spec
+
+In a Super-Agent chat, name the approved spec's file, for example "Fix the cart total against docs/specs/cart-total.md". Give the digest you approved in the same message to have it compared.
+
+```mermaid
+flowchart LR
+  M[Your message names the spec file] --> T[The Super-Agent starts a thread with it]
+  T --> L{Approved, inside the folder, digests match?}
+  L -->|no| N[No thread starts, and the chat says why]
+  L -->|yes| W[The thread works, then the spec's checks run]
+  W --> C[The card shows the spec, the result and ignored edits]
+```
+
+- The thread's card shows the spec's title and digest, how the checks did, the frozen files the worker edited, and the checks left to you.
+- The spec's checks judge the thread. The folder's check command, when one is set, has to pass as well.
+- Running the thread again, or continuing it with a message, keeps the spec as approved, even if its file changed since.
+- Only threads that change files take a spec: implement, fix and test.
+
+The Super-Agent passes the file you name; it is told never to write or approve a spec. It could still pass another approved spec of the folder, so check the title and digest on the card.
+
 ## When the run does not start
 
 | Message | What to do |
@@ -114,12 +135,12 @@ flowchart TD
 - Check files total at most 5 MB.
 - A non-goal without a check is only an instruction: the planner and the agent read it, and nothing enforces it.
 - With tickets, every check runs for every ticket, and a failing one may run again without the change. Keep checks fast.
-- Studio, the MCP server, queue mode and the hosted service do not read a spec yet.
+- A swarm, the MCP server, queue mode and the hosted service do not read a spec yet. Several Studio threads applied together are checked by the folder's command, not by the spec.
 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_frozen_spec.py tests/unit/test_super_spec.py -q
+pytest tests/unit/test_frozen_spec.py tests/unit/test_super_spec.py tests/unit/test_super_thread_spec.py -q
 ```
 
 ## Related
