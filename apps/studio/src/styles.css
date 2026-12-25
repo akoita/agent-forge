@@ -7427,6 +7427,10 @@ a.super-btn {
   color: var(--status-failed);
 }
 
+.turn-receipt-verify-sandbox {
+  color: var(--text-muted);
+}
+
 .turn-receipt-actions {
   display: flex;
   align-items: center;

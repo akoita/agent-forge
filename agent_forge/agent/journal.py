@@ -514,6 +514,7 @@ def _apply_recovered_artifacts(
             original_tests=latest_verification.get("original_tests"),
             spec=latest_verification.get("spec"),
             named_like_command=latest_verification.get("named_like_command"),
+            sandbox=latest_verification.get("sandbox"),
         )
     if run.contract_evaluation is None and latest_contract is not None:
         run.contract_evaluation = ContractEvaluation.model_validate(latest_contract)

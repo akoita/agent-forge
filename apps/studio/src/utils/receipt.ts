@@ -69,6 +69,7 @@ export function parseReceipt(
           passed: verification.passed === true,
           exitCode: typeof verification.exit_code === "number" ? verification.exit_code : null,
           reason: text(verification, "reason"),
+          sandbox: sandboxLabel(verification.sandbox),
         }
       : null,
     tokens: { prompt: num(tokens, "prompt"), completion: num(tokens, "completion"), total: num(tokens, "total") },
@@ -120,6 +121,11 @@ function sandboxLabel(raw: unknown): string | undefined {
   }
   const label = text(raw as Raw, "label");
   return label || undefined;
+}
+
+/** Where the check ran, in the words of the core's own Markdown (`check_sandbox.py`). */
+export function checkSandbox(label: string | undefined): string {
+  return label ? `in ${label}` : "sandbox not recorded";
 }
 
 export function formatReceiptCost(usd: number): string {
@@ -205,7 +211,7 @@ export function receiptMarkdown(receipt: TurnReceipt): string {
   if (receipt.verification) {
     const v = receipt.verification;
     const reason = v.reason ? `. ${v.reason}` : "";
-    lines.push(`- ${code(v.command || "verify")}: ${v.passed ? "passed" : "failed"}${reason}`);
+    lines.push(`- ${code(v.command || "verify")}: ${v.passed ? "passed" : "failed"}${reason}, ${checkSandbox(v.sandbox)}`);
   } else {
     lines.push("Not run in this turn.");
   }

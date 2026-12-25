@@ -84,7 +84,7 @@ Every turn that called a tool ends with a receipt. It is one line: a check or a 
 
 - Files the agent edited with its file tools, with added and removed lines. Click a file to open it. Files that a command changed are not listed.
 - Commands run, with exit code and duration.
-- The verify command and its result, when the turn ran one.
+- The verify command and its result, when the turn ran one, with the [sandbox that ran it](verified-coding-runs.md#which-sandbox-ran-the-check).
 - Cost and duration of the turn.
 - Problems the agent reported with `report_problem`, such as a missing dependency or an unclear task, in a box above the files. Fix or answer them before the next turn.
 
