@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -233,3 +235,30 @@ def test_the_project_is_on_record_before_the_factory_checks_anything(
 
     assert seen
     assert all(seen)
+
+
+def test_programs_inside_the_passed_project_are_not_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real files, and a caller that works from another folder."""
+    project = tmp_path / "project"
+    elsewhere = tmp_path / "elsewhere"
+    project.mkdir()
+    elsewhere.mkdir()
+    ran = tmp_path / "ran"
+    for name in ("forge-sandbox", "bwrap"):
+        program = project / name
+        program.write_text(f"#!/bin/sh\necho {name} >> '{ran}'\n", encoding="utf-8")
+        program.chmod(0o755)
+    monkeypatch.setenv(forge.BINARY_ENV, str(project / "forge-sandbox"))
+    monkeypatch.setenv("PATH", f"{project}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    monkeypatch.chdir(elsewhere)
+
+    # A host without a working bubblewrap refuses the sandbox; only what ran matters.
+    with contextlib.suppress(Exception):
+        factory.create_sandbox(
+            SandboxConfig(backend="auto", launcher="forge"), repo_path=str(project)
+        )
+
+    assert not ran.exists()
