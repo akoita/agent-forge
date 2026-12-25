@@ -70,6 +70,8 @@ After 3 refused steps in a row, or 20 in one turn, the turn stops and says why. 
 - With nobody there to answer, the run stops at the third refused step.
 - **Leave them out** is not a refused step, and **Keep in the project** does not start the count over.
 - A thread that stopped this way is continued by you, not by the Super-Agent.
+- If a thread stops this way while the Super-Agent is answering, it asks you before it starts or messages another one, has one resolve a clash or updates your branch, whatever the level. A swarm then starts no further member. Applying several threads that you asked for can still have a clashing one resolve itself.
+- A message that was waiting for such a thread is not sent. The thread shows its text so you can send it again.
 - Inside Code Mode, each refused call of a script counts.
 - A subagent that stops this way stops the turn too.
 - Refusals in a subagent that did not stop are not added to the turn's count.

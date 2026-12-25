@@ -473,6 +473,10 @@ class SwarmService(SwarmFanInMixin):
             ThreadError: The thread could not start.
         """
         member = swarm.members[index]
+        listed = self._member_tickets(ledger, swarm)
+        if any(t.metadata.get("stopped_on_refusals") for t in listed):
+            # A new member would start its own count of refusals.
+            raise ThreadError("A member stopped after refused actions. Start the swarm again.")
         metadata: dict[str, Any] = {
             # A later member can be given what earlier ones reported.
             **carried_from(self._member_tickets(ledger, swarm), SessionStore()),
