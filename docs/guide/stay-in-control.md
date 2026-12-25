@@ -9,7 +9,7 @@ Choose what the agent may do alone, and answer when it asks.
 - Your keys never enter the sandbox.
 - It asks before each change in a [connected service](connect-services.md), at every level.
 - A command it types into a running shell is checked like any other command.
-- A command is read the way a shell splits it. When what it runs is only known once it runs, the agent says so and asks, and "always allow" is not offered. The access level still applies: **Full access** lets it run, and so does a run where nobody can answer, unless it has read outside text.
+- A command is read the way a shell splits it. When what it runs is only known once it runs, the agent says so and asks, and "always allow" is not offered. The access level still applies: **Full access** lets it run, and so does a run where nobody can answer, unless it has read outside text. If you are asked often, tell the agent to write its commands out in full.
 
 ## Pick an access level
 
