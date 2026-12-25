@@ -29,6 +29,7 @@ from agent_forge.agent.persistence import (
 from agent_forge.config import USER_CONFIG_DIR
 from agent_forge.llm.base import ImageContent, Message, Role, TokenUsage
 from agent_forge.observability.cost import _estimate_cost
+from agent_forge.outside_text import has_outside_text, mark_outside_text
 
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -231,7 +232,9 @@ class DevSession:
             run_kwargs["messages"] = seeded_messages
             run_kwargs["tool_invocations"] = list(self.tool_invocations)
 
-        return AgentRun(**run_kwargs)
+        run = AgentRun(**run_kwargs)
+        run.outside_text = has_outside_text(self)
+        return run
 
     def record_turn(
         self,
@@ -246,6 +249,8 @@ class DevSession:
         new_slice = list(run.messages[prev_len:])
         reply = _extract_turn_reply(new_slice)
 
+        if run.outside_text:
+            mark_outside_text(self)
         self.messages = list(run.messages)
         self.tool_invocations = list(run.tool_invocations)
         if self.messages and self.messages[0].role == Role.SYSTEM:

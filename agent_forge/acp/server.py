@@ -138,6 +138,7 @@ from agent_forge.orchestration.event_stream import (
 )
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.session_hub import SessionHub
+from agent_forge.outside_text import mark_outside_text
 from agent_forge.sandbox.base import changed_protected_paths, snapshot_protected_paths
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
 from agent_forge.super_agent.super_swarms import SwarmService
@@ -150,7 +151,6 @@ from agent_forge.super_agent.turn_roles import (
     AGENT_SHARED_CHAT_NOTE,
     has_supervisor_prompt,
     keep_turn_role,
-    mark_outside_text,
     prompt_role,
 )
 from agent_forge.tools.sandbox_permission import (

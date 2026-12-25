@@ -33,6 +33,7 @@ from agent_forge.observability import (
     get_logger,
 )
 from agent_forge.orchestration.events import EventBus, EventType
+from agent_forge.outside_text import judging_after, note_tool_result
 from agent_forge.sandbox import output_stream
 from agent_forge.sandbox.base import mask_secrets
 
@@ -158,7 +159,10 @@ async def _execute_parallel_read_only_batch(
             )
         )
 
-    results = await asyncio.gather(*coros)
+    with judging_after(run.outside_text):
+        results = await asyncio.gather(*coros)
+    for (_, tool_call, _), result in zip(pending, results, strict=True):
+        note_tool_result(run, tools.get(tool_call.name), sandbox, result)
     for (_, tool_call, idempotency_key), result in zip(pending, results, strict=True):
         await _record_tool_outcome(
             run,
@@ -366,6 +370,8 @@ async def _record_tool_outcome(
             "side_effecting": side_effecting,
             "reused": reused,
             "duration_ms": duration_ms,
+            # Written with the result, so a run cut off here keeps the mark.
+            "outside_text": run.outside_text,
             "result": {
                 "output": result.output,
                 "error": result.error,
@@ -524,6 +530,9 @@ async def _check_approval(
         return None
 
     active_gate = approval_gate
+    if active_gate is None and run.outside_text:
+        # Nobody was set up to ask, so what needs a person is refused.
+        active_gate = _ApprovalGate(mode="auto")
     if active_gate is None:
         tool_mode = getattr(tool, "approval_mode", "inherit")
         if isinstance(tool_mode, str) and tool_mode.strip().lower() in ("prompt", "deny"):
@@ -531,11 +540,12 @@ async def _check_approval(
         else:
             return arguments
 
-    request, decision = await active_gate.evaluate(
-        tool_call.name,
-        arguments,
-        tool=tool,
-    )
+    with judging_after(run.outside_text):
+        request, decision = await active_gate.evaluate(
+            tool_call.name,
+            arguments,
+            tool=tool,
+        )
     if request is None or decision is None:
         return arguments
 
@@ -764,7 +774,12 @@ async def _execute_tool_call(
             thought_signature=tool_call.thought_signature,
         )
 
-    result = await _execute_with_retry(tool, exec_call, sandbox, run, event_bus, cancellation_token)
+    # A subagent started by this call takes the mark with it.
+    with judging_after(run.outside_text):
+        result = await _execute_with_retry(
+            tool, exec_call, sandbox, run, event_bus, cancellation_token
+        )
+    note_tool_result(run, tool, sandbox, result)
     if not was_stopped(result):
         result = await _apply_post_tool_hooks(run, exec_call, result, journal)
         result = await maybe_attach_post_edit_diagnostics(

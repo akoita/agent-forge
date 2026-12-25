@@ -25,6 +25,19 @@ The level is saved with the chat. Only you can change it.
 
 Be careful with **Full access**. Text the agent reads, such as a web page or a file from someone else, can contain instructions meant to mislead it. With the internet open, it could send your files out.
 
+## After the agent reads outside text
+
+Once the agent has read something from outside your project, it asks more for the rest of the chat. Outside text is a web page or search, a connected service, an MCP server, or the output of a command run with the internet open. Package registries count as the internet.
+
+It then asks you before it opens the internet or pushes, whatever the level and whatever you allowed before. If nobody can answer, the request is refused. The Super-Agent also asks before it lands work.
+
+What this does not cover:
+
+- A push is recognised by its usual spelling, `git push`. A push started from inside a script's own code is not seen as one.
+- Sites and MCP tools you already allowed keep working without a new question, and they can also send text out.
+- While the internet is already open, a program the agent runs can still use it.
+- A chat started by the Super-Agent from such a chat does not carry this over yet.
+
 ## Answer a request
 
 ![A request to run "rm README.md", with four answers](images/approval.png)
