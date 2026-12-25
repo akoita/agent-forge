@@ -138,6 +138,7 @@ from agent_forge.token_budget import (
     DEFAULT_THREAD_TOKENS,
 )
 from agent_forge.tools.report_problem import REPORT_PROBLEM_TOOL
+from agent_forge.visible_text import one_line
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -226,6 +227,19 @@ def _runtime_fields(rt: Any, status: str) -> dict[str, Any]:
 
 #: States whose threads hold their token budget: running, or about to run.
 _RESERVING_STATES = frozenset({TicketState.ADMITTED, TicketState.DISPATCHED, TicketState.VERIFYING})
+
+
+def _note_flattened(rt: Any, data: dict[str, Any]) -> None:
+    """Say that folders the work had made repositories were saved as plain files."""
+    # The agent chose these names.
+    names = [one_line(str(name)) for name in data.get("flattened") or []]
+    if names:
+        more = f" and {len(names) - 4} more" if len(names) > 4 else ""
+        rt.add(
+            "state",
+            f"The work made a git repository in {', '.join(names[:4])}{more}. Its files were "
+            "saved as plain files, without that repository's history.",
+        )
 
 
 def _error_card(ticket: Ticket, rt: Any, status: str) -> dict[str, Any] | None:
@@ -1323,6 +1337,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         data = event.data or {}
         if rt.note_progress(kind, data):
             return  # clients poll it; it is no change that someone waits for
+        _note_flattened(rt, data)  # only the end of a worktree carries it
         if kind == "tool.called":
             text = describe_tool_call(
                 str(data.get("tool_name", "tool")), data.get("arguments") or {}
