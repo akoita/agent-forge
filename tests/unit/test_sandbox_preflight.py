@@ -187,7 +187,7 @@ def linux_bwrap(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         "apparmor": False,
     }
     monkeypatch.setattr(preflight.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(preflight.shutil, "which", lambda name: state["which"].get(name))
+    monkeypatch.setattr(preflight, "find_program", lambda name: state["which"].get(name))
 
     def _run(argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
         if isinstance(state["result"], Exception):

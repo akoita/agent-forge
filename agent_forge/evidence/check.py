@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from agent_forge.evidence.statement import EvidenceError
+from agent_forge.host_programs import find_program
 
 VERIFIER_NAME = "forge-verify"
 VERIFIER_ENV = "AGENT_FORGE_FORGE_VERIFY"
@@ -52,7 +52,7 @@ def find_verifier() -> str | None:
     configured = os.environ.get(VERIFIER_ENV, "").strip()
     if configured:
         return configured if Path(configured).is_file() else None
-    return shutil.which(VERIFIER_NAME)
+    return find_program(VERIFIER_NAME)
 
 
 def _is_bundle(text: str) -> bool:

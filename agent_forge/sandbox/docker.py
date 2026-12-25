@@ -23,6 +23,7 @@ import docker
 from docker.errors import APIError, ImageNotFound, NotFound
 from docker.types import Mount
 
+from agent_forge.host_programs import sandbox_can_write
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
 from agent_forge.sandbox import container_mounts, live_workspaces
@@ -334,6 +335,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             msg = "Sandbox is already running"
             raise RuntimeError(msg)
 
+        sandbox_can_write(repo_path)
         refuse_disk_that_ignores_case(repo_path)
         cfg = config or SandboxConfig()
         self._config = cfg

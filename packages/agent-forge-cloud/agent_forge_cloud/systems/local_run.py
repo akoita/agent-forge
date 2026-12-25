@@ -15,7 +15,6 @@ keys never enter a sandbox. Without ``live``, the run is the stub simulation.
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import tempfile
@@ -24,6 +23,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.host_git import git_argv
+from agent_forge.host_programs import program_path, sandbox_can_write
 from agent_forge_cloud.systems.simulator import SIMULATION_NOTICE, simulate_system
 
 if TYPE_CHECKING:
@@ -45,8 +46,9 @@ class LocalRunError(RuntimeError):
 
 
 def _run_git(cwd: Path, *args: str, stdin: bytes | None = None) -> bytes:
+    sandbox_can_write(cwd)
     proc = subprocess.run(  # noqa: S603
-        ["git", "-c", f"core.hooksPath={os.devnull}", *args],  # noqa: S607
+        git_argv(*args, cwd=cwd),
         cwd=cwd,
         input=stdin,
         capture_output=True,
@@ -69,7 +71,7 @@ def seed_workspace(repo: Path, workspace: Path) -> None:
     if (repo / ".git").exists():
         archive = _run_git(repo, "archive", "--format=tar", "HEAD")
         subprocess.run(  # noqa: S603
-            ["tar", "-x", "-C", str(workspace)],  # noqa: S607
+            [program_path("tar"), "-x", "-C", str(workspace)],
             input=archive,
             check=True,
             capture_output=True,

@@ -15,7 +15,6 @@ import hashlib
 import itertools
 import json
 import os
-import shutil
 import subprocess
 import threading
 import time
@@ -32,6 +31,7 @@ from agent_forge.contained_files import (
     write_link,
 )
 from agent_forge.host_git import git_argv
+from agent_forge.host_programs import find_program, sandbox_can_write
 from agent_forge.workspace_history.hunks import file_hunks, is_binary, merge, whole_file_hunk
 
 #: Environment variable that moves the checkpoint store.
@@ -128,7 +128,7 @@ def default_checkpoint_root() -> Path:
 
 def git_available() -> bool:
     """Whether a ``git`` executable is on ``PATH``."""
-    return shutil.which("git") is not None
+    return find_program("git") is not None
 
 
 def _safe_ref_part(value: str) -> str:
@@ -153,6 +153,7 @@ class CheckpointStore:
 
     def __init__(self, workspace: str | Path, root: str | Path | None = None) -> None:
         self.workspace = Path(workspace).resolve()
+        sandbox_can_write(self.workspace, warn=False)
         digest = hashlib.sha256(str(self.workspace).encode()).hexdigest()[:16]
         base = Path(root) if root is not None else default_checkpoint_root()
         self.git_dir = base / digest
@@ -200,7 +201,7 @@ class CheckpointStore:
             env["GIT_WORK_TREE"] = str(work_tree)
         try:
             proc = subprocess.run(  # noqa: S603 - fixed git argv, no shell
-                git_argv(*args),
+                git_argv(*args, cwd=work_tree or self.workspace, env=env),
                 cwd=work_tree or self.workspace,
                 env=env,
                 input=stdin,

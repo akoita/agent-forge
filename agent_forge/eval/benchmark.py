@@ -33,6 +33,7 @@ from agent_forge.eval.corpus import (
     BenchmarkTask,
     resolve_tasks,
 )
+from agent_forge.host_programs import clean_path, program_path
 from agent_forge.llm.base import LLMProvider, TokenUsage
 from agent_forge.llm.capabilities import ProviderCapabilities, query_provider_capabilities
 from agent_forge.llm.factory import create_provider
@@ -208,17 +209,18 @@ class _RecordingLLM(LLMProvider):
 
 def _git_init(directory: Path) -> None:
     env = {
-        "PATH": os.environ.get("PATH", os.defpath),
+        "PATH": clean_path(),
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_TERMINAL_PROMPT": "0",
     }
+    git = program_path("git")
     commands = [
-        ["git", "init"],
-        ["git", "config", "user.name", "Benchmark Fixture"],
-        ["git", "config", "user.email", "benchmark@example.com"],
-        ["git", "add", "."],
-        ["git", "commit", "-m", "base"],
+        [git, "init"],
+        [git, "config", "user.name", "Benchmark Fixture"],
+        [git, "config", "user.email", "benchmark@example.com"],
+        [git, "add", "."],
+        [git, "commit", "-m", "base"],
     ]
     for cmd in commands:
         subprocess.run(cmd, cwd=directory, env=env, check=True, capture_output=True, timeout=15)  # noqa: S603
@@ -237,8 +239,8 @@ def materialize_task_repo(task: BenchmarkTask, destination: Path) -> Path:
 
 def _harness_revision() -> str:
     try:
-        res = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],  # noqa: S607
+        res = subprocess.run(  # noqa: S603
+            [program_path("git"), "rev-parse", "--short", "HEAD"],
             capture_output=True,
             text=True,
             timeout=5,

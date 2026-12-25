@@ -33,7 +33,7 @@ def _by_name(checks: list[doctor.DoctorCheck], prefix: str) -> doctor.DoctorChec
 
 def test_bwrap_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(preflight.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(preflight.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(preflight, "find_program", lambda _name: None)
     result = preflight.check_bwrap()
     assert not result.ok
     assert "apt install bubblewrap" in result.hint
@@ -44,7 +44,7 @@ def test_bwrap_blocked_by_apparmor(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     sysctl.write_text("1\n")
     monkeypatch.setattr(preflight, "_APPARMOR_USERNS_SYSCTL", sysctl)
     monkeypatch.setattr(preflight.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(preflight.shutil, "which", lambda _name: "/usr/bin/bwrap")
+    monkeypatch.setattr(preflight, "find_program", lambda _name: "/usr/bin/bwrap")
     monkeypatch.setattr(
         preflight.subprocess,
         "run",
@@ -115,7 +115,7 @@ def test_studio_without_node_is_optional(tmp_path: Path, monkeypatch: pytest.Mon
     app = tmp_path / "studio"
     app.mkdir()
     (app / "package.json").write_text("{}")
-    monkeypatch.setattr(doctor.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(doctor, "find_program", lambda _name: None)
     studio = doctor._check_studio(app)
     assert studio.status == "optional"
     assert "Node.js 22" in studio.hint
@@ -181,7 +181,7 @@ def test_studio_check_names_a_windows_only_node(
         "node": "/mnt/c/Program Files/nodejs/node.exe",
         "npm": "/mnt/c/Program Files/nodejs/npm",
     }
-    monkeypatch.setattr(doctor.shutil, "which", lambda name: paths.get(name))
+    monkeypatch.setattr(doctor, "find_program", lambda name: paths.get(name))
     check = doctor._check_studio(tmp_path)
     assert check.status == "optional"
     assert "inside WSL" in check.hint

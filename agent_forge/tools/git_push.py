@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.auth import scrub_secret
 from agent_forge.host_git import safe_git_argv
+from agent_forge.host_programs import clean_path
 from agent_forge.tools.base import ToolResult
 from agent_forge.tools.git_common import GitHubWriteTool, github_token, validate_ref_name
 
@@ -32,15 +33,16 @@ async def _run_host_git(
     *args: str,
     env_extra: dict[str, str] | None = None,
     timeout: int = 60,
+    user_hooks: bool = False,
 ) -> tuple[int, str, str]:
     env = {
-        "PATH": os.environ.get("PATH", os.defpath),
+        "PATH": clean_path(),
         "GIT_TERMINAL_PROMPT": "0",
     }
     if env_extra:
         env.update(env_extra)
     proc = await asyncio.create_subprocess_exec(
-        *safe_git_argv(repo_root, "-C", str(repo_root), *args),
+        *safe_git_argv(repo_root, "-C", str(repo_root), *args, user_hooks=user_hooks),
         env=env,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -224,7 +226,8 @@ class GitPushTool(GitHubWriteTool):
         token: str | None,
     ) -> tuple[int, str, str]:
         if not token:
-            return await _run_host_git(repo_root, *push_args)
+            # The user's own pre-push hook is a safety check of theirs: it runs.
+            return await _run_host_git(repo_root, *push_args, user_hooks=True)
         with tempfile.TemporaryDirectory(prefix="af-askpass-") as tmp_dir:
             askpass_path = Path(tmp_dir) / "askpass.py"
             askpass_path.write_text(
@@ -241,6 +244,7 @@ class GitPushTool(GitHubWriteTool):
             return await _run_host_git(
                 repo_root,
                 *push_args,
+                user_hooks=True,
                 env_extra={
                     "GIT_ASKPASS": str(askpass_path),
                     "AGENT_FORGE_GIT_USER": "x-access-token",

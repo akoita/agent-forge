@@ -44,6 +44,7 @@ from urllib.parse import unquote, urlsplit
 
 from agent_forge.agent.runner import build_sandbox_config
 from agent_forge.config import ForgeConfig
+from agent_forge.host_programs import program_path
 from agent_forge.llm.base import LLMConfig, LLMProvider, LLMResponse, Message, Role, ToolDefinition
 from agent_forge.sandbox import egress_proxy
 from agent_forge.super_agent.shadow_repo import is_private_copy, thread_root
@@ -311,7 +312,7 @@ def through_proxy(proxy_url: str) -> egress_proxy.ConnectorFn:
 
 def _git(cwd: Path, *args: str) -> None:
     subprocess.run(  # noqa: S603 - fixed program, arguments from the pinned list
-        ["git", *args],  # noqa: S607
+        [program_path("git"), *args],
         cwd=cwd,
         check=True,
         capture_output=True,

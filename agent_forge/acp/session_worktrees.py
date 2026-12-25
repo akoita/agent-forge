@@ -23,6 +23,7 @@ from agent_forge.orchestration.worktree import (
     _git,
     _git_raw,
     is_git_repo,
+    refuse_new_links,
 )
 
 #: Session metadata key holding the worktree: path, branch and base revision.
@@ -91,6 +92,7 @@ async def create_session_worktree(folder: str, session_id: str) -> SessionWorktr
 def _commit_all(worktree: Path, message: str) -> bool:
     """Commit every change in *worktree*; return whether there was one."""
     _git(worktree, "add", "-A", "--", ".", *GENERATED_PATHSPEC_EXCLUDES)
+    refuse_new_links(worktree)
     if _git_raw(worktree, "diff", "--cached", "--quiet").returncode == 0:
         return False
     _git(
