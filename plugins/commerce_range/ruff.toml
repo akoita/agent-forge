@@ -1,0 +1,9 @@
+extend = "../../pyproject.toml"
+
+[lint.per-file-ignores]
+# The cases are data: planted hazard texts read best on one line, and every
+# hazard builder takes the case URLs whether it uses them or not.
+"range/cases.py" = ["E501", "ARG001", "ARG005"]
+# The HTML store is inline templates.
+"range/server.py" = ["E501"]
+"tests/**" = ["S101"]

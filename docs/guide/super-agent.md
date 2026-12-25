@@ -85,6 +85,19 @@ A thread marked **Needs you** waits for an answer. Its card says why:
 
 **Update and start** never overwrites your uncommitted changes. If they are in the way, it changes nothing and says which files.
 
+## Protect your tests
+
+A thread can pass its check by weakening a test. Name the files it must not change in `~/.agent-forge/config.toml`:
+
+```toml
+[verify]
+protected_paths = ["tests/conftest.py", "tests/expected"]
+```
+
+A thread that changes one of them cannot land, even when its check passes. If you read the change and accept it, add `allow_check_changes = true` under `[verify]`, choose **Check again**, then remove that line.
+
+Most new features add tests, so name single files rather than your whole tests folder. [More about protected files](../features/check-integrity.md).
+
 ## When the check fails
 
 Choose **Open** on the thread and read **Check output**. Then pick one:
@@ -92,6 +105,8 @@ Choose **Open** on the thread and read **Check output**. Then pick one:
 - **The work looks right, and something else was missing**, such as a service that was not running: fix that, then choose **Check again**. It costs nothing, because no model runs.
 - **The work is wrong:** choose **Try to fix**, or send the thread a message with what to do. It continues from the work it already did.
 - **You do not want it:** choose **Cancel**. This deletes the thread's work.
+
+If it says that the change touches files that decide whether it passes, the thread changed a file you protected. **Try to fix** asks it to put the file back. To accept the change instead, see [Protect your tests](#protect-your-tests).
 
 You cannot apply or merge the work until its check passes. You can also ask the Super-Agent, for example "run only the check again".
 

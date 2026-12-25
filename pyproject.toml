@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-forge"
-version = "0.25.1"
+version = "0.25.2"
 description = "Open, self-hostable framework for building, running and hosting AI agents whose results are verified (alpha)"
 readme = "README.md"
 license = "MIT"
@@ -73,6 +73,7 @@ dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
     "pytest-cov>=5.0",
+    "pytest-timeout>=2.3",  # a hung test fails with its stack (make test-unit)
     "ruff>=0.4",
     "mypy>=1.10",
     "respx>=0.21",

@@ -38,7 +38,7 @@ flowchart LR
 | `long` | `guarded` | when a person lands it | 40 steps, 1.6M tokens at least |
 | `always-human` | `strict` | when a person lands it | default |
 
-- **Turn it on:** `super_agent.risk_lanes = true`, or a `.agent-forge/lanes.toml` in the folder.
+- **Turn it on:** `super_agent.risk_lanes = true`, a `.agent-forge/lanes.toml` in the folder, or `[lanes]` in its [change policy](change-policy.md#lane-rules). Setting lanes in both files is an error.
 - **Rules:** path globs (`**` spans folders, `*` does not) and labels, case-insensitive. The strictest matching lane wins; no match means the default lane. Labels come from the input's `metadata.labels`, which the issue intake fills.
 - **Built-in rules** send to `always-human`: migrations (`**/migrations/**`, `**/*.sql`), sign-in and secrets (`**/auth/**`, `**/*secret*`, `**/.env*`), billing, dependency manifests and lock files, and CI workflows.
 - **Admission** routes on the planned `scope_globs`. A scope of `**` says nothing, so it does not match.

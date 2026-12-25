@@ -19,7 +19,12 @@ PROJECT_POLICY_PATH = Path(".agent-forge") / "policy.toml"
 USER_POLICY_NAME = "policy.toml"
 
 
-def _read(path: Path) -> ChangePolicy | None:
+def read_policy_file(path: Path) -> ChangePolicy | None:
+    """Return the policy in *path*, or ``None`` when the file does not exist.
+
+    Raises:
+        PolicyError: The file cannot be read or is not valid.
+    """
     if not path.is_file():
         return None
     try:
@@ -52,10 +57,17 @@ def load_change_policy(repo_path: Path | str | None, user_dir: Path) -> ChangePo
     candidates = [user_dir / USER_POLICY_NAME]
     if repo_path is not None:
         candidates.append(Path(repo_path) / PROJECT_POLICY_PATH)
-    for path in candidates:
-        found = _read(path)
-        if found is not None:
-            policy = policy.merge(found)
+    for index, path in enumerate(candidates):
+        found = read_policy_file(path)
+        if found is None:
+            continue
+        if index == 0 and found.lanes is not None:
+            msg = (
+                f"The policy {path} sets [lanes]. Lanes belong to a project: "
+                f"move them to its {PROJECT_POLICY_PATH.as_posix()}."
+            )
+            raise PolicyError(msg)
+        policy = policy.merge(found)
     return policy
 
 

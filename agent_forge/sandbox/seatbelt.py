@@ -41,7 +41,12 @@ from typing import TYPE_CHECKING, Final
 
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
-from agent_forge.sandbox.backend_mixins import LiveEgressMixin, SessionDelegateMixin
+from agent_forge.sandbox import live_workspaces
+from agent_forge.sandbox.backend_mixins import (
+    LiveEgressMixin,
+    LiveRecordMixin,
+    SessionDelegateMixin,
+)
 from agent_forge.sandbox.base import (
     GIT_METADATA_PATHS,
     PROTECTED_WORKSPACE_PATHS,
@@ -97,7 +102,7 @@ _NO_WATCHDOG_DESCRIPTION: Final[str] = (
 _SYSTEM_TOOLCHAIN_DIRS: Final[tuple[str, ...]] = ("/opt/homebrew", "/usr/local", "/nix")
 
 
-class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
+class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandbox):
     """``sandbox-exec`` sandbox for macOS, with the agent on the real project path."""
 
     def __init__(self, *, sampler: MemorySampler | None = None) -> None:
@@ -152,6 +157,7 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         # The agent works on the real path: macOS cannot remount it at /workspace.
         self._config = replace(cfg, backend="seatbelt", workspace_path=repo)
         self._repo_path = repo
+        self._live_token = live_workspaces.register(repo)
         self._temp_dir = str(Path(tempfile.mkdtemp(prefix="agent-forge-sb-")).resolve())
         try:
             if cfg.mount_host_toolchains:
@@ -167,6 +173,7 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             await self._stop_port_relays()
             await self._stop_egress_proxy()
             self._cleanup_temp()
+            self._forget_live()
             self._repo_path = None
             self._state = SandboxState.STOPPED
             raise
@@ -320,6 +327,7 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         await self._stop_port_relays()
         await self._stop_egress_proxy()
         self._cleanup_temp()
+        self._forget_live()
         self._repo_path = None
         self._state = SandboxState.STOPPED
         logger.info("sandbox_stopped", backend="seatbelt")

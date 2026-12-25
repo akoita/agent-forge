@@ -17,7 +17,12 @@ from typing import TYPE_CHECKING, Final
 
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
-from agent_forge.sandbox.backend_mixins import LiveEgressMixin, SessionDelegateMixin
+from agent_forge.sandbox import live_workspaces
+from agent_forge.sandbox.backend_mixins import (
+    LiveEgressMixin,
+    LiveRecordMixin,
+    SessionDelegateMixin,
+)
 from agent_forge.sandbox.base import (
     ExecResult,
     Sandbox,
@@ -124,7 +129,7 @@ _USER_TOOLCHAIN_SUBDIRS: Final[tuple[str, ...]] = (
 )
 
 
-class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
+class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandbox):
     """Bubblewrap-backed sandbox for fast, daemonless isolation on Linux.
 
     Each ``exec`` launches a fresh ``bwrap`` process over the same workspace
@@ -320,6 +325,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         self._validate_start_config(cfg)
         self._config = cfg
         self._repo_path = str(Path(repo_path).resolve())
+        self._live_token = live_workspaces.register(self._repo_path)
         self._setup_cache_dir = None
         self._cache_views = None
         self._home_dir = None
@@ -342,6 +348,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             await self._holder.stop()
             self._holder = None
             self._cleanup_setup_cache()
+            self._forget_live()
             self._repo_path = None
             self._state = SandboxState.STOPPED
             raise
@@ -525,6 +532,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
                 with contextlib.suppress(BaseException):
                     await process.communicate()
         self._active_processes.clear()
+        self._forget_live()
         self._repo_path = None
         await self._stop_port_relays()
         await self._stop_egress_proxy()
