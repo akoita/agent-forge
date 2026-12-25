@@ -75,6 +75,7 @@ from agent_forge.orchestration.super_spec import (
     work_to_spec,
 )
 from agent_forge.orchestration.worktree import IntegrationResult, WorktreeManager
+from agent_forge.private_text import without_secrets
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
@@ -196,7 +197,9 @@ class SuperAgentDispatcher(KeptWorkMixin):
         if ticket.branch:
             payload["branch"] = ticket.branch
         if extra:
-            payload.update(extra)
+            payload.update(
+                {k: without_secrets(v) if isinstance(v, str) else v for k, v in extra.items()}
+            )
         await self._publish(event_type, ticket.parent_input_id, payload)
         if event_type != EventType.SUPER_TICKET_UPDATED:
             await self._publish(
