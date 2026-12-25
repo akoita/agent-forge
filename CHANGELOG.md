@@ -5,7 +5,14 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **A turn stops after repeated refusals ([guide](docs/guide/stay-in-control.md)):** after 3 refused actions in a row, or 20 in one turn, the agent stops and says why, instead of trying other ways. Calls made inside Code Mode are not counted yet.
+- **Incidents get a failing test with the fix ([guide](docs/guide/terminal.md#report-an-incident)):** an issue labelled `agent-forge` and `incident` becomes one Super-Agent ticket whose change must add a test and fix the fault. The check passes only when your verify command passes on the code as it is, fails with only the new tests, and passes with the whole change. No existing test may be edited or deleted, and the test and fix land together. The label is on by default, so after an upgrade an open issue that already has both labels takes this route. Change the label with `super_agent.incident_label`; `""` turns it off. See [incident to verified fix](docs/features/incident-to-fix.md).
 - **Review a release against its plan ([guide](docs/guide/terminal.md#check-a-release-against-its-plan)):** `agent-forge release-review` reads a frozen Release record, runs each signal's command in a sandbox on the published package with `--gather`, fills in the results with `--write`, and proposes keep, adjust or roll back. A plan edited after it was frozen, or a command that does not name the released version, never counts as a pass. See [release review](docs/features/release-review.md).
+- **Fewer false alarms when edited tests are compared with their originals ([guide](docs/features/check-integrity.md#see-whether-the-original-tests-still-pass)):** an original test that cannot run because the change moved or removed the code it uses is now reported as `cannot judge`, with that code named, and no longer as a failure. On this repository's own history, the files reported as failing fell from 61 to 13.
+- **New files named like the check command are listed ([guide](docs/features/check-integrity.md#new-files-named-like-the-check-command)):** a verified run and a finished Super-Agent thread now name each file or folder the change adds under a name the check command uses, so you can open it before you trust the result. The result stays `verified`, and a Super-Agent change with such a file waits for you to land it.
+
+### Fixed
+- **Typed commands are checked:** text an agent types into a running terminal session is checked like any other command.
 
 ## [0.25.3] - 2026-12-25
 

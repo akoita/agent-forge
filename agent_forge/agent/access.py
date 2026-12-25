@@ -13,6 +13,7 @@ from agent_forge.agent.approvals import (
     ApprovalGate,
     ApprovalRequest,
     command_matches_pattern,
+    note_allowed_without_asking,
 )
 from agent_forge.agent.permission_levels import (
     LEVEL_APPROVAL_MODE,
@@ -180,8 +181,10 @@ def access_gate(
         if grant is not None:
             if on_grant is not None:
                 on_grant(request, grant)
+            note_allowed_without_asking()
             return True
         if _already_allowed(request, categories, patterns):
+            note_allowed_without_asking()
             return True
         answer = await ask(request)
         if not answer.approved:

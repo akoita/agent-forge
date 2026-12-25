@@ -222,6 +222,22 @@ class TestRealExecution:
         )
         assert usage.daily_tokens == 1000
 
+    async def test_a_file_named_like_the_check_is_in_the_patch_and_named_in_its_step(
+        self, tmp_path: Path
+    ) -> None:
+        # Nobody answers an inbox in a hosted run, so such a change is not held.
+        service, _seen, _sb = _service(tmp_path, _GOOD)
+        exe_id = await _dispatch(service, _spec_yaml(verify=_CHECK))
+
+        await service.execute_once(exe_id)
+
+        rec = service.store.get_execution(exe_id)
+        assert rec is not None and rec.status == "completed"
+        result = json.loads(rec.result_json or "{}")
+        assert "+def greet()" in result["patch"]
+        summary = result["steps"][0]["verification_summary"]
+        assert "named like a word of the check command: `greet.py`" in summary
+
     async def test_failed_check_is_not_verified(self, tmp_path: Path) -> None:
         service, _seen, _sb = _service(tmp_path, 'def greet() -> str:\n    return "bye"\n')
         exe_id = await _dispatch(service, _spec_yaml(verify=_CHECK))

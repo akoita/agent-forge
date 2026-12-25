@@ -23,6 +23,7 @@ from agent_forge.agent.contracts import (
 from agent_forge.agent.core import react_loop
 from agent_forge.agent.journal import RunJournal
 from agent_forge.agent.models import AgentConfig, AgentRun
+from agent_forge.agent.refusals import refusal_stop
 from agent_forge.agent.runner import run_agent_task
 from agent_forge.agent.verification import VerificationWorkspace
 from agent_forge.llm.factory import create_provider, provider_names
@@ -461,8 +462,11 @@ class RunExecutionMixin(_HostedRunState):
         record.error = RunError(
             code="sandbox_execution_failed",
             message=f"Agent run {state}: {detail}",
-            # A run over the cost limit would spend the same money again.
-            retryable=state == "timeout" and not detail.startswith("Cost budget"),
+            # A run over the cost limit would spend the same money again, and one
+            # stopped for refused actions would ask for them again.
+            retryable=state == "timeout"
+            and not detail.startswith("Cost budget")
+            and not refusal_stop(agent_run),
         )
         raise RuntimeError(record.error.message)
 

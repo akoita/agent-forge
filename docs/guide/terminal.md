@@ -84,7 +84,7 @@ agent-forge run --repo . \
 
 In the summary, **Verification** says `verified` when the check passed. The last line gives the `git apply` command that puts the change in your files.
 
-An agent can also pass by weakening a test. To rule that out, add `--protect-path tests` with the name of your tests folder. If the agent changes a file there, **Verification** says `check_tampered` and lists it. When the task really needs new tests, add `--allow-check-changes` and review the listed files yourself. Agent Forge can also tell you which edited tests fail in their original version ([more](../features/check-integrity.md)).
+An agent can also pass by weakening a test. To rule that out, add `--protect-path tests` with the name of your tests folder. If the agent changes a file there, **Verification** says `check_tampered` and lists it. When the task really needs new tests, add `--allow-check-changes` and review the listed files yourself. Agent Forge can also tell you which edited tests fail in their original version. It lists apart, as `cannot judge`, the ones that only fail because the change moved or removed the code they use ([more](../features/check-integrity.md)). A row **Look before you trust** lists new files that carry a name your check command uses, for you to open before you trust the result.
 
 Use the check that fits your project, such as `npm test`. To use `run` in a script or CI, see [headless automation](../features/headless-automation.md).
 
@@ -137,6 +137,15 @@ agent-forge super intake --repo .
 Each issue becomes one ticket the first time, linked to the issue. Run it again whenever you like: issues it already took are left alone. Close an issue and its work is cancelled, unless a thread already started on it.
 
 Expected result: a line per new issue, such as `Issue #12: 1 ticket(s), 1 admitted, 0 waiting on you.` See the tickets with `agent-forge super status`, and what waits on you with `agent-forge super inbox`.
+
+### Report an incident
+
+Something broke? Give its issue a second label, `incident`. Its work must then bring two things in one change:
+
+1. **A new test that fails because of the incident.** Your check must pass on your code as it is, and fail once only the new test is added.
+2. **The fix.** Your check must pass with the whole change, and no existing test may be edited or deleted.
+
+So you get a fix that is proven against a test that failed first, and your main branch never holds a failing test. The result starts with the new test's file name: read that test before you trust the fix. This needs `verify_command` under `[super_agent]`: without it the issue is left alone and the intake says so. [How it decides](../features/incident-to-fix.md).
 
 To tell each issue how its work went, run:
 

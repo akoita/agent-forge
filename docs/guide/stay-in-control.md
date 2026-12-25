@@ -8,6 +8,7 @@ Choose what the agent may do alone, and answer when it asks.
 - The sandbox has no internet until it is allowed.
 - Your keys never enter the sandbox.
 - It asks before each change in a [connected service](connect-services.md), at every level.
+- A command it types into a running shell is checked like any other command.
 
 ## Pick an access level
 
@@ -38,6 +39,13 @@ Read the command, then choose:
 | Reject | `N` | Refuses. The agent is told, and looks for another way or stops |
 
 Not sure? Reject and ask "why do you need this?". Nothing is lost.
+
+After 3 refused steps in a row, or 20 in one turn, the turn stops and says why. Send a new message to go on.
+
+- Only your own yes starts the count over. An action that needs no question does not.
+- With nobody there to answer, the run stops at the third refused step.
+- A thread that stopped this way is continued by you, not by the Super-Agent.
+- Calls made inside Code Mode are not counted yet.
 
 **Allow package downloads?** means the agent needs the internet to install something your project uses. It opens only the usual package registries. While the internet is on, a line above the prompt box says so and has **Turn off**.
 

@@ -98,6 +98,8 @@ A thread that changes one of them cannot land, even when its check passes. If yo
 
 Most new features add tests, so name single files rather than your whole tests folder. [More about protected files](../features/check-integrity.md).
 
+A passing check can also end with **New and named like a word of the check command**, followed by file names. The thread added those files under a name your check command uses. Open them before you trust the check: with `agent-forge super`, such a change waits in your inbox and does not land by itself.
+
 ## Hold a thread to a spec you approved
 
 A spec is a page that says what a change must do and which checks prove it. You approve it before the work starts. Name its file when you hand over the work:
