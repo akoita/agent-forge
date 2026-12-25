@@ -7,6 +7,7 @@ import contextlib
 import os
 import subprocess
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
@@ -27,6 +28,8 @@ from agent_forge.orchestration import (
     WorktreeState,
     is_git_repo,
 )
+from agent_forge.orchestration.worktree import _remove_inner_git
+from agent_forge.super_agent.super_threads import _note_flattened
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -124,6 +127,145 @@ class TestWorktreeBasics:
         assert lease.state == WorktreeState.COMMITTED
         assert lease.commit_sha is not None
         assert not lease.worktree_path.exists()
+
+
+class TestInnerRepositories:
+    """A repository the work creates inside the worktree must not drop its files (#987)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("committed", [True, False])
+    async def test_its_files_are_saved_as_plain_files(
+        self, tmp_path: Path, committed: bool
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        mgr = WorktreeManager(repo, worktrees_root=tmp_path / "wts")
+        lease = await mgr.create("run-inner")
+        inner = lease.worktree_path / "new" / "inner"
+        deeper = inner / "deeper"
+        for folder in (inner, deeper):
+            folder.mkdir(parents=True)
+            _git(folder, "init", "-q")
+            (folder / "data.txt").write_text("kept\n", encoding="utf-8")
+        if committed:
+            for folder in (deeper, inner):
+                _git(folder, "add", "-A")
+                _git(
+                    folder,
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.invalid",
+                    "commit",
+                    "-qm",
+                    "x",
+                )
+
+        await mgr.finalize("run-inner")
+
+        assert lease.state == WorktreeState.COMMITTED
+        assert lease.flattened == ["new/inner", "new/inner/deeper"]
+        tree = _git(repo, "ls-tree", "-r", lease.branch)
+        assert "160000" not in tree
+        assert "new/inner/data.txt" in tree
+        assert "new/inner/deeper/data.txt" in tree
+
+    @pytest.mark.asyncio
+    async def test_an_ignored_repository_is_left_alone(self, tmp_path: Path) -> None:
+        repo = _init_repo(tmp_path / "repo", {".gitignore": "vendor/\n", "app.py": "VALUE = 1\n"})
+        mgr = WorktreeManager(repo, worktrees_root=tmp_path / "wts")
+        lease = await mgr.create("run-ignored")
+        vendor = lease.worktree_path / "vendor"
+        vendor.mkdir()
+        _git(vendor, "init", "-q")
+        (lease.worktree_path / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+
+        await mgr.finalize("run-ignored", keep_changed_worktree=True)
+
+        assert lease.flattened == []
+        assert (vendor / ".git").is_dir()
+
+    @pytest.mark.asyncio
+    async def test_a_repository_that_cannot_be_removed_stops_the_commit(
+        self, tmp_path: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        mgr = WorktreeManager(repo, worktrees_root=tmp_path / "wts")
+        lease = await mgr.create("run-stuck")
+        inner = lease.worktree_path / "inner"
+        inner.mkdir()
+        _git(inner, "init", "-q")
+
+        with (
+            patch("agent_forge.orchestration.worktree._remove_inner_git", return_value=False),
+            pytest.raises(WorktreeError, match="git repository inside the project, in `inner`"),
+        ):
+            await mgr.finalize("run-stuck")
+
+    @pytest.mark.asyncio
+    async def test_a_name_that_is_not_text_is_saved_and_can_be_shown(self, tmp_path: Path) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        mgr = WorktreeManager(repo, worktrees_root=tmp_path / "wts")
+        lease = await mgr.create("run-bytes")
+        inner = lease.worktree_path / os.fsdecode(b"in\xffner")
+        try:
+            inner.mkdir()
+        except OSError:
+            pytest.skip("this disk only takes names that are text")
+        _git(inner, "init", "-q")
+        (inner / "data.txt").write_text("kept\n", encoding="utf-8")
+
+        await mgr.finalize("run-bytes")
+
+        assert lease.flattened == ["in\ufffdner"]
+        assert "data.txt" in _git(repo, "ls-tree", "-r", lease.branch)
+
+    @pytest.mark.parametrize("name", ["", ".", "./", "/", "/x", "../x", "x/../x", "x//y", "a\0b"])
+    def test_a_name_that_is_not_below_the_worktree_is_refused(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        root = tmp_path / "root"
+        for folder in (root, root / "x", root / "x" / "y", tmp_path / "x"):
+            (folder / ".git").mkdir(parents=True)
+
+        assert not _remove_inner_git(root, name)
+
+        for folder in (root, root / "x", root / "x" / "y", tmp_path / "x"):
+            assert (folder / ".git").is_dir()
+
+    @pytest.mark.parametrize("name", ["link", "link/deep", "plain/link"])
+    def test_a_link_on_the_way_is_not_followed(self, tmp_path: Path, name: str) -> None:
+        root, outside = tmp_path / "root", tmp_path / "outside"
+        (outside / ".git").mkdir(parents=True)
+        (outside / "deep" / ".git").mkdir(parents=True)
+        (root / "plain").mkdir(parents=True)
+        (root / "link").symlink_to(outside)
+        (root / "plain" / "link").symlink_to(outside)
+
+        assert not _remove_inner_git(root, name)
+
+        assert (outside / ".git").is_dir()
+        assert (outside / "deep" / ".git").is_dir()
+
+    def test_only_the_link_goes_when_the_inner_git_is_a_link(self, tmp_path: Path) -> None:
+        root, outside = tmp_path / "root", tmp_path / "outside"
+        outside.mkdir()
+        (outside / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        (root / "inner").mkdir(parents=True)
+        (root / "inner" / ".git").symlink_to(outside)
+
+        assert _remove_inner_git(root, "inner")
+
+        assert not (root / "inner" / ".git").is_symlink()
+        assert (outside / "HEAD").exists()
+
+    def test_the_activity_names_the_folders_on_one_line(self) -> None:
+        rt = MagicMock()
+        _note_flattened(rt, {"flattened": ["a\nb", "c", "d", "e", "f"]})
+        _note_flattened(rt, {})
+
+        ((kind, text),) = [call.args for call in rt.add.call_args_list]
+        assert kind == "state"
+        assert "in a\\nb, c, d, e and 1 more." in text
 
 
 class TestWorktreeLeaseLifecycle:

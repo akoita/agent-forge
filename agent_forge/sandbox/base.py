@@ -477,8 +477,15 @@ class SandboxConfig:
     """Remote backend only: provider-specific settings, checked against the
     provider's declared option names (#539). Credentials stay in the host environment."""
 
+    git_folders: dict[str, str] = field(default_factory=dict)
+    """Folder in the workspace -> a git folder on the host, made for this sandbox alone
+    and shown writable at ``<folder>/.git``. Docker and bubblewrap only."""
+
     check_timeout_seconds: int = 0
     """Longest the check of finished work may run; 0 means ``timeout_seconds``."""
+
+    launcher: str = "bwrap"
+    """Linux OS sandbox only: ``bwrap``, or ``forge`` for the Rust launcher (RFC-016)."""
 
     @property
     def check_timeout_cap_seconds(self) -> int:

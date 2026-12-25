@@ -31,6 +31,7 @@ from agent_forge.agent.check_integrity import (
     match_paths,
     normalize_protected_paths,
 )
+from agent_forge.agent.check_sandbox import after_comparison, sandbox_record
 from agent_forge.agent.command_names import NamedLikeCommand, named_like_command_in
 from agent_forge.agent.frozen_spec import (
     FrozenSpec,
@@ -95,6 +96,8 @@ class VerificationResult:
     """How the change did against a frozen spec; ``None`` when the run had none."""
     named_like_command: NamedLikeCommand | None = None
     """What a passing change adds under a name the check command uses; ``None`` when nothing."""
+    sandbox: dict[str, str] | None = None
+    """The sandbox that ran the check, without paths; ``None`` when not recorded."""
 
     def __post_init__(self) -> None:
         """Accept the saved form of the nested records, plain mappings."""
@@ -669,6 +672,7 @@ class VerificationWorkspace:
                 sandbox = (sandbox_factory or create_sandbox)(verification_config)
                 try:
                     await sandbox.start(str(checkout), verification_config)
+                    result.sandbox = sandbox_record(sandbox, result.sandbox)
                     return await sandbox.exec(command, timeout_seconds=limit)
                 finally:
                     await sandbox.stop()
@@ -689,9 +693,11 @@ class VerificationWorkspace:
                 reason = CHECK_TAMPERED_REASON
             edited = edited_tests(statuses, [*self._test_paths, *self._protected_paths])
             if self._compare_original_tests and reason == "verified" and edited:
+                ran = result.sandbox
                 result.original_tests = await self._compare_with_original_tests(
                     result.patch_bytes, edited, removed, _run_check, deadline
                 )
+                result.sandbox = after_comparison(ran, result.sandbox)
             return replace(
                 result,
                 named_like_command=alike if reason == "verified" else None,

@@ -445,39 +445,47 @@ def _register_super_run_routes(
         return await asyncio.to_thread(_super_state_payload, workspace, runner)
 
 
+async def _thread_root(workspace: WorkspaceHolder) -> Path:
+    """The repository threads use for the open folder: the folder, or its private git copy.
+
+    It starts git, which can be slow just after Studio opens, so it stays off
+    the event loop. Otherwise every other request waits for it (#1002).
+    """
+    return await asyncio.to_thread(thread_root, workspace.require().root)
+
+
 def _register_thread_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
     workspace: WorkspaceHolder,
     threads: ThreadService,
 ) -> None:
-    def _root() -> Path:
-        # A folder that is not a git repository uses its private git copy for threads.
-        return thread_root(workspace.require().root)
+    async def _root() -> Path:
+        return await _thread_root(workspace)
 
     @app.get("/workspace/super/threads")
     async def super_threads(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request)
-        return await asyncio.to_thread(threads.snapshot, _root())
+        return await asyncio.to_thread(threads.snapshot, await _root())
 
     @app.post("/workspace/super/threads/settings")
     async def super_thread_settings(request: Request, body: ThreadSettingsBody) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         threads.update_settings(
-            _root(),
+            await _root(),
             verify_command=body.verify_command,
             provider=body.provider,
             model=body.model,
             on_ready=body.on_ready,
             network=body.network,
         )
-        return await asyncio.to_thread(threads.snapshot, _root())
+        return await asyncio.to_thread(threads.snapshot, await _root())
 
     @app.get("/workspace/super/threads/{thread_id}")
     async def super_thread_detail(request: Request, thread_id: str) -> dict[str, Any]:
         auth.authenticate_http(request)
         try:
-            return await asyncio.to_thread(threads.detail, _root(), thread_id)
+            return await asyncio.to_thread(threads.detail, await _root(), thread_id)
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -497,14 +505,13 @@ def _register_swarm_routes(
     workspace: WorkspaceHolder,
     swarms: SwarmService,
 ) -> None:
-    def _root() -> Path:
-        # A folder that is not a git repository uses its private git copy for threads.
-        return thread_root(workspace.require().root)
+    async def _root() -> Path:
+        return await _thread_root(workspace)
 
     @app.get("/workspace/super/swarms")
     async def super_swarms(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request)
-        root = _root()
+        root = await _root()
         items = await asyncio.to_thread(swarms.list_swarms, root)
         return {"enabled": swarms.enabled(root), "swarms": items}
 
@@ -512,7 +519,7 @@ def _register_swarm_routes(
     async def super_swarm_settings(request: Request, body: SwarmSettingsBody) -> dict[str, Any]:
         """Turn swarms on or off for this folder; ``enabled: null`` follows the config."""
         auth.authenticate_http(request, require_csrf=True)
-        root = _root()
+        root = await _root()
         swarms.set_enabled(root, body.enabled)
         items = await asyncio.to_thread(swarms.list_swarms, root)
         return {"enabled": swarms.enabled(root), "swarms": items}
@@ -521,14 +528,14 @@ def _register_swarm_routes(
     async def super_swarm_selection_log(request: Request) -> dict[str, Any]:
         """The judge's pick next to the final pick, one row per judged swarm."""
         auth.authenticate_http(request)
-        rows = await asyncio.to_thread(swarms.selection_log, _root())
+        rows = await asyncio.to_thread(swarms.selection_log, await _root())
         return {"rows": rows}
 
     @app.get("/workspace/super/swarms/{swarm_id}")
     async def super_swarm_detail(request: Request, swarm_id: str) -> dict[str, Any]:
         auth.authenticate_http(request)
         try:
-            return await _swarm_with_candidates(swarms, _root(), swarm_id)
+            return await _swarm_with_candidates(swarms, await _root(), swarm_id)
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -539,14 +546,13 @@ def _register_swarm_action_routes(
     workspace: WorkspaceHolder,
     swarms: SwarmService,
 ) -> None:
-    def _root() -> Path:
-        # A folder that is not a git repository uses its private git copy for threads.
-        return thread_root(workspace.require().root)
+    async def _root() -> Path:
+        return await _thread_root(workspace)
 
     async def _act(call: Awaitable[dict[str, Any]], swarm_id: str) -> dict[str, Any]:
         try:
             await call
-            return await _swarm_with_candidates(swarms, _root(), swarm_id)
+            return await _swarm_with_candidates(swarms, await _root(), swarm_id)
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -556,24 +562,24 @@ def _register_swarm_action_routes(
     ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         call = swarms.select(
-            _root(), swarm_id, body.thread_id, by="user", reason="chosen in Studio"
+            await _root(), swarm_id, body.thread_id, by="user", reason="chosen in Studio"
         )
         return await _act(call, swarm_id)
 
     @app.post("/workspace/super/swarms/{swarm_id}/judge")
     async def super_swarm_judge(request: Request, swarm_id: str) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(swarms.judge(_root(), swarm_id), swarm_id)
+        return await _act(swarms.judge(await _root(), swarm_id), swarm_id)
 
     @app.post("/workspace/super/swarms/{swarm_id}/integrate")
     async def super_swarm_integrate(request: Request, swarm_id: str) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(swarms.integrate(_root(), swarm_id), swarm_id)
+        return await _act(swarms.integrate(await _root(), swarm_id), swarm_id)
 
     @app.post("/workspace/super/swarms/{swarm_id}/cancel")
     async def super_swarm_cancel(request: Request, swarm_id: str) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(swarms.cancel(_root(), swarm_id), swarm_id)
+        return await _act(swarms.cancel(await _root(), swarm_id), swarm_id)
 
 
 def _register_thread_landing_routes(
@@ -584,16 +590,15 @@ def _register_thread_landing_routes(
 ) -> None:
     """Routes that bring a thread's work into the user's folder: apply, and pull after a PR."""
 
-    def _root() -> Path:
-        # A folder that is not a git repository uses its private git copy for threads.
-        return thread_root(workspace.require().root)
+    async def _root() -> Path:
+        return await _thread_root(workspace)
 
     async def _act(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
         try:
             item = await call
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-        return {"thread": item, **await asyncio.to_thread(threads.snapshot, _root())}
+        return {"thread": item, **await asyncio.to_thread(threads.snapshot, await _root())}
 
     @app.post("/workspace/super/threads/{thread_id}/apply")
     async def super_thread_apply(
@@ -602,27 +607,29 @@ def _register_thread_landing_routes(
         auth.authenticate_http(request, require_csrf=True)
         paths = body.paths if body else None
         markers = body.markers if body else False
-        return await _act(threads.apply_thread(_root(), thread_id, paths=paths, markers=markers))
+        return await _act(
+            threads.apply_thread(await _root(), thread_id, paths=paths, markers=markers)
+        )
 
     @app.post("/workspace/super/threads/{thread_id}/resolve")
     async def super_thread_resolve(request: Request, thread_id: str) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(threads.resolve_thread(_root(), thread_id))
+        return await _act(threads.resolve_thread(await _root(), thread_id))
 
     @app.post("/workspace/super/threads/refresh-pull-requests")
     async def super_thread_refresh_prs(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        await threads.refresh_pull_requests(_root())
-        return await asyncio.to_thread(threads.snapshot, _root())
+        await threads.refresh_pull_requests(await _root())
+        return await asyncio.to_thread(threads.snapshot, await _root())
 
     @app.post("/workspace/super/threads/pull")
     async def super_thread_pull(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         try:
-            summary = await threads.pull(_root())
+            summary = await threads.pull(await _root())
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-        return {"summary": summary, **await asyncio.to_thread(threads.snapshot, _root())}
+        return {"summary": summary, **await asyncio.to_thread(threads.snapshot, await _root())}
 
 
 def _register_thread_batch_routes(
@@ -633,29 +640,28 @@ def _register_thread_batch_routes(
 ) -> None:
     """Routes that apply several finished threads together, and undo it."""
 
-    def _root() -> Path:
-        # A folder that is not a git repository uses its private git copy for threads.
-        return thread_root(workspace.require().root)
+    async def _root() -> Path:
+        return await _thread_root(workspace)
 
     async def _batch(call: Awaitable[None]) -> dict[str, Any]:
         try:
             await call
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-        return await asyncio.to_thread(threads.snapshot, _root())
+        return await asyncio.to_thread(threads.snapshot, await _root())
 
     @app.post("/workspace/super/threads/apply-batch")
     async def super_threads_apply_batch(request: Request, body: ThreadBatchBody) -> dict[str, Any]:
         """Apply the named finished threads together; ``batch`` in the answer says how it goes."""
         auth.authenticate_http(request, require_csrf=True)
         return await _batch(
-            threads.start_batch(_root(), body.thread_ids, skip_check=body.skip_check)
+            threads.start_batch(await _root(), body.thread_ids, skip_check=body.skip_check)
         )
 
     @app.post("/workspace/super/threads/undo-batch")
     async def super_threads_undo_batch(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        return await _batch(threads.undo_batch(_root()))
+        return await _batch(threads.undo_batch(await _root()))
 
 
 def _register_folder_routes(
@@ -666,8 +672,8 @@ def _register_folder_routes(
 ) -> None:
     """Routes about the folder itself, such as making it a git repository."""
 
-    def _root() -> Path:
-        return thread_root(workspace.require().root)
+    async def _root() -> Path:
+        return await _thread_root(workspace)
 
     @app.post("/workspace/super/folder/make-git")
     async def super_folder_make_git(request: Request) -> dict[str, Any]:
@@ -676,7 +682,7 @@ def _register_folder_routes(
             summary = await asyncio.to_thread(make_git_repository, workspace.require().root)
         except FolderCopyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        root = _root()
+        root = await _root()
         threads.folder(root, fresh=True)
         return {"summary": summary, **await asyncio.to_thread(threads.snapshot, root)}
 
@@ -689,15 +695,15 @@ def _register_thread_inbox_routes(
 ) -> None:
     """Routes that answer the Super-Agent's Needs you items from Studio (#564)."""
 
-    def _root() -> Path:
-        return thread_root(workspace.require().root)
+    async def _root() -> Path:
+        return await _thread_root(workspace)
 
     @app.post("/workspace/super/threads/inbox/{item_id}/resolve")
     async def super_thread_inbox_resolve(
         request: Request, item_id: str, body: ThreadInboxBody
     ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        root = _root()
+        root = await _root()
         try:
             await threads.resolve_inbox(root, item_id, body.decision, person=asking_person(request))
         except ThreadError as exc:
@@ -709,7 +715,7 @@ def _register_thread_inbox_routes(
         request: Request, item_id: str, body: ThreadInboxAssignBody
     ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        root = _root()
+        root = await _root()
         try:
             await threads.assign_inbox(root, item_id, body.owners, person=asking_person(request))
         except ThreadError as exc:
@@ -719,7 +725,7 @@ def _register_thread_inbox_routes(
     @app.post("/workspace/super/threads/inbox/{item_id}/fix")
     async def super_thread_inbox_fix(request: Request, item_id: str) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        root = _root()
+        root = await _root()
         try:
             thread = await threads.fix_inbox(root, item_id)
         except ThreadError as exc:
@@ -732,7 +738,7 @@ def _register_thread_inbox_routes(
     ) -> dict[str, Any]:
         """Allow or decline a running thread's request to reach named hosts (ADR-055)."""
         auth.authenticate_http(request, require_csrf=True)
-        root = _root()
+        root = await _root()
         try:
             thread = await threads.answer_host_request(
                 root, thread_id, allow=body.allow, request_id=body.request_id
@@ -753,7 +759,7 @@ def _register_thread_message_routes(
         request: Request, thread_id: str, body: ThreadMessageBody
     ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        root = thread_root(workspace.require().root)
+        root = await _thread_root(workspace)
         try:
             item = await threads.withdraw_message(root, thread_id, body.text)
         except ThreadError as exc:
@@ -767,28 +773,27 @@ def _register_kept_work_routes(
     workspace: WorkspaceHolder,
     threads: ThreadService,
 ) -> None:
-    def _root() -> Path:
-        # A folder that is not a git repository uses its private git copy for threads.
-        return thread_root(workspace.require().root)
+    async def _root() -> Path:
+        return await _thread_root(workspace)
 
     async def _act(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
         try:
             item = await call
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-        return {"thread": item, **await asyncio.to_thread(threads.snapshot, _root())}
+        return {"thread": item, **await asyncio.to_thread(threads.snapshot, await _root())}
 
     @app.post("/workspace/super/threads/{thread_id}/earlier-result")
     async def super_thread_earlier_result(request: Request, thread_id: str) -> dict[str, Any]:
         """Go back to the finished work a failed rerun would have replaced."""
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(threads.use_earlier_result(_root(), thread_id))
+        return await _act(threads.use_earlier_result(await _root(), thread_id))
 
     @app.post("/workspace/super/threads/{thread_id}/recheck")
     async def super_thread_recheck(request: Request, thread_id: str) -> dict[str, Any]:
         """Run only the failed check again, on the change the thread kept."""
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(threads.recheck_thread(_root(), thread_id))
+        return await _act(threads.recheck_thread(await _root(), thread_id))
 
 
 def _register_thread_action_routes(
@@ -799,28 +804,27 @@ def _register_thread_action_routes(
 ) -> None:
     _register_thread_pr_routes(app, auth, workspace, threads)
 
-    def _root() -> Path:
-        # A folder that is not a git repository uses its private git copy for threads.
-        return thread_root(workspace.require().root)
+    async def _root() -> Path:
+        return await _thread_root(workspace)
 
     async def _act(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
         try:
             item = await call
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-        return {"thread": item, **await asyncio.to_thread(threads.snapshot, _root())}
+        return {"thread": item, **await asyncio.to_thread(threads.snapshot, await _root())}
 
     @app.post("/workspace/super/threads/{thread_id}/message")
     async def super_thread_message(
         request: Request, thread_id: str, body: ThreadMessageBody
     ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(threads.message_thread(_root(), thread_id, body.text, by_user=True))
+        return await _act(threads.message_thread(await _root(), thread_id, body.text, by_user=True))
 
     @app.post("/workspace/super/threads/{thread_id}/approve")
     async def super_thread_approve(request: Request, thread_id: str) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(threads.approve_thread(_root(), thread_id))
+        return await _act(threads.approve_thread(await _root(), thread_id))
 
     @app.post("/workspace/super/threads/{thread_id}/retry")
     async def super_thread_retry(
@@ -829,17 +833,17 @@ def _register_thread_action_routes(
         auth.authenticate_http(request, require_csrf=True)
         model = body.model if body else None
         fresh = body.fresh if body else False
-        return await _act(threads.retry_thread(_root(), thread_id, model=model, fresh=fresh))
+        return await _act(threads.retry_thread(await _root(), thread_id, model=model, fresh=fresh))
 
     @app.post("/workspace/super/threads/{thread_id}/cancel")
     async def super_thread_cancel(request: Request, thread_id: str) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(threads.cancel_thread(_root(), thread_id))
+        return await _act(threads.cancel_thread(await _root(), thread_id))
 
     @app.post("/workspace/super/threads/{thread_id}/integrate")
     async def super_thread_integrate(request: Request, thread_id: str) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(threads.integrate_thread(_root(), thread_id))
+        return await _act(threads.integrate_thread(await _root(), thread_id))
 
 
 def _register_thread_pr_routes(
@@ -848,22 +852,22 @@ def _register_thread_pr_routes(
     workspace: WorkspaceHolder,
     threads: ThreadService,
 ) -> None:
-    def _root() -> Path:
-        return thread_root(workspace.require().root)
+    async def _root() -> Path:
+        return await _thread_root(workspace)
 
     async def _act(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
         try:
             item = await call
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-        return {"thread": item, **await asyncio.to_thread(threads.snapshot, _root())}
+        return {"thread": item, **await asyncio.to_thread(threads.snapshot, await _root())}
 
     @app.get("/workspace/super/threads/{thread_id}/pull-request")
     async def super_thread_pull_request_text(request: Request, thread_id: str) -> dict[str, str]:
         """What the pull request would say, for the user to read and change first."""
         auth.authenticate_http(request)
         try:
-            text = await threads.pull_request_text(_root(), thread_id)
+            text = await threads.pull_request_text(await _root(), thread_id)
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
         return {"title": text.title, "body": text.body}
@@ -874,7 +878,7 @@ def _register_thread_pr_routes(
     ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         text = PullRequestText(title=body.title, body=body.body) if body else None
-        return await _act(threads.open_thread_pr(_root(), thread_id, text=text))
+        return await _act(threads.open_thread_pr(await _root(), thread_id, text=text))
 
     @app.post("/workspace/super/threads/{thread_id}/pull-request/sign-in")
     async def super_thread_sign_in(
@@ -886,7 +890,7 @@ def _register_thread_pr_routes(
             raise HTTPException(status_code=400, detail="Choose a token or the GitHub CLI.")
         source: Literal["token", "gh"] = "gh" if body.source == "gh" else "token"
         return await _act(
-            threads.sign_in_and_open_pr(_root(), thread_id, source=source, token=body.token)
+            threads.sign_in_and_open_pr(await _root(), thread_id, source=source, token=body.token)
         )
 
 

@@ -114,6 +114,10 @@ class SandboxSettings(BaseModel):
     """``auto`` (native sandbox, else Docker), ``native``, ``bwrap``, ``seatbelt``,
     ``docker`` (ADR-039) or ``remote`` (ADR-047; never chosen by ``auto``)."""
     image: str = DEFAULT_SANDBOX_IMAGE
+    launcher: Literal["bwrap", "forge"] = "bwrap"
+    """What starts each command of the Linux OS sandbox: ``bwrap`` (bubblewrap), or
+    ``forge`` for the ``forge-sandbox`` binary (experimental, RFC-016). ``forge``
+    falls back to bubblewrap when the binary is missing or cannot run here."""
     runtime: str = ""
     """Docker container runtime: empty for Docker's default, ``runsc`` for gVisor (#295).
     Setting it selects the Docker backend and fails closed when the runtime is missing."""
@@ -979,6 +983,7 @@ PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
         {
             "backend",
             "runtime",
+            "launcher",
             "image_registry",
             "extra_ro_binds",
             "network_enabled",
