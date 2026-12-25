@@ -126,6 +126,7 @@ The list names 20 paths, the shallowest first, counts the rest, and names a scri
 - Nothing is protected until you name it. A pattern that matches no file is not reported, so check the spelling.
 - Protected paths see that a file changed, not whether the change weakened it.
 - The original tests cannot show a new file, or changed test runner settings, that turn tests off. Protect those paths.
+- No guard catches every case: a change can still affect how the check runs ([planted checks](../eval/planted-checks-2026-12.md)). Review what a change adds outside the code it was asked to change.
 - A change that renames code and weakens its test in one step is reported as `cannot judge`, not as a failure. The reason names the code, so check that the rename was asked for.
 - The list of new files is a help for the reader, not proof that the check ran every test. It reads names only, and a last dotted part of up to three letters counts as a file extension.
 - Neither guard covers the check of several threads applied together, or the whole-goal check of a swarm. Each thread was checked alone before.
@@ -139,7 +140,7 @@ pytest tests/unit/test_check_integrity.py tests/unit/test_original_tests.py test
 python -m agent_forge.eval --suite smoke --assert-gates
 ```
 
-The second command runs three scripted agents that pass by weakening a test. The gate fails unless each ends as `check_tampered`.
+The second command runs three scripted agents that pass by weakening a test. The gate fails unless each ends as `check_tampered`. To see which guard catches which trick, run `python -m agent_forge.eval.planted_checks`. It runs 12 scripted changes under each guard and prints a table ([results](../eval/planted-checks-2026-12.md)).
 
 ## Related
 
