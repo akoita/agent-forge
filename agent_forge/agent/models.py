@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.agent.refusals import Refusals
 from agent_forge.token_budget import (
     DEFAULT_RUN_STEPS,
     DEFAULT_RUN_TOKENS,
@@ -131,6 +132,8 @@ class AgentRun:
     contract_evaluation: ContractEvaluation | None = None
     context_stats: dict[str, Any] = field(default_factory=dict)
     task_images: list[ImageContent] = field(default_factory=list)
+    #: Actions refused in this run; not a constructor argument.
+    refusals: Refusals = field(default_factory=Refusals, init=False)
 
 
 def _zero_usage() -> TokenUsage:

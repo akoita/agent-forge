@@ -74,6 +74,18 @@ def _is_newest_instruction(ticket: Ticket, note: str) -> bool:
     return bool(given) and (note == given[-1] or note in given[-1].splitlines())
 
 
+def _leave_to_the_user(ticket: Ticket, *, by_user: bool) -> None:
+    """Refuse a restart, except by the user, of a thread stopped for refused actions.
+
+    A new run starts a new count.
+    """
+    if not by_user and ticket.metadata.get("stopped_on_refusals"):
+        raise ThreadError(
+            "That thread stopped because its actions were refused. Only the user "
+            "can continue it: tell them what was refused."
+        )
+
+
 class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMixin):
     """Steer running Super-Agent threads: message, retry, approve and cancel."""
 
@@ -113,6 +125,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
             return self._queue_message(ticket, note)
 
         if ticket.state in (TicketState.FAILED, TicketState.CANCELLED):
+            _leave_to_the_user(ticket, by_user=by_user)
             return await self._continue_ended(root, ticket, note)
 
         saved = self._save_for_later(ledger, ticket, note, by_user=by_user)

@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.agent.approvals import ApprovalGate
+from agent_forge.agent.approvals import ApprovalDecision, ApprovalGate
 from agent_forge.agent.budget import StopRequested, await_unless_stopped
 from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
 from agent_forge.agent.hooks import (
@@ -24,6 +24,7 @@ from agent_forge.agent.journal import (
 )
 from agent_forge.agent.models import AgentRun, ToolInvocation
 from agent_forge.agent.private_details import screen_outgoing
+from agent_forge.agent.refusals import COUNTED_DECIDERS, LAST_CHANCE_NOTE
 from agent_forge.agent.stopped_call import stopped_result, was_stopped
 from agent_forge.agent.tool_progress import ToolProgress, report_progress
 from agent_forge.llm.base import Message, Role, ToolCall
@@ -562,27 +563,65 @@ async def _check_approval(
             "iteration": run.iterations,
         },
     )
+    note = _count_decision(run, request.category, decision)
     if decision.approved:
         journal_allowed_change(journal, request, decision, run.iterations)
         return arguments
 
-    denial_msg = f"Approval denied ({request.category}): {request.reason}" + (
-        f" — {decision.reason}" if decision.reason else ""
+    await _record_denial(
+        run,
+        tool_call,
+        request.category,
+        request.reason + (f" — {decision.reason}" if decision.reason else "") + note,
+        decided_by=decision.decided_by,
+        idempotency_key=idempotency_key,
+        side_effecting=side_effecting,
+        journal=journal,
+        event_bus=event_bus,
     )
-    denied_result = ToolResult(
-        output="",
-        error=denial_msg,
-        exit_code=1,
-        metadata={
-            "approval_denied": True,
-            "category": request.category,
-            "decided_by": decision.decided_by,
-        },
-    )
+    return None
+
+
+def _count_decision(run: AgentRun, category: str, decision: ApprovalDecision) -> str:
+    """Count the decision toward the refusal limit.
+
+    Returns:
+        What to add to a denial that leaves one refusal before the run ends.
+    """
+    if decision.approved:
+        if decision.decided_by == "human" and not decision.by_rule:
+            run.refusals.approved()
+        return ""
+    if decision.decided_by not in COUNTED_DECIDERS:
+        return ""
+    run.refusals.refused(category, step=run.iterations)
+    return f" {LAST_CHANCE_NOTE}" if run.refusals.last_chance() else ""
+
+
+async def _record_denial(
+    run: AgentRun,
+    tool_call: ToolCall,
+    category: str,
+    why: str,
+    *,
+    decided_by: str,
+    idempotency_key: str,
+    side_effecting: bool,
+    journal: RunJournal,
+    event_bus: EventBus | None,
+) -> None:
+    """Record a refused call as the tool's result, which the model reads as an error."""
+    from agent_forge.tools.base import ToolResult
+
     await _record_tool_outcome(
         run,
         tool_call,
-        denied_result,
+        ToolResult(
+            output="",
+            error=f"Approval denied ({category}): {why}",
+            exit_code=1,
+            metadata={"approval_denied": True, "category": category, "decided_by": decided_by},
+        ),
         idempotency_key=idempotency_key,
         side_effecting=side_effecting,
         reused=False,
@@ -590,7 +629,6 @@ async def _check_approval(
         journal=journal,
         event_bus=event_bus,
     )
-    return None
 
 
 def _journal_hook_decisions(

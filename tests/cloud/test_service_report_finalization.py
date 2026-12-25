@@ -451,3 +451,15 @@ def test_a_run_over_its_cost_limit_is_not_retryable(
         _make_service(tmp_path)._raise_if_agent_failed(record, run)
     assert record.error is not None
     assert record.error.retryable is retryable
+
+
+def test_a_run_stopped_for_refused_actions_is_not_retryable(tmp_path: Path) -> None:
+    record = _make_record(tmp_path)
+    run = AgentRun(task="t", repo_path=str(tmp_path), config=AgentConfig())
+    for step in range(3):
+        run.refusals.refused("git_push", step=step)
+    run.state, run.error = RunState.TIMEOUT, run.refusals.stop_reason()
+    with pytest.raises(RuntimeError, match="refused actions"):
+        _make_service(tmp_path)._raise_if_agent_failed(record, run)
+    assert record.error is not None
+    assert record.error.retryable is False

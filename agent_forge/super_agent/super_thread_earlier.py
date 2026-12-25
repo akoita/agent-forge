@@ -59,6 +59,7 @@ _FAILED_RUN_CLEARED: dict[str, Any] = {
     CHECK_FAILED_KEY: "",
     CHECK_OUTPUT_KEY: "",
     "stopped_on_limit": False,
+    "stopped_on_refusals": False,
     "partial_commit": "",
     REPLACED_BRANCH_KEY: "",
     EARLIER_RESULT_KEY: {},

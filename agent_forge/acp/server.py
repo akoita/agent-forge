@@ -113,6 +113,7 @@ from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.cut_turn import begin_turn, end_turn
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.private_details import to_client
+from agent_forge.agent.refusals import refusal_stop
 from agent_forge.agent.session import SessionStore
 from agent_forge.agent.session_plan import (
     SessionPlanBoard,
@@ -204,6 +205,34 @@ __all__ = [
     "AsyncLineWriter",
     "RunExecutor",
 ]
+
+
+def _turn_error(
+    run: AgentRun, entries: list[Any], journal: Any, stream_state: dict[str, Any]
+) -> dict[str, Any] | None:
+    """The error card of a turn that failed or was stopped for refused actions."""
+    if run.state != RunState.FAILED:
+        refused = refusal_stop(run)
+        return describe_error(refused, run_id=run.id).to_meta() if refused else None
+    failed_seq = next(
+        (
+            e.seq
+            for e in reversed(entries)
+            if e.kind == "state_transition" and e.data.get("to_state") == "failed"
+        ),
+        None,
+    )
+    link = (
+        {"path": str(journal.path), "seq": failed_seq}
+        if journal is not None and failed_seq is not None
+        else None
+    )
+    return describe_error(
+        run.error or "The run failed.",
+        error_type=str(stream_state.get("error_type") or ""),
+        run_id=run.id,
+        journal=link,
+    ).to_meta()
 
 
 class ACPServer(
@@ -638,26 +667,8 @@ class ACPServer(
         if protected:
             # Git hooks, git config or editor tasks changed: they can run on the host.
             meta["protectedChanges"] = protected
-        if run.state == RunState.FAILED:
-            failed_seq = next(
-                (
-                    e.seq
-                    for e in reversed(entries)
-                    if e.kind == "state_transition" and e.data.get("to_state") == "failed"
-                ),
-                None,
-            )
-            link = (
-                {"path": str(journal.path), "seq": failed_seq}
-                if journal is not None and failed_seq is not None
-                else None
-            )
-            meta["error"] = describe_error(
-                run.error or "The run failed.",
-                error_type=str(stream_state.get("error_type") or ""),
-                run_id=run.id,
-                journal=link,
-            ).to_meta()
+        if error := _turn_error(run, entries, journal, stream_state):
+            meta["error"] = error
         return {"agentForge": meta} if meta else {}
 
     def _plan_checks(self, entries: list[Any], session: ACPSession) -> list[dict[str, Any]]:

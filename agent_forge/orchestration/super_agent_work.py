@@ -22,6 +22,7 @@ from agent_forge.agent.cut_turn import begin_turn, end_turn
 from agent_forge.agent.frozen_spec import write_frozen_files
 from agent_forge.agent.models import AgentConfig, RunState
 from agent_forge.agent.prompts import build_system_prompt
+from agent_forge.agent.refusals import refusal_stop
 from agent_forge.agent.session import DevSession, SessionStore
 from agent_forge.agent.subagent import (
     _collect_modified_files,
@@ -594,6 +595,7 @@ class SubagentTicketWorker:
                 # A token, cost, time or step limit stopped a healthy run: its work is kept.
                 metadata={
                     "stopped_on_limit": run.state in (RunState.TIMEOUT, RunState.PAUSED),
+                    "stopped_on_refusals": bool(refusal_stop(run)),
                     "budget_tokens": run.total_tokens.budget_tokens,
                     "prompt_tokens": run.total_tokens.prompt_tokens,
                     "completion_tokens": run.total_tokens.completion_tokens,
