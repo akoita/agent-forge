@@ -92,6 +92,8 @@ python -m pytest tests/unit/test_incident_intake.py
 
 The last test runs a fixture incident end to end with real Git: a first attempt that edits an existing test is sent back, and the second lands the test and the fix in one merge.
 
+A thread that is retried or continued from an earlier attempt's work is measured from the code that attempt began from. So a test the earlier attempt wrote still counts as new. `test_an_incident_thread_continued_from_kept_work_still_counts_its_test` shows it.
+
 ## Limits
 
 - **Any failure of the middle run counts**, also a new test that cannot load. Read the new tests named at the start of the result.
