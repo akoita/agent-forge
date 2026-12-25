@@ -191,6 +191,75 @@ async def _execute_parallel_read_only_batch(
         await _emit_checkpoint(run, on_checkpoint, event_bus, journal=journal)
 
 
+async def _run_or_skip(
+    run: AgentRun,
+    tools: ToolRegistry,
+    sandbox: Sandbox,
+    tool_call: ToolCall,
+    *,
+    idempotency_key: str,
+    journal: RunJournal,
+    event_bus: EventBus | None,
+    approval_gate: ApprovalGate | None,
+    completed_results_by_key: dict[str, ToolResult],
+    cancellation_token: CancellationToken | None,
+    guard: ProtectedFilesGuard | None,
+) -> None:
+    """Run *tool_call*, unless the turn is already stopping for its refusals.
+
+    A skipped call still gets an answer, so that the conversation can go on.
+    """
+    from agent_forge.tools.base import ToolResult
+
+    reason = run.refusals.stop_reason()
+    if not reason:
+        await _execute_tool_call(
+            run,
+            tools,
+            sandbox,
+            tool_call,
+            idempotency_key=idempotency_key,
+            journal=journal,
+            event_bus=event_bus,
+            approval_gate=approval_gate,
+            completed_results_by_key=completed_results_by_key,
+            cancellation_token=cancellation_token,
+            guard=guard,
+        )
+        return
+    call = {"tool_call_id": tool_call.id, "tool_name": tool_call.name}
+    arguments = dict(tool_call.arguments)
+    await _emit(
+        event_bus,
+        EventType.TOOL_CALLED,
+        run.id,
+        {**call, "arguments": arguments, "iteration": run.iterations},
+    )
+    journal.append(
+        "action_requested",
+        {
+            **call,
+            "idempotency_key": idempotency_key,
+            "arguments": arguments,
+            "side_effecting": False,
+        },
+        iteration=run.iterations,
+    )
+    skipped = ToolResult(output="", error=f"Not run. {reason}", exit_code=1)
+    await _record_tool_outcome(
+        run,
+        tool_call,
+        skipped,
+        idempotency_key=idempotency_key,
+        side_effecting=False,
+        reused=False,
+        timestamp=datetime.now(UTC),
+        journal=journal,
+        event_bus=event_bus,
+    )
+    completed_results_by_key[idempotency_key] = skipped
+
+
 async def _execute_tool_batch(
     run: AgentRun,
     tools: ToolRegistry,
@@ -280,7 +349,7 @@ async def _execute_tool_batch(
             await _emit_checkpoint(run, on_checkpoint, event_bus, journal=journal)
             continue
 
-        await _execute_tool_call(
+        await _run_or_skip(
             run,
             tools,
             sandbox,

@@ -295,3 +295,46 @@ def test_a_subagents_stop_is_described_as_a_stop_for_refusals() -> None:
 
     assert info.title == "Stopped after refused actions"
     assert info.actions == []
+
+
+@pytest.mark.asyncio
+async def test_later_calls_of_the_same_step_do_not_run_after_the_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "agent_forge.agent.core.save_run", lambda run: save_run(run, base_dir=tmp_path)
+    )
+    monkeypatch.setattr(
+        "agent_forge.observability.cost.save_summary", lambda *_: tmp_path / "summary.json"
+    )
+    shell_tool = AsyncMock()
+    shell_tool.execute.return_value = ToolResult(output="ok", exit_code=0)
+    sandbox = AsyncMock()
+    sandbox.is_alive.return_value = True
+    llm = AsyncMock()
+    llm.complete.return_value = LLMResponse(
+        content="",
+        tool_calls=[
+            ToolCall(id=f"c{i}", name="run_shell", arguments={"command": command})
+            for i, command in enumerate(["rm a", "rm b", "rm c", "ls"])
+        ],
+        usage=TokenUsage(1, 1, 2),
+        finish_reason="tool_calls",
+    )
+    run = AgentRun(task="Clean up", repo_path=str(tmp_path), config=AgentConfig())
+    # Each call is its own refused step only across steps, so count two first.
+    run.refusals.refused("file_deletion", step=-2)
+    run.refusals.refused("file_deletion", step=-1)
+
+    run = await react_loop(
+        run,
+        llm,
+        _build_shell_registry(shell_tool),
+        sandbox,
+        approval_gate=ApprovalGate(mode="deny"),
+    )
+
+    shell_tool.execute.assert_not_called()
+    answers = {m.tool_call_id: m.content for m in run.messages if m.role == Role.TOOL}
+    assert set(answers) == {"c0", "c1", "c2", "c3"}
+    assert "Not run. Stopped after 3 refused actions" in answers["c3"]
