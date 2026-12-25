@@ -72,8 +72,8 @@ def temp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def root(tmp_path: Path) -> Path:
     """The private copy of a folder that holds two repositories, one inside the other."""
     folder = tmp_path / "work"
-    _repository(folder / "api", "api\n")
-    _repository(folder / "api" / "vendor" / "lib", "lib\n")
+    _repository(folder / "shop", "shop\n")
+    _repository(folder / "shop" / "vendor" / "lib", "lib\n")
     (folder / "notes.txt").write_text("notes\n")
     copy = thread_root(folder, base=tmp_path / "copies")
     refresh_copy(copy)
@@ -91,31 +91,31 @@ class TestRecord:
     def test_the_copy_says_which_folders_are_repositories(self, root: Path) -> None:
         notes = copy_notes(root)
         assert notes is not None
-        assert notes.repositories == ["api", "api/vendor/lib"]
-        assert repositories_in(root) == ("api", "api/vendor/lib")
+        assert notes.repositories == ["shop", "shop/vendor/lib"]
+        assert repositories_in(root) == ("shop", "shop/vendor/lib")
         assert not list(root.rglob("*/.git"))
 
     def test_the_record_survives_a_restart_and_lies_outside_the_copy(
         self, root: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(shadow_repo, "_NOTES", {})
-        assert repositories_in(root) == ("api", "api/vendor/lib")
+        assert repositories_in(root) == ("shop", "shop/vendor/lib")
         assert not [path for path in root.rglob("*") if "repositories.json" in path.name]
 
     def test_it_follows_the_users_folder(self, root: Path, tmp_path: Path) -> None:
-        marker = tmp_path / "work" / "api" / "vendor" / "lib" / ".git"
+        marker = tmp_path / "work" / "shop" / "vendor" / "lib" / ".git"
         marker.rename(tmp_path / "elsewhere")
         refresh_copy(root)
-        assert repositories_in(root) == ("api",)
+        assert repositories_in(root) == ("shop",)
 
     def test_a_linked_worktree_counts_and_a_link_does_not(self, root: Path, tmp_path: Path) -> None:
         folder = tmp_path / "work"
-        _git(folder / "api", "worktree", "add", "-q", str(folder / "feature"))
+        _git(folder / "shop", "worktree", "add", "-q", str(folder / "trial"))
         (folder / "linked").mkdir()
-        (folder / "linked" / ".git").symlink_to(folder / "api" / ".git")
+        (folder / "linked" / ".git").symlink_to(folder / "shop" / ".git")
         (folder / "empty" / ".git").mkdir(parents=True)
         refresh_copy(root)
-        assert repositories_in(root) == ("api", "api/vendor/lib", "feature")
+        assert repositories_in(root) == ("shop", "shop/vendor/lib", "trial")
 
     def test_only_a_private_copy_has_a_record(self, tmp_path: Path) -> None:
         project = tmp_path / "project"
@@ -134,10 +134,10 @@ class TestFolders:
         self, root: Path, worktree: Path, temp: Path
     ) -> None:
         # What a worktree holds never reaches the objects.
-        (worktree / "api" / "app.txt").write_text("changed\n")
+        (worktree / "shop" / "app.txt").write_text("changed\n")
         async with inner_git(root, "HEAD", worktree, _BWRAP) as config:
-            assert list(config.git_folders) == ["api", "api/vendor/lib"]
-            for name, text in (("api", "api"), ("api/vendor/lib", "lib")):
+            assert list(config.git_folders) == ["shop", "shop/vendor/lib"]
+            for name, text in (("shop", "shop"), ("shop/vendor/lib", "lib")):
                 git_dir = config.git_folders[name]
                 assert _git(root, f"--git-dir={git_dir}", "show", "main:app.txt") == text
                 assert _git(root, f"--git-dir={git_dir}", "rev-list", "--all", "--count") == "1"
@@ -147,13 +147,13 @@ class TestFolders:
                 _git(root, f"--git-dir={git_dir}", "fsck", "--strict")
             changed = _git(
                 worktree,
-                f"--git-dir={config.git_folders['api']}",
-                "--work-tree=api",
+                f"--git-dir={config.git_folders['shop']}",
+                "--work-tree=shop",
                 "status",
                 "-s",
             )
             assert changed == "M app.txt"
-            holder = Path(config.git_folders["api"]).parents[1]
+            holder = Path(config.git_folders["shop"]).parents[1]
             assert holder.parent == temp
             assert stat.S_IMODE(holder.stat().st_mode) == 0o700
         assert list(temp.iterdir()) == []
@@ -172,7 +172,7 @@ class TestFolders:
     ) -> None:
         async with inner_git(root, "HEAD", worktree, _BWRAP) as config:
             assert len(ready_git_folders(str(worktree), config.git_folders)) == 2
-            assert (worktree / "api" / ".git").is_dir()
+            assert (worktree / "shop" / ".git").is_dir()
         assert not list(worktree.rglob("*/.git"))
         assert _git(worktree, "status", "--porcelain") == ""
 
@@ -192,7 +192,7 @@ class TestFolders:
     ) -> None:
         monkeypatch.setattr(module, "MAX_REPOSITORIES", 1)
         async with inner_git(root, "HEAD", worktree, _BWRAP) as config:
-            assert list(config.git_folders) == ["api"]
+            assert list(config.git_folders) == ["shop"]
 
     @pytest.mark.parametrize("backend", ["seatbelt", "remote"])
     async def test_a_backend_without_mounts_gets_none(
@@ -260,7 +260,7 @@ class TestFolders:
         outside.mkdir()
         (outside / "keep.txt").write_text("keep")
         async with inner_git(root, "HEAD", worktree, _BWRAP) as config:
-            (Path(config.git_folders["api"]) / "link").symlink_to(outside)
+            (Path(config.git_folders["shop"]) / "link").symlink_to(outside)
         assert (outside / "keep.txt").read_text() == "keep"
         assert list(temp.iterdir()) == []
 
@@ -277,7 +277,7 @@ class _Sandbox:
         assert len(ready_git_folders(os.path.realpath(repo_path), config.git_folders)) == 2
 
     async def exec(self, command: str, **_options: object) -> ExecResult:
-        folder = Path(self._config.git_folders["api"])
+        folder = Path(self._config.git_folders["shop"])
         assert not (folder / "written").exists()
         (folder / "written").write_text(command)
         return ExecResult(0, "", "")
@@ -321,7 +321,7 @@ class TestTickets:
             approval_gate=ApprovalGate(mode="auto"),
         )
         assert (await worker(context)).success
-        assert "of their own: api, api/vendor/lib." in prompts[0]
+        assert "of their own: shop, shop/vendor/lib." in prompts[0]
         checked = await verify_patch_independently(
             repo_root=root,
             base_revision=context.base_revision,
@@ -444,7 +444,7 @@ class TestMountPoints:
 
 class TestNote:
     def test_it_says_what_git_shows(self, root: Path) -> None:
-        note = describe_repositories(root, ["api"])
-        assert "of their own: api." in note
-        assert "no git data in your sandbox: api/vendor/lib." in note
+        note = describe_repositories(root, ["shop"])
+        assert "of their own: shop." in note
+        assert "no git data in your sandbox: shop/vendor/lib." in note
         assert describe_repositories(None, []) == ""
