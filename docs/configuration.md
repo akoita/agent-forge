@@ -361,6 +361,10 @@ export AGENT_FORGE_SERVICE_AUTH_ENABLED=true
 export AGENT_FORGE_SERVICE_PORT=8000
 ```
 
+### Experimental: the Rust sandbox launcher
+
+`AGENT_FORGE_FORGE_SANDBOX` is the path of the `forge-sandbox` binary (RFC-016, [#907](https://github.com/akoita/agent-forge/pull/907)). Only the sandbox evals use it today: `--backend forge` in the containment eval and `--right forge` in the differential eval. Sessions always use bubblewrap on Linux. Without the variable, the evals look for `forge-sandbox` on `PATH`.
+
 ### Log output
 
 CLI commands write runtime logs to stderr. Interactive commands such as `run`, `chat` and `status` show only warnings and errors, so results stay readable. `agent-forge serve` uses `logging.level`.

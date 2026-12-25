@@ -1,0 +1,381 @@
+{
+  "schema_version": "agent-forge-chain-vectors-v1",
+  "cases": [
+    {
+      "name": "complete",
+      "description": "A run, its spec, one approval and one record.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": true,
+      "expected_reason": "verified",
+      "expected_link": "",
+      "folder": "chains/complete"
+    },
+    {
+      "name": "run-only",
+      "description": "A run without a spec, approvals or records.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "verified",
+      "expected_link": "",
+      "folder": "chains/run-only"
+    },
+    {
+      "name": "no-chain-file",
+      "description": "No chain file.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_missing",
+      "expected_link": "chain",
+      "folder": "chains/no-chain-file"
+    },
+    {
+      "name": "chain-wrong-key",
+      "description": "The chain is signed by a key the verifier does not trust.",
+      "keys": [
+        "keys/stranger.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "chain_invalid",
+      "expected_link": "chain",
+      "folder": "chains/chain-wrong-key"
+    },
+    {
+      "name": "chain-is-a-run-report",
+      "description": "The chain file holds a signed run report, not a chain.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "chain_invalid",
+      "expected_link": "chain",
+      "folder": "chains/chain-is-a-run-report"
+    },
+    {
+      "name": "two-runs",
+      "description": "A chain lists two runs.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "chain_invalid",
+      "expected_link": "chain",
+      "folder": "chains/two-runs"
+    },
+    {
+      "name": "run-changed",
+      "description": "The run file was edited after the chain was signed.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_changed",
+      "expected_link": "run",
+      "folder": "chains/run-changed"
+    },
+    {
+      "name": "run-missing",
+      "description": "The run file is not in the folder.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_missing",
+      "expected_link": "run",
+      "folder": "chains/run-missing"
+    },
+    {
+      "name": "spec-changed",
+      "description": "The spec file was edited after the chain was signed.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_changed",
+      "expected_link": "spec",
+      "folder": "chains/spec-changed"
+    },
+    {
+      "name": "spec-missing",
+      "description": "The spec file is not in the folder.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_missing",
+      "expected_link": "spec",
+      "folder": "chains/spec-missing"
+    },
+    {
+      "name": "approval-changed",
+      "description": "The approval file was edited after the chain was signed.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_changed",
+      "expected_link": "approval:1",
+      "folder": "chains/approval-changed"
+    },
+    {
+      "name": "approval-missing",
+      "description": "The approval file is not in the folder.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_missing",
+      "expected_link": "approval:1",
+      "folder": "chains/approval-missing"
+    },
+    {
+      "name": "record-changed",
+      "description": "The record file was edited after the chain was signed.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_changed",
+      "expected_link": "record:1",
+      "folder": "chains/record-changed"
+    },
+    {
+      "name": "record-missing",
+      "description": "The record file is not in the folder.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_missing",
+      "expected_link": "record:1",
+      "folder": "chains/record-missing"
+    },
+    {
+      "name": "run-untrusted-key",
+      "description": "The run report is signed by a key the verifier does not trust.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_invalid",
+      "expected_link": "run",
+      "folder": "chains/run-untrusted-key"
+    },
+    {
+      "name": "run-subjects-differ",
+      "description": "The chain's subjects are not the run's subjects.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_mismatch",
+      "expected_link": "run",
+      "folder": "chains/run-subjects-differ"
+    },
+    {
+      "name": "run-spec-digest-differs",
+      "description": "The chain records another spec digest for the run than its report holds.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_mismatch",
+      "expected_link": "run",
+      "folder": "chains/run-spec-digest-differs"
+    },
+    {
+      "name": "spec-swapped",
+      "description": "Another approved spec, re-signed into the chain; the run did not use it.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_mismatch",
+      "expected_link": "spec",
+      "folder": "chains/spec-swapped"
+    },
+    {
+      "name": "spec-edited-and-resigned",
+      "description": "The spec's goal was edited and the chain re-signed; its digest gives it away.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_mismatch",
+      "expected_link": "spec",
+      "folder": "chains/spec-edited-and-resigned"
+    },
+    {
+      "name": "spec-link-dropped",
+      "description": "The run used a spec, and the chain no longer lists it.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_missing",
+      "expected_link": "spec",
+      "folder": "chains/spec-link-dropped"
+    },
+    {
+      "name": "approver-untrusted",
+      "description": "The approval is signed by a key the verifier does not trust as an approver.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/stranger.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_invalid",
+      "expected_link": "approval:1",
+      "folder": "chains/approver-untrusted"
+    },
+    {
+      "name": "no-approver-keys",
+      "description": "The chain holds an approval and the verifier trusts no approver.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [],
+      "require_approval": false,
+      "expected_reason": "link_invalid",
+      "expected_link": "approval:1",
+      "folder": "chains/no-approver-keys"
+    },
+    {
+      "name": "approval-of-another-run",
+      "description": "A valid approval, of another run.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_mismatch",
+      "expected_link": "approval:1",
+      "folder": "chains/approval-of-another-run"
+    },
+    {
+      "name": "approval-is-a-run-report",
+      "description": "An approver signed a run report, not an approval.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "link_invalid",
+      "expected_link": "approval:1",
+      "folder": "chains/approval-is-a-run-report"
+    },
+    {
+      "name": "rejected",
+      "description": "A chain that records a rejection.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": false,
+      "expected_reason": "verified",
+      "expected_link": "",
+      "folder": "chains/rejected"
+    },
+    {
+      "name": "rejected-approval-required",
+      "description": "An approval is required and the only decision is a rejection.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": true,
+      "expected_reason": "approval_missing",
+      "expected_link": "approval",
+      "folder": "chains/rejected-approval-required"
+    },
+    {
+      "name": "no-approval-required",
+      "description": "An approval is required and the chain has none.",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "approver_keys": [
+        "keys/approver.pub"
+      ],
+      "require_approval": true,
+      "expected_reason": "approval_missing",
+      "expected_link": "approval",
+      "folder": "chains/no-approval-required"
+    }
+  ]
+}
