@@ -4,18 +4,16 @@ from __future__ import annotations
 
 import json
 import os
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
+from agent_forge.host_programs import sandbox_can_write
 from agent_forge.llm.errors import SandboxStartupError
-from agent_forge.sandbox import forge, live_workspaces
+from agent_forge.sandbox import forge, live_workspaces, preflight
 from agent_forge.sandbox.base import SandboxConfig
 from agent_forge.sandbox.bwrap import Launch
 from agent_forge.sandbox.launch_spec import LaunchSpec, Mount
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _binary(tmp_path: Path) -> str:
@@ -49,7 +47,7 @@ async def test_start_refuses_without_the_binary(
 ) -> None:
     monkeypatch.setenv(forge.BINARY_ENV, str(tmp_path / "missing"))
     monkeypatch.setattr("platform.system", lambda: "Linux")
-    with pytest.raises(SandboxStartupError, match="forge-sandbox launcher is not installed"):
+    with pytest.raises(SandboxStartupError, match="forge-sandbox is not installed"):
         await forge.ForgeSandbox().start(str(tmp_path), SandboxConfig(backend="bwrap"))
 
 
@@ -64,6 +62,7 @@ def test_launch_passes_spec_and_seccomp_on_descriptors(
     binary = _binary(tmp_path)
     monkeypatch.setenv(forge.BINARY_ENV, binary)
     sandbox = forge.ForgeSandbox()
+    sandbox._forge_path = forge.forge_sandbox_path()  # start looks it up
     sandbox._seccomp = b"\x06\x00\x00\x00\x00\x00\xff\x7f"
     sandbox._limit_prefix = ["prlimit", "--nproc=256"]
     sandbox._repo_path = str(tmp_path)
@@ -134,6 +133,7 @@ def _sandbox_on(
     """A sandbox on *workspace* whose launches mount it, a system folder and *extra*."""
     monkeypatch.setenv(forge.BINARY_ENV, _binary(workspace.parent))
     sandbox = forge.ForgeSandbox()
+    sandbox._forge_path = forge.forge_sandbox_path()  # start looks it up
     sandbox._seccomp = b"\x06\x00\x00\x00\x00\x00\xff\x7f"
     sandbox._repo_path = str(workspace)
     spec = LaunchSpec(
@@ -393,6 +393,7 @@ def test_a_workspace_inside_another_writable_bind_keeps_its_identity(
     found = workspace.stat()
     monkeypatch.setenv(forge.BINARY_ENV, _binary(tmp_path))
     sandbox = forge.ForgeSandbox()
+    sandbox._forge_path = forge.forge_sandbox_path()  # start looks it up
     sandbox._seccomp = b"\x06\x00\x00\x00\x00\x00\xff\x7f"
     sandbox._repo_path = str(workspace)
     spec = LaunchSpec(
@@ -407,3 +408,75 @@ def test_a_workspace_inside_another_writable_bind_keeps_its_identity(
     monkeypatch.setattr(sandbox, "_launch_spec", lambda _command, **_: spec)
     mounts = _mounts_of(sandbox._prepare_launch("true"))
     assert mounts[1]["source_id"] == [found.st_dev, found.st_ino]
+
+
+def _refused(folder: Path) -> str:
+    """A launcher that leaves a mark when anything runs it."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "forge-sandbox"
+    path.write_text(f"#!/bin/sh\ntouch '{folder.parent / 'ran'}'\n", encoding="utf-8")
+    path.chmod(0o755)
+    return str(path)
+
+
+@pytest.mark.parametrize("source", ["variable", "bundled", "link"])
+def test_a_launcher_in_a_folder_a_sandbox_can_write_is_refused(
+    source: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    binary = _refused(project / "bin")
+    if source == "link":
+        # The link lies in the project and leads out of it: it can be replaced.
+        outside = Path(_refused(tmp_path / "outside"))
+        Path(binary).unlink()
+        Path(binary).symlink_to(outside)
+    if source == "bundled":
+        monkeypatch.delenv(forge.BINARY_ENV, raising=False)
+        monkeypatch.setattr(forge, "BUNDLED_BINARY", Path(binary))
+    else:
+        monkeypatch.setenv(forge.BINARY_ENV, binary)
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    sandbox_can_write(project)
+
+    assert forge.forge_sandbox_path() is None
+    result = preflight.check_forge()
+    assert not result.ok
+    assert "only inside the project" in result.detail
+    assert str(tmp_path) not in result.detail
+    assert not list(tmp_path.rglob("ran"))
+
+
+def test_a_refused_variable_does_not_give_the_bundled_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(forge, "BUNDLED_BINARY", Path(_binary(tmp_path)))
+    monkeypatch.setenv(forge.BINARY_ENV, _refused(tmp_path / "project"))
+    sandbox_can_write(tmp_path / "project")
+    assert forge.forge_sandbox_path() is None
+
+
+@pytest.mark.parametrize("value", ["forge-sandbox", "bin/forge-sandbox", "./forge-sandbox"])
+def test_a_launcher_must_be_named_by_a_full_path(
+    value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _binary(tmp_path)
+    (tmp_path / "bin").mkdir()
+    _binary(tmp_path / "bin")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv(forge.BINARY_ENV, value)
+    assert forge.forge_sandbox_path() is None
+    assert forge.forge_sandbox_missing() == f"{forge.BINARY_ENV} must hold a full path"
+
+
+@pytest.mark.asyncio
+async def test_start_looks_the_launcher_up_with_the_project_on_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    monkeypatch.setenv(forge.BINARY_ENV, _refused(project))
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    sandbox = forge.ForgeSandbox()  # the project is not on record yet
+    with pytest.raises(SandboxStartupError, match="only inside the project"):
+        await sandbox.start(str(project), SandboxConfig(backend="bwrap"))
+    assert not list(tmp_path.rglob("ran"))

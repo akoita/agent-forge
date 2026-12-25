@@ -363,7 +363,7 @@ export AGENT_FORGE_SERVICE_PORT=8000
 
 ### Experimental: the Rust sandbox launcher
 
-Set `launcher = "forge"` under `[sandbox]`, or `AGENT_FORGE_SANDBOX_LAUNCHER=forge`, and `forge-sandbox` starts each command of the Linux OS sandbox ([feature page](features/forge-sandbox.md)). Bubblewrap is the default, and the fallback when the binary is missing or cannot run. `AGENT_FORGE_FORGE_SANDBOX` is the path of the binary; without it, Agent Forge uses the copy in the installed Linux wheel, and never searches `PATH`. The sandbox evals use the same lookup: `--backend forge` in the containment eval and `--right forge` in the differential eval.
+Set `launcher = "forge"` under `[sandbox]`, or `AGENT_FORGE_SANDBOX_LAUNCHER=forge`, and `forge-sandbox` starts each command of the Linux OS sandbox ([feature page](features/forge-sandbox.md)). Bubblewrap is the default, and the fallback when the binary is missing or cannot run. `AGENT_FORGE_FORGE_SANDBOX` is the full path of the binary; without it, Agent Forge uses the copy in the installed Linux wheel, and never searches `PATH`. A binary inside a project is not used. The sandbox evals use the same lookup: `--backend forge` in the containment eval and `--right forge` in the differential eval.
 
 ### Log output
 

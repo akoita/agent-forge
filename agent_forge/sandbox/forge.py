@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from agent_forge.host_programs import find_program
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.sandbox import live_workspaces
 from agent_forge.sandbox.base import ExecResult, linked_worktree_git_dir
@@ -33,7 +34,9 @@ BINARY_ENV: Final = "AGENT_FORGE_FORGE_SANDBOX"
 """Path of the ``forge-sandbox`` binary; otherwise the copy in the installed wheel.
 
 ``PATH`` is never searched: the launcher runs outside the sandbox, so only a
-binary the user named or the package shipped is used."""
+binary the user named or the package shipped is used. Either one is found by
+the same rule as other host programs (:mod:`agent_forge.host_programs`): never
+inside a folder a sandbox can write."""
 
 BUNDLED_BINARY: Final = Path(__file__).parent / "bin" / "forge-sandbox"
 """Where a Linux wheel holds the binary (see ``hatch_build.py``)."""
@@ -58,12 +61,32 @@ def _identity(source: str | None, *, follow_links: bool) -> tuple[int, int]:
     return (found.st_dev, found.st_ino)
 
 
+def _wanted_binary() -> str:
+    """The path named by :data:`BINARY_ENV`, or else the copy in the installed package."""
+    return os.environ.get(BINARY_ENV, "").strip() or str(BUNDLED_BINARY)
+
+
 def forge_sandbox_path() -> str | None:
-    """Where ``forge-sandbox`` is, or ``None`` when it is not installed."""
-    configured = os.environ.get(BINARY_ENV, "").strip()
-    if configured:
-        return configured if os.access(configured, os.X_OK) else None
-    return str(BUNDLED_BINARY) if os.access(BUNDLED_BINARY, os.X_OK) else None
+    """The ``forge-sandbox`` to run, or ``None`` when there is none to trust.
+
+    A named path that is refused is not replaced by the copy in the package.
+    """
+    wanted = _wanted_binary()
+    # A relative value or a bare name would be looked up, which never happens.
+    return find_program(wanted) if os.path.isabs(wanted) else None
+
+
+def forge_sandbox_missing() -> str:
+    """Why :func:`forge_sandbox_path` has nothing, in words that hold no path."""
+    wanted = _wanted_binary()
+    if not os.path.isabs(wanted):
+        return f"{BINARY_ENV} must hold a full path"
+    if os.path.isfile(wanted) and os.access(wanted, os.X_OK):
+        return (
+            "forge-sandbox was found only inside the project, where the agent can write, "
+            "so it is not used"
+        )
+    return "forge-sandbox is not installed"
 
 
 def _memfd(name: str, data: bytes) -> int:
@@ -115,7 +138,8 @@ class ForgeSandbox(BwrapSandbox):
 
     def __init__(self) -> None:
         super().__init__()
-        self._forge_path = forge_sandbox_path()
+        # Looked up at each start, once the project folder is on record.
+        self._forge_path: str | None = None
         self._workspace_id: tuple[int, int] | None = None
 
     async def start(self, repo_path: str, config: SandboxConfig | None = None) -> None:
@@ -223,9 +247,11 @@ class ForgeSandbox(BwrapSandbox):
         return dataclasses.replace(spec, mounts=mounts)
 
     def _check_launcher_tools(self) -> None:
+        """Find the launcher, or refuse to start. Called by ``start``."""
+        self._forge_path = forge_sandbox_path()
         if self._forge_path is None:
             msg = (
-                f"The forge-sandbox launcher is not installed. Set {BINARY_ENV} to its path, "
+                f"{forge_sandbox_missing()}. Set {BINARY_ENV} to a copy outside the project, "
                 "or use the bubblewrap sandbox."
             )
             raise SandboxStartupError(msg)

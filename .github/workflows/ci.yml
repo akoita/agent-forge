@@ -191,18 +191,21 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal && rustup default stable
           cargo build --release --locked
-          echo "AGENT_FORGE_FORGE_SANDBOX=$PWD/target/release/forge-sandbox" >> "$GITHUB_ENV"
+          # Outside the checkout: a binary inside a project is never run.
+          copy=/usr/local/lib/agent-forge/forge-sandbox
+          sudo install -D -o root -g root -m 0755 target/release/forge-sandbox "$copy"
+          echo "AGENT_FORGE_FORGE_SANDBOX=$copy" >> "$GITHUB_ENV"
           if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ]; then
             sudo tee /etc/apparmor.d/forge-sandbox > /dev/null <<PROFILE
           abi <abi/4.0>,
           include <tunables/global>
-          profile forge-sandbox $PWD/target/release/forge-sandbox flags=(unconfined) {
+          profile forge-sandbox $copy flags=(unconfined) {
             userns,
           }
           PROFILE
             sudo systemctl reload apparmor
           fi
-          ./target/release/forge-sandbox check
+          "$copy" check
 
       - name: Run integration tests
         run: make test-integration

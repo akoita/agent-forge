@@ -99,13 +99,13 @@ def check_forge() -> PreflightResult:
     reports what is missing. It replaces ``bwrap`` and ``nsenter`` only, so the
     caller still needs the seccomp filter for this CPU.
     """
-    from agent_forge.sandbox.forge import forge_sandbox_path
+    from agent_forge.sandbox.forge import forge_sandbox_missing, forge_sandbox_path
 
     if platform.system() != "Linux":
         return PreflightResult(False, "forge-sandbox runs on Linux only", "")
     binary = forge_sandbox_path()
     if binary is None:
-        return PreflightResult(False, "forge-sandbox is not installed", "")
+        return PreflightResult(False, forge_sandbox_missing(), "")
     try:
         result = subprocess.run(  # noqa: S603 - fixed argv, no shell
             [binary, "check"],
@@ -114,8 +114,11 @@ def check_forge() -> PreflightResult:
             timeout=_PROBE_TIMEOUT_SECONDS,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return PreflightResult(False, f"forge-sandbox could not start: {exc}", "")
+    except subprocess.TimeoutExpired:
+        return PreflightResult(False, "forge-sandbox could not start: it did not answer", "")
+    except OSError as exc:
+        # The error's own words: the reason is shown to everyone in a session.
+        return PreflightResult(False, f"forge-sandbox could not start: {exc.strerror}", "")
     if result.returncode != 0:
         return PreflightResult(False, _forge_refusal(result.stdout), _forge_hint())
     from agent_forge.sandbox.launch_spec import SPEC_VERSION

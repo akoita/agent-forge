@@ -8,6 +8,7 @@ from typing import Final
 
 import docker
 
+from agent_forge.host_programs import record_current_folder
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
 from agent_forge.sandbox.base import Sandbox, SandboxConfig
@@ -61,6 +62,9 @@ def _linux_sandbox_with_forge() -> Sandbox:
     The choice is made here, once: a sandbox never changes its launcher, and a
     launch that the Rust launcher refuses is not tried again with bubblewrap.
     """
+    # The check runs the launcher before any project is opened here, so a caller
+    # that opened none still has the folder it works in on record.
+    record_current_folder()
     reason = launcher_fallback()
     if reason:
         from agent_forge.sandbox.forge import BubblewrapFallback

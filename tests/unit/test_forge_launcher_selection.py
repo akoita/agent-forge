@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from agent_forge import doctor
+from agent_forge.agent.runner import build_sandbox_config
 from agent_forge.config import PROJECT_HOST_KEYS, ForgeConfig, SandboxSettings
+from agent_forge.host_programs import writable_folders
 from agent_forge.sandbox import factory, forge, preflight
 from agent_forge.sandbox.base import SandboxConfig
 from agent_forge.sandbox.bwrap import BwrapSandbox
@@ -185,3 +187,28 @@ def test_doctor_says_when_the_launcher_setting_has_no_effect(
     assert doctor._check_sandbox(cfg).detail == (
         "seatbelt works; sandbox.launcher = 'forge' has no effect on this sandbox"
     )
+
+
+def test_the_check_never_runs_a_launcher_from_the_current_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A caller of ``create_sandbox`` that opened no project still works in one."""
+    (tmp_path / ".git").mkdir()
+    ran = tmp_path / "ran"
+    binary = tmp_path / "forge-sandbox"
+    binary.write_text(f"#!/bin/sh\ntouch '{ran}'\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setenv(forge.BINARY_ENV, str(binary))
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    monkeypatch.chdir(tmp_path)
+
+    sandbox = factory.create_sandbox(SandboxConfig(backend="bwrap", launcher="forge"))
+
+    assert type(sandbox) is forge.BubblewrapFallback
+    assert "only inside the project" in sandbox.describe()["launcher_fallback"]
+    assert not ran.exists()
+
+
+def test_the_project_is_on_record_once_its_sandbox_settings_are_built(tmp_path: Path) -> None:
+    build_sandbox_config(ForgeConfig(), repo_path=str(tmp_path))
+    assert str(tmp_path.resolve()) in writable_folders()

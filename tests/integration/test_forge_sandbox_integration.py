@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import platform
 import shutil
 from pathlib import Path
@@ -12,7 +13,12 @@ from agent_forge.eval import sandbox_diff as d
 from agent_forge.sandbox import bwrap
 from agent_forge.sandbox.base import SandboxConfig
 from agent_forge.sandbox.bwrap import BwrapSandbox
-from agent_forge.sandbox.forge import ForgeSandbox, forge_sandbox_path
+from agent_forge.sandbox.forge import (
+    BINARY_ENV,
+    ForgeSandbox,
+    forge_sandbox_missing,
+    forge_sandbox_path,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -22,7 +28,9 @@ def _require_both() -> None:
     if platform.system() != "Linux" or shutil.which("bwrap") is None:
         pytest.skip("bubblewrap is not available")
     if forge_sandbox_path() is None:
-        pytest.skip("forge-sandbox is not built; set AGENT_FORGE_FORGE_SANDBOX")
+        # A launcher that was named and is refused is a failure, never a skip.
+        assert not os.environ.get(BINARY_ENV), forge_sandbox_missing()
+        pytest.skip(f"forge-sandbox is not built; set {BINARY_ENV}")
 
 
 @pytest.mark.asyncio
