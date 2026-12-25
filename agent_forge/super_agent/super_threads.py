@@ -59,6 +59,7 @@ from agent_forge.orchestration.super_agent_work import (
 )
 from agent_forge.orchestration.super_spec import ticket_view
 from agent_forge.orchestration.team_queue import TeamQueueError, assign, require_may_answer
+from agent_forge.private_text import without_secrets
 from agent_forge.super_agent.checkout_snapshot import keep_snapshot, snapshot_checkout
 from agent_forge.super_agent.ownership import (
     RUNS_ELSEWHERE_DETAIL,
@@ -1125,7 +1126,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             raise
         except Exception as exc:  # noqa: BLE001 — shown on the thread, never raised
             _logger.warning("Super-Agent thread %s failed: %s", ticket_id, exc)
-            rt.error = str(exc) or exc.__class__.__name__
+            rt.error = without_secrets(str(exc)) or exc.__class__.__name__
             rt.add("error", rt.error)
             await asyncio.to_thread(self._fail_if_stuck, root, ticket_id, rt.error)
         finally:

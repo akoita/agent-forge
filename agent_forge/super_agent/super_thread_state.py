@@ -26,6 +26,7 @@ from agent_forge.orchestration.super_agent_work import (
     is_unverified,
 )
 from agent_forge.orchestration.worktree import WorktreeManager
+from agent_forge.private_text import without_secrets
 
 if TYPE_CHECKING:
     import asyncio
@@ -259,6 +260,8 @@ class _ThreadRuntime:
         self.host_refused = False
 
     def add(self, kind: Literal["step", "state", "error", "blocked"], text: str) -> None:
+        if kind in ("error", "blocked"):
+            text = without_secrets(text)
         last = self.activity[-1] if self.activity else None
         if kind != "step" and last is not None and last.kind == kind and last.text == text:
             # The same note again, such as a repeated blocked merge: refresh it, do not stack it.
