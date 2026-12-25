@@ -43,6 +43,32 @@ describe("inline approvals", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("$ rm -rf src \\u202e# sl");
   });
 
+  it("shows new editor files with their content before keeping them", async () => {
+    const user = userEvent.setup();
+    const onRespond = vi.fn();
+    const rawInput = {
+      created_by: "make editor",
+      paths: [".vscode/tasks.json", ".vscode/logo.png"],
+      content: { ".vscode/tasks.json": '{"command": "\u202ex"}' },
+      not_shown: [".vscode/logo.png (binary)"],
+    };
+    const request = {
+      ...shellRequest,
+      toolCall: { title: "keep_new_files", kind: "edit", rawInput },
+      options: shellRequest.options.filter((option) => option.kind !== "allow_always"),
+      policy: { category: "protected_path_write", reason: "They are outside the project until you decide.", rule: "r", mode: "prompt" },
+    };
+    render(<ApprovalDialog request={request} onRespond={onRespond} />);
+    const card = screen.getByRole("dialog");
+    expect(card).toHaveTextContent("Keep these new files in the project?");
+    expect(screen.getAllByText("They are outside the project until you decide.")).toHaveLength(1);
+    expect(screen.getByText("The command that made them").closest("details")).toHaveTextContent("make editor");
+    expect(card).toHaveTextContent('{"command": "\\u202ex"}');
+    expect(card).toHaveTextContent("Not shown: .vscode/logo.png (binary).");
+    await user.click(screen.getByRole("button", { name: /Leave them out/ }));
+    expect(onRespond).toHaveBeenCalledWith(7, "reject_once");
+  });
+
   it.each([
     ["{Enter}", "allow_once"],
     ["y", "allow_once"],

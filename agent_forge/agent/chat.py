@@ -33,9 +33,10 @@ from agent_forge.agent.chat_rewind import rewind_command, undo_command
 from agent_forge.agent.chat_stop import STOPPED_TEXT, ctrl_c_stops_the_turn
 from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_messages_tokens
 from agent_forge.agent.cut_turn import cut_turn_text, turn_in_flight
+from agent_forge.agent.early_stop import early_stop_reason
 from agent_forge.agent.models import AgentConfig, AgentRun
+from agent_forge.agent.new_protected_files import protected_lines, run_protected_files
 from agent_forge.agent.prompt_history import PromptHistory
-from agent_forge.agent.refusals import refusal_stop
 from agent_forge.agent.runner import (
     _attach_mcp_tools,
     _create_provider_from_config,
@@ -67,6 +68,7 @@ from agent_forge.host_programs import program_path
 from agent_forge.model_preference import remember_model
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.worktree import WorktreeManager, is_git_repo
+from agent_forge.protected_files import sandbox_stopped
 from agent_forge.super_agent.turn_roles import (
     AGENT_ROLE,
     AGENT_SHARED_CHAT_NOTE,
@@ -294,8 +296,10 @@ class ChatSessionRuntime:
 
         sandbox_cfg = build_sandbox_config(self.cfg, repo_path=self.session.repo_path)
         if self._sandbox_factory is None:
+            from agent_forge.host_programs import sandbox_can_write
             from agent_forge.sandbox.factory import create_sandbox
 
+            sandbox_can_write(self.session.repo_path)
             sandbox = create_sandbox(sandbox_cfg)
         else:
             sandbox = self._sandbox_factory(sandbox_cfg)
@@ -331,6 +335,7 @@ class ChatSessionRuntime:
             await sandbox.close_all_sessions()
         finally:
             await sandbox.stop()
+            await sandbox_stopped(sandbox)
 
     async def close(self) -> None:
         """Persist session state and tear down warm sandbox and MCP connections."""
@@ -1292,12 +1297,18 @@ def _emit_turn_end(coordinator: ReplOutput, run: AgentRun, *, stopped: bool) -> 
     elif reply:
         if not coordinator.streamed_any:
             coordinator.emit_output(reply)
-        if refused := refusal_stop(run):
-            coordinator.emit_output(_explain_failure(run.state.value, refused))
+        if reason := early_stop_reason(run):
+            coordinator.emit_output(_explain_failure(run.state.value, reason))
     elif run.error:
         coordinator.emit_output(_explain_failure(run.state.value, run.error))
     else:
         coordinator.emit_output(f"[{run.state.value}]")
+
+
+def _show_protected_files(run: AgentRun, coordinator: ReplOutput) -> None:
+    """Say which new files are held; ``/receipt`` lists the rest."""
+    for line in protected_lines({**run_protected_files(run.id), "hidden": []}):
+        coordinator.emit_output(line)
 
 
 async def _run_repl_turn(
@@ -1341,6 +1352,7 @@ async def _run_repl_turn(
         return
     coordinator.finish_stream_line()
     _emit_turn_end(coordinator, result_run, stopped=token.is_cancelled)
+    _show_protected_files(result_run, coordinator)
     plan = load_plan(runtime.session)
     if plan_mode or plan != plan_before:
         coordinator.emit_output(render_for_user(plan))

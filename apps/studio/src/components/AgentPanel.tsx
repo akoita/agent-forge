@@ -8,6 +8,8 @@ import type {
   AvailableCommand,
   PromptContext,
   DiffToolCallContent,
+  HeldFilesAction,
+  HeldFilesContent,
   ModelHealth,
   NetworkStatus,
   PermissionRequest,
@@ -62,6 +64,8 @@ export const SCRATCH_STARTERS: StarterPrompt[] = [
 ];
 export const SCRATCH_INTRO =
   "Ask anything below. You don't need a project: files the agent makes stay in a private folder.";
+/** What **Continue with more budget** sends after a turn stopped at a limit. */
+export const CONTINUE_PROMPT = "Continue from where you stopped.";
 export const SCRATCH_AGENT_HINT = "With you, in a private folder. You see each step and can undo the turn.";
 
 type TimelineRow =
@@ -184,6 +188,9 @@ export interface AgentPanelProps {
   /** Run one turn on the keyless scripted model. */
   onDryRun?: () => void;
   /** Go back to before a turn (1-based); absent when the bridge has no checkpoints. */
+  /** Keep or remove files held outside the project; resolves to an error, or "". */
+  onReadHeldFiles?: (id: string) => Promise<HeldFilesContent>;
+  onHeldFiles?: (id: string, action: HeldFilesAction) => Promise<string>;
   onRewindTurn?: (turn: number, scope: RewindScope) => void;
   /** Start a new session from a turn; absent when the bridge cannot fork. */
   onForkTurn?: (turn: number, code: boolean) => void;
@@ -308,6 +315,8 @@ export function AgentPanel({
   onRecheckModel = () => {},
   onDryRun,
   onRewindTurn,
+  onReadHeldFiles,
+  onHeldFiles,
   onForkTurn,
   turnRole = "agent",
   onTurnRoleChange,
@@ -667,6 +676,11 @@ export function AgentPanel({
                           ? () => onSendPrompt(entry.prompt, [], undefined, roleOf.get(entry.id))
                           : undefined
                       }
+                      onContinue={
+                        !promptRunning && composerEnabled
+                          ? () => onSendPrompt(CONTINUE_PROMPT, [], undefined, roleOf.get(entry.id))
+                          : undefined
+                      }
                       onNewSession={onNewSession}
                       onChangeConfig={onChangeConfig}
                       onAddKey={onAddKey ? () => onAddKey(currentProvider) : undefined}
@@ -690,6 +704,8 @@ export function AgentPanel({
                       receipt={entry.receipt}
                       onOpenLocation={onOpenLocation}
                       canRewind={Boolean(onRewindTurn && turnOf.get(entry.id))}
+                      onReadHeldFiles={onReadHeldFiles}
+                      onHeldFiles={onHeldFiles}
                     />
                   </div>
                 );

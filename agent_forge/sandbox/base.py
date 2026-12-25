@@ -12,12 +12,14 @@ import ipaddress
 import os
 import posixpath
 import re
-import tempfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from agent_forge import contained_files
+from agent_forge.sandbox.cache_folders import new_cache_folder
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -137,18 +139,39 @@ def _prepare_git_metadata(root: Path) -> None:
     """Create the git metadata a read-only mount needs, so the agent cannot be first.
 
     Only inside an existing ``.git`` folder, where git ignores each empty entry.
+    The folder is opened once without following links, and everything is made in it.
+    Rights its owner lacks on it are given back for that moment.
     """
-    git_dir = root / ".git"
-    if git_dir.is_symlink() or not git_dir.is_dir():
+    try:
+        with (
+            contained_files.owner_rights(root, ".git/config"),
+            contained_files.open_parent(root, ".git/config") as (git_dir, config),
+        ):
+            for name in ("hooks", "worktrees", "modules"):
+                with contextlib.suppress(OSError):  # already there, as a rule
+                    os.mkdir(name, dir_fd=git_dir)
+            if _may_read_worktree_settings(git_dir, config):
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                with contextlib.suppress(OSError):
+                    os.close(os.open("config.worktree", flags, 0o666, dir_fd=git_dir))
+    except OSError:
+        # No .git folder: a linked worktree, a link, or a project without git.
+        # Or one of another user that is closed to this one, commands included.
         return
-    with contextlib.suppress(OSError):
-        for name in ("hooks", "worktrees", "modules"):
-            if not os.path.lexists(git_dir / name):
-                (git_dir / name).mkdir()
-        config = (git_dir / "config").read_text(encoding="utf-8", errors="replace")
-        # Git reads config.worktree only when this extension is on.
-        if "worktreeconfig" in config.lower() and not os.path.lexists(git_dir / "config.worktree"):
-            (git_dir / "config.worktree").touch(exist_ok=False)
+
+
+def _may_read_worktree_settings(git_dir: int, config: str) -> bool:
+    """Whether git may read ``config.worktree``: only when an extension is on.
+
+    Settings that cannot be read here, such as a link, may turn it on.
+    """
+    try:
+        text = contained_files.read_entry(git_dir, config, ".git/config")
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return b"worktreeconfig" in text.lower()
 
 
 def pinned_git_marker(repo_path: str) -> tuple[str, bool] | None:
@@ -189,43 +212,19 @@ def protected_workspace_paths(repo_path: str) -> list[tuple[str, str]]:
     return found
 
 
-_SNAPSHOT_FILE_CAP = 2000
+def pinned_parents(repo_path: str, protected: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Return ``(host path, relative path)`` of each folder that holds a *protected* path.
 
+    Backends mount it, writable, at its own path, as they do with ``.git``
+    (:func:`pinned_git_marker`).
 
-def snapshot_protected_paths(repo_path: str | None) -> dict[str, tuple[int, int]]:
-    """Size and mtime of every file under the protected paths, keyed by relative path.
-
-    Compare two snapshots with :func:`changed_protected_paths` to find what a
-    turn created, changed or removed there, including folders that did not
-    exist and so were not mounted read-only.
+    Args:
+        repo_path: The workspace on the host.
+        protected: What :func:`protected_workspace_paths` returned.
     """
-    if not repo_path:
-        return {}
-    root = Path(repo_path)
-    out: dict[str, tuple[int, int]] = {}
-    for rel in PROTECTED_WORKSPACE_PATHS:
-        base = root / rel
-        if base.is_symlink():
-            out[rel] = (-1, 0)
-            continue
-        try:
-            paths = [base] if base.is_file() else base.rglob("*")
-            for path in paths:
-                if len(out) >= _SNAPSHOT_FILE_CAP:
-                    return out
-                if path.is_file() and not path.is_symlink():
-                    st = path.stat()
-                    out[str(path.relative_to(root))] = (st.st_size, st.st_mtime_ns)
-        except OSError:
-            continue
-    return out
-
-
-def changed_protected_paths(
-    before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]
-) -> list[str]:
-    """Protected files created, changed or removed between two snapshots."""
-    return sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+    names = dict.fromkeys(rel.partition("/")[0] for _, rel in protected if "/" in rel)
+    folders = ((Path(repo_path) / name, name) for name in names if name != ".git")
+    return [(str(host), name) for host, name in folders if not host.is_symlink()]
 
 
 def linked_worktree_git_dir(repo_path: str) -> str | None:
@@ -336,7 +335,7 @@ def apply_sandbox_cache_env(env: dict[str, str], *, use_cache: bool) -> None:
 
 def create_setup_cache_dir() -> str:
     """Create a temporary host directory mounted at ``/cache`` across setup and agent phases."""
-    cache_dir = Path(tempfile.mkdtemp(prefix="agent-forge-cache-"))
+    cache_dir = new_cache_folder()
     for subdir in _SETUP_CACHE_SUBDIRS:
         (cache_dir / subdir).mkdir(parents=True, exist_ok=True)
     return str(cache_dir)
@@ -515,8 +514,17 @@ class SandboxConfig:
     """Remote backend only: provider-specific settings, checked against the
     provider's declared option names (#539). Credentials stay in the host environment."""
 
+    git_folders: dict[str, str] = field(default_factory=dict)
+    """Folder in the workspace -> a git folder on the host, made for this sandbox alone
+    and shown writable at ``<folder>/.git``. Docker and bubblewrap only."""
+
     check_timeout_seconds: int = 0
     """Longest the check of finished work may run; 0 means ``timeout_seconds``."""
+
+    launcher: str = "bwrap"
+    """Linux OS sandbox only: ``bwrap``, or ``forge`` for the Rust launcher (RFC-016)."""
+    devcontainer_skipped: list[str] = field(default_factory=list)
+    """Setup settings of the project's devcontainer that were not applied (#983)."""
 
     @property
     def check_timeout_cap_seconds(self) -> int:
@@ -551,6 +559,22 @@ def mask_secrets(text: str, secrets: Iterable[str]) -> str:
 
 class Sandbox(ABC):
     """Abstract base class for sandbox execution environments."""
+
+    #: True when every process a command started ends with that command.
+    ends_commands: bool = False
+
+    #: Project paths that every command since the start found mounted read-only,
+    #: relative to the project. ``None`` while no command could write the project.
+    read_only_paths: frozenset[str] | None = frozenset()
+
+    def _note_read_only(self, paths: Iterable[str]) -> None:
+        """Record the read-only mounts of one command, or of the container."""
+        now = frozenset(paths)
+        self.read_only_paths = now if self.read_only_paths is None else self.read_only_paths & now
+
+    async def commands_left(self) -> bool | None:
+        """Whether a process of an earlier command still runs; ``None`` when unknown."""
+        return False if self.ends_commands else None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Mask the sandbox's own credentials in every ``exec`` result (#753).

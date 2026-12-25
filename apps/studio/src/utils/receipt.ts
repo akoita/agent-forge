@@ -1,4 +1,4 @@
-import type { PlanCheckResult, PlanCheckRow, TurnReceipt } from "../types/acp";
+import type { HeldFilesContent, PlanCheckResult, PlanCheckRow, TurnReceipt } from "../types/acp";
 import { formatDuration } from "./toolSummary";
 
 type Raw = Record<string, unknown>;
@@ -12,6 +12,9 @@ const list = (raw: Raw, key: string): Raw[] =>
   Array.isArray(raw[key])
     ? (raw[key] as unknown[]).filter((item): item is Raw => !!item && typeof item === "object")
     : [];
+
+const texts = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
 /** What the list of files leaves out, as in the core's own Markdown (`receipt.py`). */
 export const COMMAND_FILES_NOTE = "Files changed by a command are not listed.";
@@ -45,6 +48,7 @@ export function parseReceipt(
   }
   const r = raw as Raw;
   const tokens = (r.tokens && typeof r.tokens === "object" ? r.tokens : {}) as Raw;
+  const kept = (r.protected && typeof r.protected === "object" ? r.protected : {}) as Raw;
   const verification = r.verification && typeof r.verification === "object" ? (r.verification as Raw) : null;
   return {
     runId: meta?.runId ?? "",
@@ -65,6 +69,7 @@ export function parseReceipt(
           passed: verification.passed === true,
           exitCode: typeof verification.exit_code === "number" ? verification.exit_code : null,
           reason: text(verification, "reason"),
+          sandbox: sandboxLabel(verification.sandbox),
         }
       : null,
     tokens: { prompt: num(tokens, "prompt"), completion: num(tokens, "completion"), total: num(tokens, "total") },
@@ -72,9 +77,18 @@ export function parseReceipt(
     durationSeconds: num(r, "duration_seconds"),
     toolCalls: num(r, "tool_calls"),
     state: text(r, "state"),
-    protectedChanges: Array.isArray(meta?.agentForge?.protectedChanges)
-      ? meta.agentForge.protectedChanges.filter((p): p is string => typeof p === "string")
-      : [],
+    // Receipts kept by earlier versions have the list beside the receipt.
+    protectedChanges: texts(kept.changed ?? meta?.agentForge?.protectedChanges),
+    heldFiles: list(kept, "held")
+      .map((item) => ({
+        id: text(item, "id"),
+        paths: texts(item.paths),
+        count: num(item, "count"),
+        repository: item.repository === true,
+      }))
+      .filter((item) => item.id),
+    stuckFiles: texts(kept.stuck),
+    hiddenFiles: texts(kept.hidden),
     planChecks: list(r, "plan").map((row) => ({
       id: text(row, "id"),
       title: text(row, "title"),
@@ -107,6 +121,11 @@ function sandboxLabel(raw: unknown): string | undefined {
   }
   const label = text(raw as Raw, "label");
   return label || undefined;
+}
+
+/** Where the check ran, in the words of the core's own Markdown (`check_sandbox.py`). */
+export function checkSandbox(label: string | undefined): string {
+  return label ? `in ${label}` : "sandbox not recorded";
 }
 
 export function formatReceiptCost(usd: number): string {
@@ -150,6 +169,21 @@ export function receiptSummary(receipt: TurnReceipt): string {
 
 const code = (value: string): string => `\`${value.replaceAll("`", "'")}\``;
 
+/** The same lines as the core's own Markdown (`new_protected_files.py`). */
+function protectedLines(receipt: TurnReceipt): string[] {
+  const names = (paths: string[]): string => paths.map(code).join(", ");
+  const lines = (receipt.heldFiles ?? []).map((held) => {
+    const more = held.count > held.paths.length ? ` and ${held.count - held.paths.length} more` : "";
+    return `Held outside the project: ${names(held.paths)}${more}. Run \`agent-forge held\` to keep or remove them (${held.id}).`;
+  });
+  if (receipt.stuckFiles?.length) lines.push(`Could not be moved out of the project: ${names(receipt.stuckFiles)}.`);
+  if (receipt.protectedChanges?.length) {
+    lines.push(`Your editor, git or Agent Forge can run these, and they changed: ${names(receipt.protectedChanges)}.`);
+  }
+  if (receipt.hiddenFiles?.length) lines.push(`New hidden files or folders: ${names(receipt.hiddenFiles)}.`);
+  return lines;
+}
+
 /** The receipt as Markdown, for a pull request description. */
 export function receiptMarkdown(receipt: TurnReceipt): string {
   const lines = ["## Changes", ""];
@@ -169,11 +203,15 @@ export function receiptMarkdown(receipt: TurnReceipt): string {
       lines.push(`- ${code(c.command)}: ${status}, ${formatDuration(c.durationMs)}`);
     }
   }
+  const toCheck = protectedLines(receipt);
+  if (toCheck.length) {
+    lines.push("", "## Files to check", "", ...toCheck.map((line) => `- ${line}`));
+  }
   lines.push("", "## Verification", "");
   if (receipt.verification) {
     const v = receipt.verification;
     const reason = v.reason ? `. ${v.reason}` : "";
-    lines.push(`- ${code(v.command || "verify")}: ${v.passed ? "passed" : "failed"}${reason}`);
+    lines.push(`- ${code(v.command || "verify")}: ${v.passed ? "passed" : "failed"}${reason}, ${checkSandbox(v.sandbox)}`);
   } else {
     lines.push("Not run in this turn.");
   }
@@ -201,4 +239,15 @@ export function receiptMarkdown(receipt: TurnReceipt): string {
       `${formatReceiptCost(receipt.costUsd)}, ${formatDuration(receipt.durationSeconds * 1000)}.${where}`,
   );
   return lines.join("\n");
+}
+
+/** What the core's description of held files says, from a question or a request. */
+export function heldContent(raw: unknown): HeldFilesContent {
+  const value = (raw && typeof raw === "object" ? raw : {}) as { paths?: unknown; content?: unknown; not_shown?: unknown };
+  const content = value.content && typeof value.content === "object" ? Object.entries(value.content) : [];
+  return {
+    paths: Array.isArray(value.paths) ? value.paths.map(String) : [],
+    content: Object.fromEntries(content.filter(([, text]) => typeof text === "string")),
+    notShown: Array.isArray(value.not_shown) ? value.not_shown.map(String) : [],
+  };
 }

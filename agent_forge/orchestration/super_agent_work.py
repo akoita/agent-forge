@@ -32,6 +32,7 @@ from agent_forge.agent.subagent import (
     build_worker_registry,
 )
 from agent_forge.host_git import isolated_git_env, safe_git_argv
+from agent_forge.orchestration.inner_git import describe_repositories, inner_git
 from agent_forge.orchestration.super_agent import (
     _READ_ONLY_KINDS,
     InboxItem,
@@ -54,10 +55,14 @@ from agent_forge.orchestration.super_agent_guards import (
     tamper_summary,
 )
 from agent_forge.orchestration.super_spec import TicketSpec, judge
+from agent_forge.orchestration.thread_outside_text import thread_read_outside
+from agent_forge.orchestration.thread_outside_text import worker_session_id as worker_session_id
 from agent_forge.sandbox.base import ExecResult, SandboxConfig, sanitize_sandbox_env
+from agent_forge.sandbox.devcontainer import describe_skipped_setup
 from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
 from agent_forge.sandbox.network_policy import EXACT_HOSTS_MODE, describe_egress
 from agent_forge.sandbox.output_stream import TIMEOUT_EXIT_CODE, exec_keeping_output
+from agent_forge.sandbox.project_toolchains import describe_tools
 from agent_forge.tools.base import ToolRegistry
 from agent_forge.tools.report_problem import has_environment_problem, problems_from_run
 from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, RequestHostAccessTool
@@ -148,12 +153,14 @@ def _worker_scope(
     thread_network: str,
     can_request_hosts: bool = False,
     command_limit_seconds: int = 300,
+    repositories_note: str = "",
 ) -> str:
     """Return the prompt scope of a thread's worker for its kind and network."""
     if is_read_only:
         return _READ_ONLY_SCOPE
     scope = _INVESTIGATE_SCOPE if is_investigation else _WORKER_SCOPE
     scope += _long_command_note(command_limit_seconds)
+    scope += repositories_note
     if thread_network == "off":
         scope += _OFFLINE_ASK_NOTE if can_request_hosts else _OFFLINE_THREAD_NOTE
     return scope + _HOST_ACCESS_NOTE if can_request_hosts else scope
@@ -161,11 +168,6 @@ def _worker_scope(
 
 FOLLOW_UPS_KEY = "follow_ups"
 """Ticket metadata key holding instructions added after the ticket was created."""
-
-
-def worker_session_id(ticket_id: str, attempt: int) -> str:
-    """Return the stored session id of a ticket's worker for one attempt."""
-    return f"worker-{ticket_id}-a{attempt}"
 
 
 @dataclass(frozen=True)
@@ -459,7 +461,9 @@ class SubagentTicketWorker:
         event_bus: EventBus | None = None,
         session_store: SessionStore | None = None,
         thread_network: str = "off",
+        repo_root: Path | None = None,
     ) -> None:
+        self._repo_root = repo_root
         self._parent_config = parent_config
         self._session_store = session_store
         self._sandbox_config = sandbox_config
@@ -481,6 +485,15 @@ class SubagentTicketWorker:
 
     async def __call__(self, ctx: TicketExecutionContext) -> WorkerExecutionResult:
         """Run one ticket turn inside its isolated worktree and sandbox."""
+        config = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
+        # A read-only worker has no shell and no worktree of its own.
+        root = None if ctx.ticket.kind in _READ_ONLY_KINDS else self._repo_root
+        async with inner_git(root, ctx.base_revision, ctx.worktree_path, config) as with_git:
+            return await self._run_ticket(ctx, with_git)
+
+    async def _run_ticket(
+        self, ctx: TicketExecutionContext, child_sb_cfg: SandboxConfig
+    ) -> WorkerExecutionResult:
         is_read_only = ctx.ticket.kind in _READ_ONLY_KINDS
         is_investigation = ctx.ticket.kind == TicketKind.INVESTIGATE
         if is_read_only:
@@ -497,7 +510,6 @@ class SubagentTicketWorker:
         host_access = RequestHostAccessTool()
         if can_request_hosts:
             child_tools.register(host_access, replace=True)
-        child_sb_cfg = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
         prompt = _format_ticket_prompt(ctx)
         if not is_read_only and not is_investigation:
             prompt += describe_protected_paths(
@@ -510,6 +522,7 @@ class SubagentTicketWorker:
             thread_network=self._thread_network,
             can_request_hosts=can_request_hosts,
             command_limit_seconds=child_sb_cfg.timeout_seconds,
+            repositories_note=describe_repositories(self._repo_root, child_sb_cfg.git_folders),
         )
         system_prompt = build_system_prompt(
             prompt,
@@ -518,6 +531,7 @@ class SubagentTicketWorker:
             sandbox_image=child_sb_cfg.image,
             network_enabled=False,
             network_egress=describe_egress(child_sb_cfg, ctx.worktree_path),
+            toolchains=describe_tools(child_sb_cfg),
             command_timeout_seconds=child_sb_cfg.timeout_seconds,
             prompt_scope=scope_text,
             workspace_dir=workspace_dir_for(
@@ -555,6 +569,8 @@ class SubagentTicketWorker:
         )
         run_id = f"{ctx.ticket.ticket_id}-a{ctx.attempt}"
         run = session.prepare_next_run(prompt, config=child_cfg, run_id=run_id)
+        # A chat that read outside text wrote this task, or an earlier attempt read some.
+        run.outside_text = thread_read_outside(ctx.ticket, self._session_store)
         sandbox = self._sandbox_factory(child_sb_cfg)
         llm = self._llm_factory()
         if self._session_store is not None:
@@ -1005,7 +1021,9 @@ async def verify_patch_independently(
     ) -> TicketVerificationResult:
         factory = sandbox_factory or create_sandbox
         config = replace(sandbox_cfg, timeout_seconds=limit)
-        return await _check_in_sandbox(checkout, command, config, factory, active_sandboxes)
+        # Every check gets git folders of its own, never the ones a worker could write.
+        async with inner_git(repo_root, base_revision, checkout, config) as with_git:
+            return await _check_in_sandbox(checkout, command, with_git, factory, active_sandboxes)
 
     limit = sandbox_cfg.timeout_seconds
     candidate = _Candidate(repo_root, base_revision, patch, spec, cleaned_cmd, limit, _run)
@@ -1024,7 +1042,7 @@ async def verify_patch_independently(
             return failure
         decided, shown = await _check_by_mode(mode, candidate, verifier_dir, changed, rules)
         if decided is not None:
-            return decided
+            return _with_setup_note(decided, sandbox_cfg)
 
         # Read before any check runs: a check could alter the files.
         alike = await asyncio.to_thread(_named_like_command, candidate, verifier_dir, changed)
@@ -1034,19 +1052,28 @@ async def verify_patch_independently(
             write_frozen_files(spec.spec, verifier_dir)
             judged = await _check_spec(spec, verifier_dir, repo_root, base_revision, _run)
             if not judged.passed or (spec.required and not (verifier_fn or cleaned_cmd)):
-                return _with_named_like_command(judged, alike)
+                return _with_setup_note(_with_named_like_command(judged, alike), sandbox_cfg)
         if verifier_fn is not None:
             own = await verifier_fn(ticket, verifier_dir, patch, base_revision)
         else:
             own = await _check_command(candidate, verifier_dir, changed, rules)
         if judged is not None:
             own = replace(own, summary=f"{judged.summary}. {own.summary}", spec=judged.spec)
-        return _with_named_like_command(_after(shown, own), alike)
+        done = _with_named_like_command(_after(shown, own), alike)
+        return _with_setup_note(done, sandbox_cfg)
 
 
 def _after(shown: str, result: TicketVerificationResult) -> TicketVerificationResult:
     """Put what a check mode *shown* at the start of *result*'s summary."""
     return replace(result, summary=f"{shown}. {result.summary}") if shown else result
+
+
+def _with_setup_note(
+    result: TicketVerificationResult, config: SandboxConfig
+) -> TicketVerificationResult:
+    """Add to a failed *result* which setup of the project's container did not run."""
+    note = "" if result.passed else describe_skipped_setup(config)
+    return replace(result, summary=f"{result.summary.rstrip('.')}. {note}") if note else result
 
 
 def _named_like_command(

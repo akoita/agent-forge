@@ -40,6 +40,10 @@ class ThreadNetworkMixin(_ThreadServiceState):
 
         return _ask
 
+    def online_threads(self) -> frozenset[str]:
+        """The threads whose current run can reach hosts, whatever the setting is now."""
+        return frozenset(tid for tid, rt in self._runtime.items() if rt.can_reach_hosts)
+
     async def ask_host_access(self, ticket_id: str, request: ApprovalRequest) -> bool:
         """Show *request* on the thread and wait for the user's answer.
 

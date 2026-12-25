@@ -200,10 +200,10 @@ class TestConfigCliAndPromptWiring:
         assert cfg.sandbox.published_ports == ["8080:8080", "127.0.0.1:9000:9000"]
 
         sandbox_cfg = build_sandbox_config(cfg, repo_path=tmp_path)
-        # go.mod pins a version, so it comes from mise on the universal image (#478).
+        # go.mod states the oldest version it supports; it pins nothing (#982).
         assert sandbox_cfg.image == "agent-forge-sandbox:universal"
         assert sandbox_cfg.toolchain == "universal"
-        assert sandbox_cfg.toolchain_pins == ["go@1.23"]
+        assert sandbox_cfg.toolchain_pins == []
         assert sandbox_cfg.published_ports == ["8080:8080", "127.0.0.1:9000:9000"]
 
         prompt = build_system_prompt(

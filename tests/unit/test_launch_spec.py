@@ -140,7 +140,7 @@ def test_joining_a_holder_needs_nsenter() -> None:
 
 def test_json_carries_every_decision() -> None:
     doc = json.loads(to_json(_spec()))
-    assert doc["version"] == 1
+    assert doc["version"] == 2
     assert doc["namespace_holder_pid"] == 42
     assert doc["mounts"][0] == {"kind": "proc", "dest": "/proc"}
     assert doc["mounts"][3] == {"kind": "bind", "dest": "/workspace", "source": "/repo"}

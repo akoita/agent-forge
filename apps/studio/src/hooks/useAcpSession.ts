@@ -5,6 +5,8 @@ import type {
   ACPReadFileHandler,
   ACPTransport,
   AvailableCommand,
+  HeldFilesAction,
+  HeldFilesContent,
   ModelHealth,
   NetworkStatus,
   PermissionRequest,
@@ -147,6 +149,7 @@ export function useAcpSession({
   const [imageInputSupported, setImageInputSupported] = useState(false);
   /** Signed in through a viewer's invite: this window reads and may stop, nothing more. */
   const [watching, setWatching] = useState(false);
+  const [invited, setInvited] = useState(false);
   const watchingRef = useRef(false);
   const [modelHealth, setModelHealth] = useState<ModelHealth>({ status: "unknown" });
   const [healthNonce, setHealthNonce] = useState(0);
@@ -558,6 +561,7 @@ export function useAcpSession({
       const viewer = init?._meta?.agentForge?.person?.role === "viewer";
       watchingRef.current = viewer;
       setWatching(viewer);
+      setInvited(Boolean(init?._meta?.agentForge?.person));
 
       const listResp = await acp.listSessions(workspaceRoot || undefined);
       setSessions(listed(listResp.sessions));
@@ -903,6 +907,30 @@ export function useAcpSession({
     [acp],
   );
 
+  const readHeldFiles = useCallback(
+    async (id: string): Promise<HeldFilesContent> => {
+      const sessionId = activeSessionRef.current;
+      if (!acp.readHeldFiles || !sessionId) throw new Error("Open the conversation again, then try once more.");
+      return acp.readHeldFiles(sessionId, id);
+    },
+    [acp],
+  );
+
+  /** Keep or remove held files; resolves to what went wrong, or "" when it worked. */
+  const answerHeldFiles = useCallback(
+    async (id: string, action: HeldFilesAction): Promise<string> => {
+      const sessionId = activeSessionRef.current;
+      if (!acp.answerHeldFiles || !sessionId) return "Open the conversation again, then try once more.";
+      try {
+        await acp.answerHeldFiles(sessionId, id, action);
+        return "";
+      } catch (err) {
+        return err instanceof Error ? err.message : "That did not work.";
+      }
+    },
+    [acp],
+  );
+
   const refreshSessions = useCallback(async (): Promise<SessionInfo[]> => {
     const { sessions: all } = await acp.listSessions(workspaceRootRef.current || undefined);
     const next = listed(all);
@@ -1219,6 +1247,10 @@ export function useAcpSession({
     canRewind: Boolean(acp.listCheckpoints && acp.rewind),
     renameSession,
     canRename: Boolean(acp.renameSession),
+    readHeldFiles,
+    answerHeldFiles,
+    /** Only the owner decides about held files. */
+    canAnswerHeldFiles: Boolean(acp.answerHeldFiles) && !invited,
     openSession,
     archiveSession,
     canArchive: Boolean(acp.archiveSession),

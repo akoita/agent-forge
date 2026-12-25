@@ -26,6 +26,8 @@ ACTION_LABELS: dict[str, str] = {
 }
 
 _CLI_FLAG = re.compile(r"(?<![\w-])--[a-z][\w-]*")
+#: A command quoted after a colon is what ran, as in "Check failed: `make --quiet`".
+_WHAT_RAN = re.compile(r": `[^`]*`")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _MAX_DETAIL_CHARS = 600
 
@@ -76,11 +78,11 @@ class ErrorInfo:
 def strip_cli_advice(message: str) -> str:
     """Drop sentences that tell the user to pass a command-line flag.
 
-    A message with nothing else, such as a failed command quoted with its
-    flags, is kept whole: an empty reason helps nobody.
+    A sentence that quotes the command that ran, with its flags, is no advice.
+    A message with nothing else is kept whole: an empty reason helps nobody.
     """
     sentences = _SENTENCE_END.split(message.strip())
-    kept = [s for s in sentences if not _CLI_FLAG.search(s)]
+    kept = [s for s in sentences if not _CLI_FLAG.search(_WHAT_RAN.sub("", s))]
     text = " ".join(kept).strip() or " ".join(message.split())
     if len(text) > _MAX_DETAIL_CHARS:
         text = text[: _MAX_DETAIL_CHARS - 1].rstrip() + "…"

@@ -7,6 +7,7 @@ import contextlib
 import logging
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.agent.session import SessionStore
 from agent_forge.llm.model_choice import model_providers
 from agent_forge.orchestration.super_agent import (
     START_SNAPSHOT_KEY,
@@ -24,6 +25,8 @@ from agent_forge.orchestration.super_agent_store import (
     close_settled_inbox_items,
 )
 from agent_forge.orchestration.super_spec import carried_spec
+from agent_forge.orchestration.thread_outside_text import thread_read_outside
+from agent_forge.outside_text import METADATA_KEY, outside_text_was_read
 from agent_forge.super_agent.cut_threads import (
     CUT_OFF_KEY,
     PARTIAL_COMMIT_KEY,
@@ -116,6 +119,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
         ledger = await asyncio.to_thread(self._load, root)
         ticket = self._get(ledger, ticket_id)
         rt = self._rt(ticket.ticket_id)
+        ticket = self._mark_note(ledger, ticket)
         notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), note]
 
         live = rt.task is not None and not rt.task.done()
@@ -302,6 +306,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
         metadata: dict[str, Any] = {
             "retry_of": ticket.ticket_id,
             **carried_check(ticket.metadata),
+            **self._carried_mark(ticket),
         }
         if cut_off:
             instructions = f"{ticket.goal}\n\n{self._continue_note(ticket)}"
@@ -364,11 +369,24 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
             kind=ticket.kind.value,
             scope=list(ticket.scope_globs),
             source="follow_up",
-            metadata={**start, **carried_check(ticket.metadata)},
+            metadata={**start, **carried_check(ticket.metadata), **self._carried_mark(ticket)},
             spec=carried_spec(self._load(root), ticket),
         )
         self._rt(ticket.ticket_id).add("state", f"Continued in thread {follow['id']}")
         return {**follow, "outcome": "new_thread", "continues": ticket.ticket_id}
+
+    def _mark_note(self, ledger: TicketLedger, ticket: Ticket) -> Ticket:
+        """Mark *ticket* when the message for it comes from a run that read outside text."""
+        rt = self._rt(ticket.ticket_id)
+        # A queued message is delivered after that run, so remember whose it was.
+        rt.notes_outside = rt.notes_outside or outside_text_was_read()
+        if not rt.notes_outside:
+            return ticket
+        return ledger.update_ticket_metadata(ticket.ticket_id, {METADATA_KEY: True})
+
+    def _carried_mark(self, ticket: Ticket) -> dict[str, Any]:
+        """Metadata that marks a thread continued from a marked one."""
+        return {METADATA_KEY: True} if thread_read_outside(ticket, SessionStore()) else {}
 
     async def _rerun_start(self, root: Path, ticket: Ticket, *, waits: bool) -> dict[str, Any]:
         """Metadata that makes a re-run start from the user's files as they are now.

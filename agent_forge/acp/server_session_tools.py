@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from typing import TYPE_CHECKING, Any
 
@@ -37,7 +38,9 @@ from agent_forge.agent.session_plan import (
     save_plan,
 )
 from agent_forge.agent.session_title import rename
+from agent_forge.held_files import describe, find_held
 from agent_forge.observability import get_logger
+from agent_forge.protected_files import answer
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -137,6 +140,33 @@ class SessionToolsMixin(_ServerState):
         else:
             self._session_store.save(dev)
         await self._send_json(make_response(req_id, {"sessionId": dev.id, "title": dev.title}))
+
+    async def _handle_held_files(
+        self,
+        req_id: int | str | None,
+        params: dict[str, Any],
+    ) -> None:
+        """Answer ``_agentforge/held_files``: show, keep or remove new files held for a session.
+
+        Only the owner may ask: the files can run programs on the owner's machine.
+        """
+        session = self._session_from(params)
+        action = params.get("action")
+        if session is None or action not in ("show", "keep", "remove"):
+            message = "Unknown sessionId or action"
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, message))
+            return
+        try:
+            held = find_held(str(params.get("id") or ""), session.work_dir)
+            if action == "show":
+                shown = await asyncio.to_thread(describe, held)
+                await self._send_json(make_response(req_id, {"id": held.id, **shown}))
+                return
+            kept = await asyncio.to_thread(answer, held, keep=action == "keep")
+        except OSError as exc:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
+            return
+        await self._send_json(make_response(req_id, {"id": held.id, "paths": kept}))
 
     async def _handle_session_fork(
         self,

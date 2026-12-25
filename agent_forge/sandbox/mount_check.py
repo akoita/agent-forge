@@ -22,6 +22,10 @@ import posixpath
 import re
 import signal
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
 
 #: Device nodes bubblewrap binds from the host into a ``--dev`` mount.
 _DEV_NODES = ("null", "zero", "full", "random", "urandom", "tty")
@@ -163,15 +167,20 @@ def locate(path: str, host: list[MountLine]) -> tuple[str, str] | None:
 
 
 def _expected_binds(
-    requested: Requested, host: list[MountLine], workspace_source: str
+    requested: Requested,
+    host: list[MountLine],
+    workspace_source: str,
+    exact_sources: Collection[str],
 ) -> dict[str, tuple[str, str]] | str:
     """What each destination must show: the bind itself and the host mounts below it."""
     expected: dict[str, tuple[str, str]] = {}
     for source, dest in requested.binds:
         # Paths in the workspace are compared as asked for: the sandbox never
-        # binds through a link there. Elsewhere bubblewrap resolves links.
+        # binds through a link there. So are *exact_sources*, which the harness made
+        # and knows by their real path. Elsewhere bubblewrap resolves links.
         inside = _below(source, workspace_source) is not None
-        real = source if inside else os.path.realpath(source)
+        exact = inside or source in exact_sources
+        real = source if exact else os.path.realpath(source)
         found = locate(real, host)
         if found is None:
             return f"the host mount of {source} is unknown"
@@ -188,6 +197,7 @@ def problem_in(
     host: list[MountLine],
     requested: Requested,
     workspace_source: str,
+    exact_sources: Collection[str] = (),
 ) -> str | None:
     """Why *table* is not the sandbox that was asked for, or ``None`` when it is.
 
@@ -196,13 +206,14 @@ def problem_in(
         host: The mounts of the process that started the sandbox.
         requested: The mounts on the bubblewrap command line.
         workspace_source: The workspace folder on the host.
+        exact_sources: Sources outside the workspace that must not be links either.
 
     Every mount must be one of: a file system made inside the sandbox (its
     device does not exist on the host), a device node of a ``--dev`` mount, a
     requested bind showing exactly the requested object, or a host mount that
     lies below a requested source. Every requested bind must be there.
     """
-    expected = _expected_binds(requested, host, workspace_source)
+    expected = _expected_binds(requested, host, workspace_source, exact_sources)
     if isinstance(expected, str):
         return expected
     host_devices = {line.device for line in host}
@@ -339,7 +350,13 @@ class LaunchGate:
                 return "the sandbox did not finish starting"
             await asyncio.sleep(_POLL_SECONDS)
 
-    async def admit(self, argv: list[str], bwrap_path: str, workspace_source: str) -> str | None:
+    async def admit(
+        self,
+        argv: list[str],
+        bwrap_path: str,
+        workspace_source: str,
+        exact_sources: Collection[str] = (),
+    ) -> str | None:
         """Decide the launch: start the command, or stop the sandbox.
 
         Returns:
@@ -362,7 +379,11 @@ class LaunchGate:
                 with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as file:
                     host = parse_mountinfo(file.read())
                 problem = problem_in(
-                    table, host, requested_mounts(argv, bwrap_path), workspace_source
+                    table,
+                    host,
+                    requested_mounts(argv, bwrap_path),
+                    workspace_source,
+                    exact_sources,
                 )
             if problem is None:
                 os.write(self._block_write, b"1")

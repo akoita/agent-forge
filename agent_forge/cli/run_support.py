@@ -322,6 +322,7 @@ def _make_checkpoint_callback(
             run,
             base_revision=base_revision,
             partial_patch=partial_patch,
+            not_captured=workspace.not_captured if workspace is not None else "",
             verify_command=verify_command,
         )
 
@@ -392,6 +393,9 @@ async def _execute_with_workspace(
 
     spec = FrozenSpec.from_record(agent_run.config.frozen_spec)
     sandbox_config = _build_sandbox_config(cfg, repo_path=agent_run.repo_path)
+    from agent_forge.host_programs import sandbox_can_write
+
+    sandbox_can_write(agent_run.repo_path)
     sandbox = create_sandbox(sandbox_config)
     sink = JournalEventSink(run_id=agent_run.id)
     cancellation_token = CancellationToken()
@@ -463,6 +467,11 @@ async def _execute_with_workspace(
         err_console.print(
             f"[yellow]Run paused.[/yellow] Resume with: [bold]agent-forge resume {result.id}[/bold]"
         )
+        if workspace is not None and workspace.not_captured:
+            err_console.print(
+                "[yellow]The newest changes are not in the saved progress.[/yellow] "
+                + escape(workspace.not_captured)
+            )
         if "budget exceeded" in str(getattr(result, "error", "") or "").lower():
             err_console.print(
                 "The run hit a budget, so raise it when resuming, for example "
@@ -626,6 +635,7 @@ def _build_approval_gate(mode: object, *, spinner: Any | None = None) -> Any:
     """
     from agent_forge.agent.approvals import (
         CONNECTION_CHANGE_CATEGORY,
+        KEEP_NEW_FILES,
         ApprovalGate,
         ApprovalRequest,
     )
@@ -647,6 +657,13 @@ def _build_approval_gate(mode: object, *, spinner: Any | None = None) -> Any:
                 shown = render_change(request.reason, request.arguments, request.private_details)
                 click.echo(shown, err=True)
                 prompt = "Do it?"
+            elif request.tool_name == KEEP_NEW_FILES:
+                from agent_forge.agent.new_protected_files import question_lines
+
+                click.echo(
+                    "\n".join([request.reason, *question_lines(request.arguments)]), err=True
+                )
+                prompt = "Keep these files in the project?"
             elif command := shell_command(request):
                 click.echo("\n".join(quoted_lines(command)), err=True)
             return bool(click.confirm(prompt, default=False, err=True))
@@ -772,6 +789,16 @@ def _print_reported_problems(run: Any) -> None:
         )
 
 
+def _print_protected_files(run: Any) -> None:
+    """New files that editors or git can run: held ones, and those left in the project."""
+    from rich.markup import escape
+
+    from agent_forge.agent.new_protected_files import protected_lines, run_protected_files
+
+    for line in protected_lines(run_protected_files(run.id)):
+        console.print(f"[yellow]{escape(line)}[/yellow]", soft_wrap=True)
+
+
 def _tool_call_counts(run: Any) -> str:
     """Summarize tool calls as ``name xN`` pairs in first-use order."""
     counts: dict[str, int] = {}
@@ -797,6 +824,8 @@ def _add_verification_rows(table: Any, run: Any) -> None:
             table.add_row(label, text)
     if verification.named_like_command:
         table.add_row("Look before you trust", escape(verification.named_like_command.summary()))
+    for note in verification.notes:
+        table.add_row("Note", escape(note))
     if verification.patch:
         table.add_row("Patch", "saved (path below)")
     if verification.artifacts:
@@ -854,6 +883,7 @@ def _display_run_summary(run: Any) -> None:
 
     console.print(Panel(table, title="[bold]Agent Run Complete", border_style=state_color))
     _print_reported_problems(run)
+    _print_protected_files(run)
     if run.verification is not None and run.verification.patch:
         # Print outside the table so the path is never truncated and stays copy-pasteable.
         patch_path = USER_CONFIG_DIR / "runs" / run.id / "change.patch"
@@ -918,6 +948,11 @@ def _run_output_payload(run: Any, *, profile: Any | None = None) -> dict[str, ob
     contract_eval = getattr(run, "contract_evaluation", None)
     if isinstance(contract_eval, ContractEvaluation):
         payload["completion_contract"] = contract_eval.model_dump(mode="json")
+    from agent_forge.agent.new_protected_files import run_protected_files
+
+    protected = run_protected_files(run.id)
+    if any(protected.values()):
+        payload["protected_files"] = protected
     context_stats = getattr(run, "context_stats", None)
     if isinstance(context_stats, dict) and context_stats:
         payload["context"] = context_stats

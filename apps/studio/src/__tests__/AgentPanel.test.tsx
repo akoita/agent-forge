@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { AgentPanel } from "../components/AgentPanel";
+import { AgentPanel, CONTINUE_PROMPT } from "../components/AgentPanel";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import type { AvailableCommand, PermissionRequest, SessionConfigOption } from "../types/acp";
 
@@ -178,6 +178,35 @@ function clipboardWith(files: File[], text = ""): DataTransfer {
     getData: (format: string) => (format === "text/plain" ? text : ""),
   } as unknown as DataTransfer;
 }
+
+describe("AgentPanel after a turn stopped at a limit", () => {
+  it("goes on from where it stopped, without sending the first prompt again", async () => {
+    const user = userEvent.setup();
+    const { onSendPrompt } = renderComposer({
+      timeline: [
+        {
+          id: "err-1",
+          kind: "error",
+          prompt: "Fix every test",
+          error: {
+            code: "budget",
+            title: "Stopped at agent-forge's step limit for one run",
+            cause: "This is agent-forge's own per-run limit, not your provider account.",
+            actions: [
+              { id: "continue", label: "Continue with more budget" },
+              { id: "retry", label: "Try again" },
+            ],
+            detail: "Max iterations reached",
+          },
+        } as TimelineEntry,
+      ],
+    });
+    const card = screen.getByRole("alert", { name: /step limit/ });
+    await user.click(within(card).getByRole("button", { name: "Continue with more budget" }));
+    expect(onSendPrompt).toHaveBeenCalledTimes(1);
+    expect(onSendPrompt.mock.calls[0][0]).toBe(CONTINUE_PROMPT);
+  });
+});
 
 describe("AgentPanel image attachments", () => {
   it("attaches a pasted image, previews it, and sends it with the prompt", async () => {

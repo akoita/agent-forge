@@ -4,18 +4,32 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from docker.errors import APIError, BuildError, ImageNotFound
 
 from agent_forge.llm.errors import SandboxStartupError
 
+if TYPE_CHECKING:
+    from agent_forge.sandbox.base import SandboxConfig
+
 _DEVCONTAINER_CANDIDATES: tuple[tuple[str, ...], ...] = (
     (".devcontainer", "devcontainer.json"),
     (".devcontainer.json",),
+)
+
+#: Settings that set the container up after it is created, in the order they apply.
+#: They are project code and usually need the network, so none of them runs.
+_NOT_APPLIED: tuple[str, ...] = (
+    "features",
+    "initializeCommand",
+    "onCreateCommand",
+    "updateContentCommand",
+    "postCreateCommand",
+    "postStartCommand",
+    "postAttachCommand",
 )
 
 
@@ -30,7 +44,8 @@ class DevcontainerSpec:
     build_args: dict[str, str] = field(default_factory=dict)
     build_target: str | None = None
     container_env: dict[str, str] = field(default_factory=dict)
-    post_create_command: str | None = None
+    skipped: tuple[str, ...] = ()
+    """The setup settings the file uses that Agent Forge does not apply."""
 
 
 def _strip_json_comments(raw: str) -> str:
@@ -116,13 +131,23 @@ def _resolve_within_repo(candidate: Path, repo_root: Path, label: str) -> Path:
     return resolved
 
 
-def _parse_post_create_command(raw: Any) -> str | None:
-    if isinstance(raw, str):
-        cleaned = raw.strip()
-        return cleaned or None
-    if isinstance(raw, list) and all(isinstance(part, str) for part in raw) and raw:
-        return shlex.join(raw)
-    return None
+def _skipped_setup(data: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(name for name in _NOT_APPLIED if data.get(name))
+
+
+def describe_skipped_setup(config: SandboxConfig) -> str:
+    """Say which setup steps of the project's devcontainer did not run, or ``""``.
+
+    Only the names of the settings are given, never the commands: those are the
+    project's text, and this goes into prompts and results.
+    """
+    if config.backend != "docker" or not config.devcontainer_skipped:
+        return ""
+    return (
+        "The setup steps in the project's devcontainer.json did not run: "
+        f"{', '.join(config.devcontainer_skipped)}. Tools they install are missing from the "
+        "sandbox. To have them in every sandbox, install them in the devcontainer's image."
+    )
 
 
 def _parse_string_dict(raw: Any) -> dict[str, str]:
@@ -217,7 +242,7 @@ def discover_devcontainer(repo_path: str | Path) -> DevcontainerSpec | None:
         build_args=build_args,
         build_target=build_target,
         container_env=_parse_string_dict(parsed.get("containerEnv")),
-        post_create_command=_parse_post_create_command(parsed.get("postCreateCommand")),
+        skipped=_skipped_setup(parsed),
     )
 
 

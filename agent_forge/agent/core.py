@@ -35,6 +35,7 @@ from agent_forge.agent.journal import (
     RunJournal,
 )
 from agent_forge.agent.models import AgentRun, RunState
+from agent_forge.agent.new_protected_files import ProtectedFilesGuard
 from agent_forge.agent.persistence import save_run
 from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.agent.run_limits import append_note, limits_note, status_line
@@ -245,8 +246,10 @@ async def react_loop(
         run_trace=run_trace,
     )
     trace_token = activate(run_trace)
+    guard = ProtectedFilesGuard(run, sandbox, active_gate, active_journal, event_bus)
     if code_bridge is not None:
         code_bridge.set_completed_results(completed_results_by_key)
+        code_bridge.guard = guard
     hook_runner, hooks_token = await _start_hooks(run, active_journal)
     start_long_run(run, active_journal, llm=llm, tools=active_tools, sandbox=sandbox)
     set_trace_context(run.id)
@@ -273,6 +276,7 @@ async def react_loop(
     )
 
     try:
+        await guard.begin()
         resumed_stopped = await _resume_pending_tool_calls(
             run,
             active_tools,
@@ -285,6 +289,7 @@ async def react_loop(
             approval_gate=active_gate,
             on_checkpoint=on_checkpoint,
             cancellation_token=cancellation_token,
+            guard=guard,
         )
         if not resumed_stopped:
             await _run_loop_iterations_or_stop(
@@ -308,6 +313,7 @@ async def react_loop(
                 completion_contract=completion_contract,
                 context_engine=active_context,
                 stream_tokens=stream_tokens,
+                guard=guard,
             )
 
     except asyncio.CancelledError:
@@ -332,6 +338,10 @@ async def react_loop(
             run.id,
             {"error": str(exc), "error_type": type(exc).__name__},
         )
+
+    finally:
+        # After Stop nobody is asked: new files are held and listed.
+        await guard.finish(ask=run.state not in (RunState.CANCELLED, RunState.PAUSED))
 
     if run.state != RunState.PAUSED:
         run.completed_at = datetime.now(UTC)
@@ -790,6 +800,7 @@ async def _run_loop_iterations(
     completion_contract: CompletionContract | None = None,
     context_engine: ContextEngine | None = None,
     stream_tokens: bool = False,
+    guard: ProtectedFilesGuard | None = None,
 ) -> None:
     remediation_attempts = 0
     stop_state = {"continuations": 0}
@@ -949,6 +960,7 @@ async def _run_loop_iterations(
             on_checkpoint=on_checkpoint,
             cancellation_token=cancellation_token,
             allow_parallel_tools=provider_caps.parallel_tool_calls,
+            guard=guard,
         )
         if stopped or await _stop_on_refusals(run, journal, on_checkpoint, event_bus):
             return
@@ -1072,6 +1084,7 @@ async def _finish_run(
                 "stdout": run.verification.stdout,
                 "stderr": run.verification.stderr,
                 "kind": run.verification.kind,
+                "sandbox": run.verification.sandbox,
                 "artifacts": run.verification.artifact_manifest(),
                 "integrity": asdict(run.verification.integrity)
                 if run.verification.integrity is not None
@@ -1083,6 +1096,7 @@ async def _finish_run(
                 "named_like_command": asdict(run.verification.named_like_command)
                 if run.verification.named_like_command
                 else None,
+                "notes": run.verification.notes,
             },
             iteration=run.iterations,
         )

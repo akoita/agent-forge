@@ -40,6 +40,7 @@ from agent_forge.sandbox.base import (
     linked_worktree_git_dir,
     parse_published_ports,
     pinned_git_marker,
+    pinned_parents,
     protected_workspace_paths,
     refuse_disk_that_ignores_case,
     sanitize_sandbox_env,
@@ -52,10 +53,12 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
 )
 from agent_forge.sandbox.exec_kill import EXEC_ID_VAR, kill_script, new_exec_id
+from agent_forge.sandbox.git_folders import ready_git_folders
 from agent_forge.sandbox.image_build import BUNDLED_DOCKERFILES, image_freshness
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.orphans import OWNER_LABEL, owner_label, reap_orphaned_sandboxes_once
 from agent_forge.sandbox.output_stream import OutputSink, current_sink, threadsafe_sink
+from agent_forge.sandbox.passwd_view import write_container_passwd
 from agent_forge.sandbox.ports import (
     RELAY_SCRIPT,
     STOP_LISTENER_SCRIPT,
@@ -65,6 +68,7 @@ from agent_forge.sandbox.ports import (
     relay_env,
 )
 from agent_forge.sandbox.project_toolchains import ToolchainPlan, plan_from_specs
+from agent_forge.sandbox.scratch_space import CACHE_SIZE, TMP_SIZE, explain_full_sandbox
 from agent_forge.sandbox.sessions import SessionLimits, SessionSnapshot
 
 if TYPE_CHECKING:
@@ -77,6 +81,7 @@ logger = get_logger("sandbox")
 
 # Retry policy for sandbox start (spec § 7.2)
 _START_MAX_RETRIES = 2
+_MISSING_SOURCE = "bind source path does not exist"
 _START_RETRY_DELAY_S = 5.0
 _MOUNT_PROBE_TIMEOUT_S = 30.0
 #: What docker-py reports for a unix socket. SSH gives ``http+docker://ssh``.
@@ -100,8 +105,44 @@ def _network_gateway(network: Network) -> str:
     raise ValueError(msg)
 
 
+#: What a container runs between commands.
+_IDLE_COMMAND = ("/bin/sh", "-c", "while :; do /bin/sleep 3600; done")
+
+
 class MountsRefusedError(SandboxStartupError):
     """A new container does not show the folders it was asked to show."""
+
+
+def _runs_more_than_idle(rows: list[tuple[str, str, str, str]]) -> bool:
+    """Whether *rows* (pid, parent, state, command) hold more than the idle loop.
+
+    A command can take the loop's name, or stop the loop and stand in for it.
+    So only the expected chain of parents counts, and nothing in it may be stopped.
+    """
+    alive = [row for row in rows if not row[2].startswith("Z")]
+    if any(state[:1] in ("T", "t") for _, _, state, _ in alive):
+        return True
+    pids = {pid for pid, _, _, _ in alive}
+    idle = " ".join(_IDLE_COMMAND)
+    outside = [row for row in alive if row[1] not in pids]
+    init = next((pid for pid, _, _, command in outside if command.endswith(f" -- {idle}")), None)
+    loop = next(
+        (
+            pid
+            for pid, parent, _, command in alive
+            if command == idle and (parent == init if init else parent not in pids)
+        ),
+        None,
+    )
+    pause = next(
+        (
+            pid
+            for pid, parent, _, command in alive
+            if loop and parent == loop and command == "/bin/sleep 3600"
+        ),
+        None,
+    )
+    return bool(pids - {init, loop, pause})
 
 
 class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
@@ -114,11 +155,12 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
     - Read-only root filesystem (``--read-only``)
     - No new privileges (``--security-opt no-new-privileges``)
     - PID limit (``--pids-limit 256``)
-    - Tmpfs for ``/tmp`` (``noexec``, ``nosuid``, 64m)
+    - Tmpfs for ``/tmp`` (``noexec``, ``nosuid``, 128m) and ``/cache`` (``nosuid``, 1g)
     - CPU and memory limits from config
     """
 
     def __init__(self) -> None:
+        self.read_only_paths = None
         self._client: docker.DockerClient = docker.from_env()
         self._container: Container | None = None
         self._state = SandboxState.IDLE
@@ -126,6 +168,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         self._sessions: DockerSessionManager | None = None
         self._repo_path: str | None = None
         self._setup_cache_dir: str | None = None
+        self._passwd_path: str | None = None
         self._repo_real: str | None = None
         self._requested_binds: list[Bind] = []
         self._mounts_confirmed = True
@@ -357,6 +400,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         published_ports = self._resolve_published_ports(cfg)
         await self._start_egress_proxy(cfg, repo_path)
         try:
+            self._passwd_path = await asyncio.to_thread(self._write_passwd, cfg)
             image = await self._prepare_image(cfg, repo_path)
             self._setup_cache_dir = (
                 await self._run_setup_phase(repo_path, image, cfg)
@@ -365,14 +409,14 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             )
         except BaseException:
             await self._stop_egress_proxy()
-            self._cleanup_setup_cache()
+            self._cleanup_host_files()
             raise
 
         try:
             neighbours = await asyncio.to_thread(self._neighbours, frozenset())
         except MountsRefusedError:
             await self._stop_egress_proxy()
-            self._cleanup_setup_cache()
+            self._cleanup_host_files()
             self._state = SandboxState.STOPPED
             raise
         run_kwargs = self._build_container_run_kwargs(
@@ -411,7 +455,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             except MountsRefusedError:
                 # Final: the same request would meet the same folder.
                 await self._stop_egress_proxy()
-                self._cleanup_setup_cache()
+                self._cleanup_host_files()
                 self._state = SandboxState.STOPPED
                 raise
             except (APIError, Exception) as exc:  # noqa: BLE001
@@ -429,7 +473,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
                     await asyncio.sleep(_START_RETRY_DELAY_S)
 
         await self._stop_egress_proxy()
-        self._cleanup_setup_cache()
+        self._cleanup_host_files()
         self._state = SandboxState.STOPPED
         if last_exc is not None and _is_missing_image_error(last_exc):
             msg = (
@@ -519,6 +563,9 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             # Shown by every client: the start could not prove what it mounted.
             info["mounts"] = "unconfirmed"
             info["label"] += ", folders not confirmed"
+        if self._config.devcontainer_skipped:
+            info["setup_skipped"] = ", ".join(self._config.devcontainer_skipped)
+            info["label"] += ", devcontainer setup steps not run"
         return info
 
     def _require_runtime(self, runtime: str) -> None:
@@ -728,17 +775,37 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             except APIError as remove_exc:
                 logger.warning("container_force_remove_error", error=str(remove_exc))
 
-    def _cleanup_setup_cache(self) -> None:
+    def _cleanup_host_files(self) -> None:
         if self._setup_cache_dir is not None:
             shutil.rmtree(self._setup_cache_dir, ignore_errors=True)
             self._setup_cache_dir = None
+        self._remove_passwd()
+
+    def _remove_passwd(self) -> None:
+        if self._passwd_path is not None:
+            shutil.rmtree(os.path.dirname(self._passwd_path), ignore_errors=True)
+            self._passwd_path = None
+
+    def _write_passwd(self, cfg: SandboxConfig) -> str:
+        """Write the user database that the setup container and the sandbox both show."""
+        home = self._build_environment(cfg)["HOME"]
+        try:
+            workspaces = live_workspaces.live_paths(None)
+        except OSError as exc:
+            msg = f"The sandbox could not find out which other sandboxes are running: {exc}"
+            raise MountsRefusedError(msg) from exc
+        if self._repo_real is not None:
+            workspaces.append(self._repo_real)
+        return write_container_passwd(
+            self._host_uid, self._host_gid, home, [os.path.realpath(path) for path in workspaces]
+        )
 
     async def stop(self) -> None:
         """Stop and remove the sandbox container."""
         if self._container is None:
             self._forget_live()
             await self._stop_egress_proxy()
-            self._cleanup_setup_cache()
+            self._cleanup_host_files()
             self._state = SandboxState.STOPPED
             return
 
@@ -750,7 +817,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             self._repo_path = None
             self._forget_live()
             await self._stop_egress_proxy()
-            self._cleanup_setup_cache()
+            self._cleanup_host_files()
             self._shell = "bash"
             self._state = SandboxState.STOPPED
             logger.info("sandbox_stopped")
@@ -935,7 +1002,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             command,
             timeout_seconds=timeout_seconds,
         )
-        return result
+        return explain_full_sandbox(result, self._config.memory_limit)
 
     async def read_file(self, path: str) -> str:
         """Read a file from the sandbox filesystem."""
@@ -1030,15 +1097,9 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         # configuration (no mode, no allowlist) gets the unproxied bridge network.
         legacy_open = network_enabled and not cfg.network_mode and not cfg.allowed_egress_domains
         effective_network = legacy_open or proxy_active
-        # Mount the writable, executable /cache even with the network off: a live
-        # network switch (RFC-008) installs packages there, and /tmp is noexec.
-        use_cache = setup_cache_dir is not None or cfg.writable_cache_mounts
-        tmpfs = self._build_tmpfs(
-            cfg,
-            network_enabled=True,
-            mount_cache_tmpfs=setup_cache_dir is None,
-        )
-        environment = self._build_environment(cfg, use_cache=use_cache)
+        # /cache is a folder kept from setup or a tmpfs of its own, never both.
+        tmpfs = self._build_tmpfs(mount_cache_tmpfs=setup_cache_dir is None)
+        environment = self._build_environment(cfg)
         binds = self._binds(cfg, repo_path, setup_cache_dir)
         self._requested_binds = binds
 
@@ -1046,7 +1107,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             "image": image,
             "entrypoint": "",
             # Full paths: PATH can name folders that project code wrote to.
-            "command": ["/bin/sh", "-c", "while :; do /bin/sleep 3600; done"],
+            "command": list(_IDLE_COMMAND),
             "detach": True,
             "init": True,
             "remove": True,
@@ -1082,6 +1143,17 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             run_kwargs["ports"] = published_ports
         return run_kwargs
 
+    async def commands_left(self) -> bool | None:
+        """Whether the container runs more than its own idle loop."""
+        if self._container is None:
+            return False
+        try:
+            found = await asyncio.to_thread(self._container.top, ps_args="-eo pid,ppid,stat,args")
+            rows = [[str(cell) for cell in row] for row in found["Processes"]]
+            return _runs_more_than_idle([(p, up, st, args) for p, up, st, args in rows])
+        except Exception:  # noqa: BLE001 - an unreadable list tells nothing
+            return None
+
     def _binds(self, cfg: SandboxConfig, repo_path: str, setup_cache_dir: str | None) -> list[Bind]:
         """Return every host path a container shows, the workspace first."""
         root = self._repo_real or os.path.realpath(repo_path)
@@ -1099,11 +1171,21 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         pinned = pinned_git_marker(repo_path)
         if pinned is not None:
             inside.append((pinned[0], ".git", not pinned[1]))
-        inside.extend((host, rel, True) for host, rel in protected_workspace_paths(repo_path))
+        protected = protected_workspace_paths(repo_path)
+        inside.extend((host, name, False) for host, name in pinned_parents(repo_path, protected))
+        inside.extend((host, rel, True) for host, rel in protected)
+        self._note_read_only(rel for _, rel, read_only in inside if read_only)
         binds.extend(
             Bind(host, f"{cfg.workspace_path}/{rel}", read_only, walk=os.path.join(root, rel))
             for host, rel, read_only in inside
         )
+        if self._passwd_path is not None:
+            # Programs that ask the user database for their home find the sandbox HOME.
+            outside(self._passwd_path, container_mounts.USER_DATABASE, read_only=True)
+        for name, source in ready_git_folders(root, cfg.git_folders):
+            place = f"{cfg.workspace_path}/{name}/.git"
+            # As asked for: this source was made without links, so one found later is wrong.
+            binds.append(Bind(source, place, read_only=False, walk=source, foreign=True))
         return binds
 
     def _daemon_is_local(self) -> bool:
@@ -1168,8 +1250,15 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             cfg: The sandbox configuration.
             neighbours: :meth:`_neighbours` as read before the binds were built.
         """
+        while True:
+            try:
+                created = await asyncio.to_thread(lambda: self._client.containers.run(**run_kwargs))
+                break
+            except APIError as exc:
+                # Each time leaves something out, so this ends.
+                if not self._drop_unseen(run_kwargs, exc):
+                    raise
         binds = self._requested_binds
-        created = await asyncio.to_thread(lambda: self._client.containers.run(**run_kwargs))
         assert created is not None  # noqa: S101
         try:
             await self._confirm_mounts(created, binds, cfg, neighbours)
@@ -1178,6 +1267,42 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             await asyncio.shield(self._stop_container_instance(created))
             raise
         return cast("Container", created)
+
+    def _drop_unseen(self, run_kwargs: dict[str, Any], exc: APIError) -> bool:
+        """Leave out what the harness made when *exc* says that Docker does not find it.
+
+        A Docker with a temporary folder of its own, or on another computer, sees the
+        project but not these files. The container then shows the image's own user
+        database, on its read-only root, or no git data in the inner repositories.
+        No other mount is ever left out.
+        """
+        said = str(exc.explanation or "").rstrip()
+        if _MISSING_SOURCE not in said:
+            return False
+        git = [bind for bind in self._requested_binds if bind.foreign]
+        if any(said.endswith(bind.source) for bind in git):
+            logger.warning(
+                "sandbox_git_folders_not_shown",
+                detail="Docker cannot read this computer's temporary folder, so the "
+                "repositories inside the project have no git data.",
+            )
+            self._leave_out(run_kwargs, {bind.target for bind in git})
+            return True
+        path = self._passwd_path
+        if path is None or not said.endswith(path):
+            return False
+        logger.warning(
+            "sandbox_user_database_not_shown",
+            detail="Docker cannot read this computer's temporary folder, so programs that ask "
+            "the user database for their home get the image's home, not $HOME.",
+        )
+        self._leave_out(run_kwargs, {container_mounts.USER_DATABASE})
+        self._remove_passwd()
+        return True
+
+    def _leave_out(self, run_kwargs: dict[str, Any], targets: set[str]) -> None:
+        run_kwargs["mounts"] = [m for m in run_kwargs["mounts"] if m["Target"] not in targets]
+        self._requested_binds = [b for b in self._requested_binds if b.target not in targets]
 
     async def _confirm_mounts(
         self,
@@ -1252,45 +1377,29 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             outside=list(verdict.unknown_outside),
         )
 
-    def _build_environment(
-        self,
-        cfg: SandboxConfig,
-        *,
-        use_cache: bool | None = None,
-    ) -> dict[str, str]:
+    def _build_environment(self, cfg: SandboxConfig) -> dict[str, str]:
         environment = sanitize_sandbox_env(cfg.env_vars)
-        effective_cache = (
-            use_cache
-            if use_cache is not None
-            else (cfg.network_enabled and cfg.writable_cache_mounts)
-        )
-        apply_sandbox_cache_env(environment, use_cache=effective_cache)
-        if effective_cache:
-            # /tmp is small and its files cannot be run. Build tools compile into the
-            # temporary folder and run the result, so it sits next to the caches,
-            # where both already hold.
-            environment.setdefault("TMPDIR", CACHE_TEMP_DIR)
+        apply_sandbox_cache_env(environment, use_cache=True)
+        # /tmp is small and its files cannot be run. Build tools compile into the
+        # temporary folder and run the result, so it sits next to the caches,
+        # where both already hold.
+        environment.setdefault("TMPDIR", CACHE_TEMP_DIR)
         if self._egress_proxy is not None and self._egress_proxy.bound_port is not None:
             environment.update(build_proxy_env_vars(self._egress_proxy.proxy_url))
         return environment
 
-    def _build_tmpfs(
-        self,
-        cfg: SandboxConfig,
-        *,
-        network_enabled: bool | None = None,
-        mount_cache_tmpfs: bool = True,
-    ) -> dict[str, str]:
-        """Build tmpfs mounts for scratch space and optional package caches."""
-        net_enabled = cfg.network_enabled if network_enabled is None else network_enabled
-        tmpfs = {
-            "/tmp": self._tmpfs_options(size="128m", executable=False),  # noqa: S108
-        }
-        if mount_cache_tmpfs and net_enabled and cfg.writable_cache_mounts:
-            tmpfs["/cache"] = self._tmpfs_options(size="1g", executable=True)
+    def _build_tmpfs(self, *, mount_cache_tmpfs: bool) -> dict[str, str]:
+        """Build the in-memory folders, which count against the container's memory.
+
+        ``/cache`` is there with the network off too: the network can open while the
+        sandbox runs, and downloads and builds then need the room (#981).
+        """
+        tmpfs = {"/tmp": self._tmpfs_options(size=TMP_SIZE, executable=False)}  # noqa: S108
+        if mount_cache_tmpfs:
+            tmpfs["/cache"] = self._tmpfs_options(size=CACHE_SIZE, executable=True)
             # TMPDIR must exist before the first command, and nothing can create a
             # folder in a tmpfs before the container starts.
-            tmpfs[CACHE_TEMP_DIR] = self._tmpfs_options(size="1g", executable=True)
+            tmpfs[CACHE_TEMP_DIR] = self._tmpfs_options(size=CACHE_SIZE, executable=True)
         return tmpfs
 
     def _tmpfs_options(self, *, size: str, executable: bool) -> str:

@@ -11,8 +11,10 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.check_integrity import CheckIntegrity
+from agent_forge.agent.check_sandbox import clean_sandbox_record, sandbox_phrase
 from agent_forge.agent.command_names import NamedLikeCommand
 from agent_forge.agent.frozen_spec import SpecOutcome
+from agent_forge.agent.new_protected_files import protected_files_summary, protected_lines
 from agent_forge.agent.original_tests import OriginalTests
 from agent_forge.llm.base import TokenUsage
 from agent_forge.observability.cost import _estimate_cost
@@ -152,6 +154,11 @@ def _verification(data: Mapping[str, Any]) -> dict[str, Any]:
     alike = NamedLikeCommand.from_record(data.get("named_like_command"))
     if alike:
         check["named_like_command"] = alike.summary()
+    if data.get("notes"):
+        check["notes"] = [str(note) for note in data["notes"]]
+    sandbox = clean_sandbox_record(data.get("sandbox"))
+    if sandbox:
+        check["sandbox"] = sandbox
     return check
 
 
@@ -171,8 +178,9 @@ def build_turn_receipt(
     Returns:
         A JSON-ready dict with ``files``, ``commands``, ``verification``,
         ``tokens``, ``cost_usd``, ``duration_seconds``, ``tool_calls``, ``state``,
-        ``problems`` (reports from the ``report_problem`` tool) and ``model_fallback``
-        (the model the run moved to after a refusal, or ``None``).
+        ``problems`` (reports from the ``report_problem`` tool), ``model_fallback``
+        (the model the run moved to after a refusal, or ``None``) and ``protected``
+        (files that editors or git can run: see ``protected_files_summary``).
     """
     entries_list = list(entries)
     files: dict[str, dict[str, Any]] = {}
@@ -242,6 +250,7 @@ def build_turn_receipt(
         "state": state,
         "problems": problems_from_journal(entries_list),
         "model_fallback": _model_fallback(entries_list),
+        "protected": protected_files_summary(entries_list),
     }
 
 
@@ -285,16 +294,17 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
     if receipt["commands"]:
         lines += ["", COMMAND_FILES_NOTE]
         lines += ["", "## Commands run", ""]
-        for item in receipt["commands"]:
-            status = "passed" if item["exit_code"] == 0 else f"exit {item['exit_code']}"
-            seconds = item["duration_ms"] / 1000
-            lines.append(f"- {_code(item['command'])}: {status}, {seconds:.1f} s")
+        lines += [_command_line(item) for item in receipt["commands"]]
+    protected = protected_lines(receipt.get("protected") or {}, code=_code)
+    if protected:
+        lines += ["", "## Files to check", "", *(f"- {line}" for line in protected)]
     lines += ["", "## Verification", ""]
     check = receipt["verification"]
     if check:
         reason = f" ({check['reason']})" if check["reason"] else ""
         verdict = "passed" if check["passed"] else "failed"
-        lines.append(f"- {_code(check['command'] or 'verify')}: {verdict}{reason}")
+        where = sandbox_phrase(check.get("sandbox"))
+        lines.append(f"- {_code(check['command'] or 'verify')}: {verdict}{reason}, {where}")
         if check.get("protected_changes"):
             changed = ", ".join(_code(path) for path in check["protected_changes"])
             lines.append(f"- Protected files changed: {changed}")
@@ -303,6 +313,7 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
         lines += [f"- {line}" for line in check.get("spec") or []]
         if check.get("named_like_command"):
             lines.append(f"- {check['named_like_command']}.")
+        lines += [f"- {note}" for note in check.get("notes") or []]
     else:
         lines.append("No independent check ran.")
     if receipt["problems"]:
@@ -316,6 +327,11 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
         f"{receipt['duration_seconds']:.1f} s.",
     ]
     return "\n".join(lines)
+
+
+def _command_line(item: Mapping[str, Any]) -> str:
+    status = "passed" if item["exit_code"] == 0 else f"exit {item['exit_code']}"
+    return f"- {_code(item['command'])}: {status}, {item['duration_ms'] / 1000:.1f} s"
 
 
 def _code(text: str) -> str:

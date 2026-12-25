@@ -17,8 +17,10 @@ from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.prompts import build_hosted_system_prompt, build_system_prompt
 from agent_forge.config import ContextSettings
 from agent_forge.extensions.discovery import discover_extension_prompt_fragments
+from agent_forge.host_programs import sandbox_can_write
 from agent_forge.llm.base import Role
 from agent_forge.llm.capabilities import query_provider_capabilities
+from agent_forge.protected_files import sandbox_stopped
 from agent_forge.sandbox.base import (
     SandboxConfig,
     default_container_runtime,
@@ -32,7 +34,7 @@ from agent_forge.sandbox.devcontainer import (
 from agent_forge.sandbox.factory import workspace_dir_for
 from agent_forge.sandbox.limits import resolve_cpu_limit
 from agent_forge.sandbox.network_policy import describe_egress
-from agent_forge.sandbox.project_toolchains import describe_toolchains, detect_tool_pins
+from agent_forge.sandbox.project_toolchains import describe_tools, detect_tool_pins
 from agent_forge.sandbox.toolchain import (
     DEFAULT_SANDBOX_IMAGE,
     TOOLCHAIN_IMAGES,
@@ -131,9 +133,18 @@ def build_agent_config(
             getattr(getattr(cfg, "telemetry", None), "capture_content", False)
         ),
         web_tools="web" in (getattr(profile, "capabilities", None) or []),
+        guarded_paths=_guarded_paths(cfg),
         **_verify_fields(cfg),
         **long_run,
     )
+
+
+def _guarded_paths(cfg: Any) -> list[str]:
+    """``security.protected_paths``, guarding mocked configs."""
+    from agent_forge.config import SecuritySettings
+
+    settings = getattr(cfg, "security", None)
+    return list(settings.protected_paths) if isinstance(settings, SecuritySettings) else []
 
 
 def _verify_fields(cfg: Any) -> dict[str, Any]:
@@ -227,7 +238,7 @@ def _resolve_sandbox_source(
     toolchain: str,
     dockerfile: str,
     repo_path: str | Path | None,
-) -> tuple[str, str, str, str, dict[str, str], str | None, dict[str, str]]:
+) -> tuple[str, str, str, str, dict[str, str], str | None, dict[str, str], tuple[str, ...]]:
     """Resolve runtime image/toolchain/dockerfile with explicit-over-devcontainer precedence."""
     if dockerfile and repo_path is not None:
         spec = resolve_dockerfile_spec(repo_path, dockerfile)
@@ -239,6 +250,7 @@ def _resolve_sandbox_source(
             dict(spec.build_args),
             spec.build_target,
             {},
+            (),
         )
 
     if (raw_image and raw_image != DEFAULT_SANDBOX_IMAGE) or toolchain != "auto":
@@ -247,7 +259,7 @@ def _resolve_sandbox_source(
             toolchain=toolchain,
             repo_path=repo_path,
         )
-        return resolved_image, resolved_toolchain, dockerfile, "", {}, None, {}
+        return resolved_image, resolved_toolchain, dockerfile, "", {}, None, {}, ()
 
     if repo_path is not None:
         dc_spec = discover_devcontainer(repo_path)
@@ -263,16 +275,17 @@ def _resolve_sandbox_source(
                     dict(dc_spec.build_args),
                     dc_spec.build_target,
                     env_vars,
+                    dc_spec.skipped,
                 )
             if dc_spec.image:
-                return dc_spec.image, "devcontainer", "", "", {}, None, env_vars
+                return dc_spec.image, "devcontainer", "", "", {}, None, env_vars, dc_spec.skipped
 
     resolved_image, resolved_toolchain = resolve_sandbox_image(
         raw_image,
         toolchain=toolchain,
         repo_path=repo_path,
     )
-    return resolved_image, resolved_toolchain, dockerfile, "", {}, None, {}
+    return resolved_image, resolved_toolchain, dockerfile, "", {}, None, {}, ()
 
 
 def build_sandbox_config(
@@ -314,6 +327,7 @@ def build_sandbox_config(
         build_args,
         build_target,
         env_vars,
+        devcontainer_skipped,
     ) = _resolve_sandbox_source(
         raw_image=cfg.sandbox.image,
         toolchain=toolchain,
@@ -329,12 +343,19 @@ def build_sandbox_config(
                 # Pinned versions come from mise on the universal image (#478).
                 resolved_image, resolved_toolchain = TOOLCHAIN_IMAGES["universal"], "universal"
                 toolchain_pins = [pin.spec for pin in plan.pins]
+    if repo_path is not None:
+        from agent_forge.host_programs import sandbox_can_write
+
+        # On record before create_sandbox may run a host program for this project.
+        sandbox_can_write(repo_path)
     return SandboxConfig(
         backend=cfg.sandbox.backend,
         image=resolved_image,
         runtime=_configured_runtime(cfg.sandbox),
+        launcher="forge" if getattr(cfg.sandbox, "launcher", "bwrap") == "forge" else "bwrap",
         toolchain=resolved_toolchain,
         toolchain_pins=toolchain_pins,
+        devcontainer_skipped=list(devcontainer_skipped),
         dockerfile=resolved_dockerfile,
         build_context=build_context,
         build_args=build_args,
@@ -499,12 +520,7 @@ def render_task_system_prompt(
 
     tool_definitions = tools.list_definitions()
     network_egress = describe_egress(sandbox_config, repo_path)
-    toolchains = describe_toolchains(
-        sandbox_config.backend,
-        sandbox_config.image,
-        sandbox_config.toolchain,
-        sandbox_config.toolchain_pins,
-    )
+    toolchains = describe_tools(sandbox_config)
     if report_schema is not None:
         return build_hosted_system_prompt(
             task,
@@ -660,6 +676,7 @@ async def execute_agent_run(
         try:
             if manage_sandbox:
                 await sandbox.stop()
+                await sandbox_stopped(sandbox)
         finally:
             await llm.close()
 
@@ -1054,6 +1071,8 @@ async def run_agent_task(
         llm = _build_llm_instance(cfg, provider_name, api_key, provider_factory)
         await _ensure_image_support(llm, agent_config, task_images)
 
+        # On record before any factory or sandbox runs a host program for this project.
+        sandbox_can_write(repo_path)
         if warm_sandbox is not None:
             from agent_forge.sandbox.warm import WARM_TERMINAL_SESSION_MAX_SECONDS
 

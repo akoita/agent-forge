@@ -8,7 +8,7 @@ import inspect
 import json
 import subprocess
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
@@ -16,6 +16,7 @@ from click.testing import CliRunner
 from agent_forge.agent import persistence
 from agent_forge.cli import _run_agent, main
 from agent_forge.config import ForgeConfig
+from agent_forge.evidence.statement import build_statement
 from agent_forge.llm.base import LLMResponse
 from agent_forge.sandbox.base import ExecResult
 
@@ -93,6 +94,9 @@ def test_cli_reports_verified_outcome(
     verifier_sandbox = AsyncMock()
     verifier_sandbox.start.side_effect = start_verifier
     verifier_sandbox.exec.return_value = ExecResult(check_code, "check output", "")
+    verifier_sandbox.describe = MagicMock(
+        return_value={"backend": "bwrap", "label": "OS sandbox (bubblewrap)"}
+    )
     model = AsyncMock()
     model.complete.return_value = LLMResponse(content="Done", finish_reason="stop")
 
@@ -134,6 +138,10 @@ def test_cli_reports_verified_outcome(
     assert "Run Summary" not in response.stdout
     assert payload["verification"]["base_revision"] == revision
     assert payload["verification"]["reason"] == expected
+    ran = {"backend": "bwrap", "label": "OS sandbox (bubblewrap)"} if edit else None
+    assert payload["verification"]["sandbox"] == ran
+    signed = build_statement(payload)["predicate"]["run_report"]
+    assert signed["verification"]["sandbox"] == ran
     assert payload["state"] == ("completed" if expected == "verified" else "verification_failed")
     assert payload["completion_contract"]["passed"] is (expected == "verified")
     if expected != "verified":

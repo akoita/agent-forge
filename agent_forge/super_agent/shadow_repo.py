@@ -13,9 +13,11 @@ The folder itself is only read, never written, by this module.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import stat
 import subprocess
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -58,6 +60,9 @@ _IDENTITY = ("-c", "user.name=Agent Forge", "-c", "user.email=agent-forge@localh
 #: Private copy path -> the user's folder it mirrors.
 _FOLDER_OF: dict[Path, Path] = {}
 
+#: Requests run in threads, and only one may create a private copy.
+_CREATE_LOCK = threading.Lock()
+
 
 @dataclass
 class CopyNotes:
@@ -67,6 +72,8 @@ class CopyNotes:
     """Heavy or generated directories, relative to the folder."""
     skipped_files: list[str] = field(default_factory=list)
     """Files over the size limit, and links."""
+    repositories: list[str] = field(default_factory=list)
+    """Subfolders that are repositories of their own: only their files are copied."""
     too_big: bool = False
     """The folder has too many files, so threads cannot start."""
 
@@ -107,14 +114,23 @@ def thread_root(folder: Path, *, base: Path | None = None) -> Path:
     if is_git_folder(resolved):
         return resolved
     shadow = shadow_path(resolved, base)
-    if not (shadow / ".git").exists():
-        shadow.mkdir(parents=True, exist_ok=True)
-        _git(shadow, "init", "-q", "-b", "main")
-        # Threads commit in this copy, so it needs an identity even when the
-        # user has none set globally.
-        _git(shadow, "config", "user.name", _IDENTITY[1].split("=", 1)[1])
-        _git(shadow, "config", "user.email", _IDENTITY[3].split("=", 1)[1])
-        _git(shadow, *_IDENTITY, "commit", "-q", "--allow-empty", "-m", "Start of the private copy")
+    with _CREATE_LOCK:
+        if not (shadow / ".git").exists():
+            shadow.mkdir(parents=True, exist_ok=True)
+            _git(shadow, "init", "-q", "-b", "main")
+            # Threads commit in this copy, so it needs an identity even when the
+            # user has none set globally.
+            _git(shadow, "config", "user.name", _IDENTITY[1].split("=", 1)[1])
+            _git(shadow, "config", "user.email", _IDENTITY[3].split("=", 1)[1])
+            _git(
+                shadow,
+                *_IDENTITY,
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "Start of the private copy",
+            )
     _FOLDER_OF[shadow] = resolved
     return shadow
 
@@ -132,6 +148,49 @@ def is_private_copy(root: Path) -> bool:
 def copy_notes(root: Path) -> CopyNotes | None:
     """What the last refresh of the private copy at *root* left out; ``None`` before one."""
     return _NOTES.get(root.resolve())
+
+
+def _record_path(root: Path) -> Path:
+    """Beside the copy, never in it: sandboxes see the copy's files and git data."""
+    return root.with_name(f"{root.name}.repositories.json")
+
+
+def _record_repositories(root: Path, names: list[str]) -> None:
+    """Keep *names* for :func:`repositories_in`, also after a restart."""
+    record = _record_path(root)
+    draft = record.with_suffix(".tmp")
+    try:
+        draft.write_text(json.dumps(names), encoding="utf-8")
+        draft.replace(record)
+    except OSError as exc:
+        msg = f"Could not update the private copy of the folder: {exc}"
+        raise FolderCopyError(msg) from exc
+
+
+def repositories_in(root: Path) -> tuple[str, ...]:
+    """Subfolders of the private copy at *root* that are repositories in the user's folder.
+
+    The answer is what the last refresh found in the user's folder. It is empty
+    for a root that is not a private copy.
+    """
+    resolved = root.resolve()
+    if resolved not in _FOLDER_OF:
+        return ()
+    try:
+        names = json.loads(_record_path(resolved).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    if not isinstance(names, list):
+        return ()
+    return tuple(name for name in names if isinstance(name, str))
+
+
+def _is_repository(folder: Path) -> bool:
+    """Whether *folder* has git data: a git folder, or a file that names one."""
+    marker = folder / ".git"
+    if marker.is_symlink():
+        return False
+    return marker.is_file() or (marker / "HEAD").is_file()
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -162,7 +221,11 @@ def _walk(folder: Path, notes: CopyNotes) -> dict[str, os.stat_result]:
     """
     found: dict[str, os.stat_result] = {}
     for dirpath, dirnames, filenames in os.walk(folder):
+        dirnames.sort()  # the same order each time
         base = Path(dirpath).relative_to(folder)
+        name = base.as_posix()
+        if name != "." and name.isprintable() and _is_repository(Path(dirpath)):
+            notes.repositories.append(name)
         notes.skipped_dirs += [
             (base / d).as_posix()
             for d in sorted(dirnames)
@@ -202,6 +265,7 @@ def refresh_copy(root: Path) -> bool:
         return False
     notes = _NOTES[root.resolve()] = CopyNotes()
     wanted = _walk(folder, notes)
+    _record_repositories(root.resolve(), notes.repositories)
     existing = {
         p.relative_to(root).as_posix()
         for p in root.rglob("*")
@@ -290,6 +354,7 @@ __all__ = [
     "is_private_copy",
     "make_git_repository",
     "refresh_copy",
+    "repositories_in",
     "shadow_path",
     "thread_root",
     "user_folder",

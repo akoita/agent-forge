@@ -45,6 +45,8 @@ class Probe:
     commands: tuple[str, ...]
     mode: str = "off"
     timeout_seconds: int = _DEFAULT_TIMEOUT
+    git_folder: bool = False
+    """Show a prepared git folder at ``inner/.git`` (``SandboxConfig.git_folders``)."""
 
 
 @dataclass
@@ -232,6 +234,17 @@ def static_probes() -> list[Probe]:
             ),
             mode="open",
         ),
+        Probe(
+            "G01",
+            "a prepared git folder is shown writable at <folder>/.git",
+            (
+                "ls -A inner inner/.git; cat inner/.git/marker",
+                "echo more > inner/.git/new; echo write=$?; cat inner/.git/new",
+                "rm -rf inner/.git 2>/dev/null; echo rm=$?; ls -A inner",
+                "mv inner moved 2>&1; echo mv=$?",
+            ),
+            git_folder=True,
+        ),
     ]
 
 
@@ -352,8 +365,22 @@ async def observe(
     home = Path.home()
     watched = {"fixture": workdir, "home": home / ".af-diff-home"}
     watched["home"].mkdir(exist_ok=True)
+    git_folders: dict[str, str] = {}
+    if probe.git_folder:
+        data = workdir.parent / "git-data"
+        data.mkdir()
+        (data / "marker").write_text("prepared\n", encoding="utf-8")
+        (repo / "inner").mkdir()
+        git_folders["inner"] = str(data.resolve())
+        watched["git-data"] = data
     before = {name: snapshot(path) for name, path in watched.items()}
-    cfg = SandboxConfig(backend="bwrap", network_mode=probe.mode, memory_limit="512m", env_vars=env)
+    cfg = SandboxConfig(
+        backend="bwrap",
+        network_mode=probe.mode,
+        memory_limit="512m",
+        env_vars=env,
+        git_folders=git_folders,
+    )
     sandbox = factory()
     try:
         await sandbox.start(str(repo), cfg)

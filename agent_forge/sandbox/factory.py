@@ -8,13 +8,17 @@ from typing import Final
 
 import docker
 
+from agent_forge.host_programs import record_current_folder, sandbox_can_write
 from agent_forge.llm.errors import SandboxStartupError
+from agent_forge.observability import get_logger
 from agent_forge.sandbox.base import Sandbox, SandboxConfig
 from agent_forge.sandbox.bwrap import BwrapSandbox
 from agent_forge.sandbox.docker import DockerSandbox
-from agent_forge.sandbox.preflight import check_native
+from agent_forge.sandbox.preflight import check_forge, check_native
 from agent_forge.sandbox.remote import RemoteSandbox
 from agent_forge.sandbox.seatbelt import SeatbeltSandbox
+
+logger = get_logger("sandbox")
 
 _VALID_BACKENDS: Final[set[str]] = {"auto", "bwrap", "docker", "native", "remote", "seatbelt"}
 _BACKENDS: Final[dict[str, type[Sandbox]]] = {
@@ -25,7 +29,7 @@ _BACKENDS: Final[dict[str, type[Sandbox]]] = {
 }
 
 
-def create_sandbox(config: SandboxConfig | None = None) -> Sandbox:
+def create_sandbox(config: SandboxConfig | None = None, *, repo_path: str | None = None) -> Sandbox:
     """Create the configured sandbox backend.
 
     ``native`` picks the operating system's own sandbox (bubblewrap on Linux
@@ -35,10 +39,47 @@ def create_sandbox(config: SandboxConfig | None = None) -> Sandbox:
     ``remote`` runs commands on a machine a provider starts, such as an E2B
     microVM (ADR-047); ``auto`` never picks it, because it sends the project
     to a third party. No value ever falls back to running commands unsandboxed.
+
+    Pass *repo_path*, the project the sandbox will run on: the checks here run
+    host programs, and one found inside the project must not be used. Without
+    it, work inside the project or have opened it first.
     """
 
     cfg = config or SandboxConfig()
-    return _BACKENDS[resolve_backend(cfg.backend, runtime=cfg.runtime)]()
+    if repo_path is not None:
+        sandbox_can_write(repo_path)
+    backend = resolve_backend(cfg.backend, runtime=cfg.runtime)
+    if backend == "bwrap" and cfg.launcher == "forge":
+        return _linux_sandbox_with_forge()
+    return _BACKENDS[backend]()
+
+
+def launcher_fallback() -> str:
+    """Why ``launcher = "forge"`` uses bubblewrap here, or an empty string when it does not."""
+    forge = check_forge()
+    return "" if forge.ok else f"{forge.detail}. {forge.hint}".strip()
+
+
+def _linux_sandbox_with_forge() -> Sandbox:
+    """The Linux OS sandbox on ``forge-sandbox``, or on bubblewrap when that cannot run.
+
+    Both launchers apply the same mounts, network mode, limits and seccomp
+    filter, so the fallback changes how a command starts, not what it may do.
+    The choice is made here, once: a sandbox never changes its launcher, and a
+    launch that the Rust launcher refuses is not tried again with bubblewrap.
+    """
+    # The check runs the launcher before any project is opened here, so a caller
+    # that opened none still has the folder it works in on record.
+    record_current_folder()
+    reason = launcher_fallback()
+    if reason:
+        from agent_forge.sandbox.forge import BubblewrapFallback
+
+        logger.warning("sandbox_launcher_fallback", wanted="forge", used="bwrap", reason=reason)
+        return BubblewrapFallback(reason)
+    from agent_forge.sandbox.forge import ForgeSandbox
+
+    return ForgeSandbox()
 
 
 def resolve_backend(backend: str, *, runtime: str = "") -> str:
@@ -109,6 +150,11 @@ def _native_backend() -> str:
     return "seatbelt" if platform.system() == "Darwin" else "bwrap"
 
 
+def shows_git_folders(backend: str, *, runtime: str = "") -> bool:
+    """Whether *backend* shows ``SandboxConfig.git_folders``: only one with mounts can."""
+    return resolve_backend(backend, runtime=runtime) in {"docker", "bwrap"}
+
+
 def workspace_dir_for(backend: str, repo_path: str | None, *, runtime: str = "") -> str | None:
     """The folder the agent sees as its workspace, when it is not ``/workspace``.
 
@@ -121,6 +167,7 @@ def workspace_dir_for(backend: str, repo_path: str | None, *, runtime: str = "")
         platform.system() != "Darwin" or backend not in {"auto", "native"}
     ):
         return None
+    sandbox_can_write(repo_path)
     try:
         concrete = resolve_backend(backend)
     except SandboxStartupError:

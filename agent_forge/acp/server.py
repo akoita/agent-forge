@@ -76,6 +76,7 @@ from agent_forge.acp.server_state import (
 )
 from agent_forge.acp.session_admin import (
     FORK_METHOD,
+    HELD_FILES_METHOD,
     RECEIPTS_METHOD,
     RENAME_METHOD,
     keep_receipt,
@@ -111,9 +112,9 @@ from agent_forge.agent.approvals import (
 )
 from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.cut_turn import begin_turn, end_turn
+from agent_forge.agent.early_stop import early_stop_reason
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.private_details import to_client
-from agent_forge.agent.refusals import refusal_stop
 from agent_forge.agent.session import SessionStore
 from agent_forge.agent.session_plan import (
     SessionPlanBoard,
@@ -138,7 +139,7 @@ from agent_forge.orchestration.event_stream import (
 )
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.session_hub import SessionHub
-from agent_forge.sandbox.base import changed_protected_paths, snapshot_protected_paths
+from agent_forge.outside_text import mark_outside_text
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
 from agent_forge.super_agent.super_swarms import SwarmService
 from agent_forge.super_agent.super_threads import ThreadService
@@ -150,7 +151,6 @@ from agent_forge.super_agent.turn_roles import (
     AGENT_SHARED_CHAT_NOTE,
     has_supervisor_prompt,
     keep_turn_role,
-    mark_outside_text,
     prompt_role,
 )
 from agent_forge.tools.sandbox_permission import (
@@ -210,10 +210,10 @@ __all__ = [
 def _turn_error(
     run: AgentRun, entries: list[Any], journal: Any, stream_state: dict[str, Any]
 ) -> dict[str, Any] | None:
-    """The error card of a turn that failed or was stopped for refused actions."""
+    """The error card of a turn that failed, or that agent-forge ended early."""
     if run.state != RunState.FAILED:
-        refused = refusal_stop(run)
-        return describe_error(refused, run_id=run.id).to_meta() if refused else None
+        reason = early_stop_reason(run)
+        return describe_error(reason, run_id=run.id).to_meta() if reason else None
     failed_seq = next(
         (
             e.seq
@@ -661,12 +661,6 @@ class ACPServer(
             meta["autoGrants"] = list(session.auto_grants)
             session.auto_grants.clear()
         self._report_approvals(session, meta)
-        protected = changed_protected_paths(
-            session.protected_snapshot, snapshot_protected_paths(session.work_dir)
-        )
-        if protected:
-            # Git hooks, git config or editor tasks changed: they can run on the host.
-            meta["protectedChanges"] = protected
         if error := _turn_error(run, entries, journal, stream_state):
             meta["error"] = error
         return {"agentForge": meta} if meta else {}
@@ -682,7 +676,7 @@ class ACPServer(
         return rows
 
     def _turn_receipt(self, entries: list[Any], session: ACPSession) -> dict[str, Any] | None:
-        """Return the receipt of a turn that called a tool, else ``None``."""
+        """Return the receipt of a turn that did something to look at, else ``None``."""
         from agent_forge.agent.receipt import build_turn_receipt
         from agent_forge.observability.cost import build_pricing_overrides
 
@@ -691,7 +685,7 @@ class ACPServer(
             pricing_overrides=build_pricing_overrides(self._config),
             workspace_root=session.work_dir,
         )
-        return receipt if receipt["tool_calls"] else None
+        return receipt if receipt["tool_calls"] or any(receipt["protected"].values()) else None
 
     async def _request_client(
         self,
@@ -1072,7 +1066,6 @@ class ACPServer(
         token = CancellationToken()
         session.cancellation_token = token
         session.auto_grants.clear()
-        session.protected_snapshot = snapshot_protected_paths(session.work_dir)
         gate = self._make_permission_gate(session)
         await sink.attach(event_bus)
         sub_ids, stream_state = await self._attach_acp_event_forwarder(session, event_bus)
@@ -1318,6 +1311,7 @@ class ACPServer(
             CLEAR_ATTRIBUTION_METHOD: self._handle_clear_attribution,
             NETWORK_METHOD: self._handle_network,
             RENAME_METHOD: self._handle_session_rename,
+            HELD_FILES_METHOD: self._handle_held_files,
             FORK_METHOD: self._handle_session_fork,
             MERGE_METHOD: self._handle_session_merge,
             TAKE_OVER_METHOD: self._handle_take_over,

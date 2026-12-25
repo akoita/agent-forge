@@ -19,6 +19,7 @@ from agent_forge.sandbox.preflight import (
     PreflightResult,
     check_bwrap,
     check_docker,
+    check_forge,
     check_native,
     check_seatbelt,
 )
@@ -87,6 +88,21 @@ def _session_image(cfg: ForgeConfig) -> str:
 
 
 def _check_sandbox(cfg: ForgeConfig) -> DoctorCheck:
+    check = _check_sandbox_backend(cfg)
+    uses_bwrap = check.name in {"Sandbox (bwrap)", "Sandbox (native)", "Sandbox (auto: native)"}
+    if getattr(cfg.sandbox, "launcher", "bwrap") != "forge" or check.status != "ok":
+        return check
+    if not uses_bwrap or sys.platform != "linux":
+        detail = f"{check.detail}; sandbox.launcher = 'forge' has no effect on this sandbox"
+        return DoctorCheck(check.name, check.status, detail, check.hint)
+    forge = check_forge()
+    if not forge.ok:
+        detail = f"{check.detail}; sandbox.launcher = 'forge' is not used: {forge.detail}"
+        return DoctorCheck(check.name, check.status, detail, forge.hint)
+    return DoctorCheck(check.name, check.status, f"{check.detail}, launched by forge-sandbox")
+
+
+def _check_sandbox_backend(cfg: ForgeConfig) -> DoctorCheck:
     backend = cfg.sandbox.backend
     runtime = getattr(cfg.sandbox, "runtime", "")
     if runtime:

@@ -59,6 +59,7 @@ from agent_forge.sandbox.base import (
     linked_worktree_git_dir,
     parse_published_port,
     pinned_git_marker,
+    pinned_parents,
     sanitize_sandbox_env,
     validate_ro_bind_path,
 )
@@ -107,6 +108,7 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sa
     """``sandbox-exec`` sandbox for macOS, with the agent on the real project path."""
 
     def __init__(self, *, sampler: MemorySampler | None = None) -> None:
+        self.read_only_paths = None
         self._config = SandboxConfig(backend="seatbelt")
         self._sampler = sampler if sampler is not None else default_sampler()
         self._memory_limit = 0
@@ -355,14 +357,18 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sa
             for rel in (".git/hooks", ".git/config", *GIT_METADATA_PATHS):
                 if str(repo / rel) not in protected:
                     protected.append(str(repo / rel))
+        self._note_read_only(str(Path(path).relative_to(repo)) for path in protected)
         marker = pinned_git_marker(self._repo_path)
+        parents = pinned_parents(
+            self._repo_path, [(path, str(Path(path).relative_to(repo))) for path in protected]
+        )
         proxy = self._egress_proxy
         read_paths = self._read_paths()
         return SeatbeltPolicy(
             workspace=self._repo_path,
             temp_dir=self._temp_dir,
             protected=tuple(protected),
-            pinned=(marker[0],) if marker is not None else (),
+            pinned=(*((marker[0],) if marker else ()), *(host for host, _ in parents)),
             read_paths=tuple(read_paths),
             hidden=tuple(str(path) for path in private_files_in(read_paths)),
             proxy_port=proxy.bound_port if proxy is not None else None,

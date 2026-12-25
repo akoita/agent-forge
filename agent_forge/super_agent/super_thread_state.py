@@ -26,6 +26,7 @@ from agent_forge.orchestration.super_agent_work import (
     is_unverified,
 )
 from agent_forge.orchestration.worktree import WorktreeManager
+from agent_forge.private_text import without_secrets
 
 if TYPE_CHECKING:
     import asyncio
@@ -78,6 +79,8 @@ _STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
 _QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState.ADMITTED})
 #: States that a thread passes through while its run is on, or about to start.
 _LIVE_STATES = _QUEUED_STATES | {TicketState.DISPATCHED, TicketState.VERIFYING}
+#: States a live thread leaves by itself: a ready one may still merge on its own.
+_UNSETTLED_STATES = _LIVE_STATES | {TicketState.READY_FOR_REVIEW}
 _NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
 #: Ticket metadata: the Super-Agent chat that started the thread (#741).
 CHAT_ID_KEY = "chat_id"
@@ -184,6 +187,10 @@ class _ThreadRuntime:
     progress_at: float = 0.0
     steps: int = 0
     pending_notes: list[str] = field(default_factory=list)
+    #: A message for this thread came from a run that had read outside text.
+    notes_outside: bool = False
+    #: The folder's network setting when the run started.
+    run_network: str = "off"
     error: str = ""
     provider: str | None = None
     model: str | None = None
@@ -209,6 +216,16 @@ class _ThreadRuntime:
     declined_hosts: list[str] = field(default_factory=list)
     #: A host request of this attempt was declined, or nobody answered it in time.
     host_refused: bool = False
+
+    def started_with(self, network: str) -> str:
+        """Keep the network setting this run starts with, and return it."""
+        self.run_network = network
+        return network
+
+    @property
+    def can_reach_hosts(self) -> bool:
+        """Whether this run started with a network or the user allowed it hosts."""
+        return self.run_network != "off" or bool(self.allowed_hosts)
 
     @property
     def live(self) -> bool:
@@ -259,6 +276,8 @@ class _ThreadRuntime:
         self.host_refused = False
 
     def add(self, kind: Literal["step", "state", "error", "blocked"], text: str) -> None:
+        if kind in ("error", "blocked"):
+            text = without_secrets(text)
         last = self.activity[-1] if self.activity else None
         if kind != "step" and last is not None and last.kind == kind and last.text == text:
             # The same note again, such as a repeated blocked merge: refresh it, do not stack it.

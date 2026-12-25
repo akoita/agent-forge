@@ -27,6 +27,8 @@ from agent_forge.orchestration.super_swarm import (
     SwarmState,
     check_swarm_transition,
 )
+from agent_forge.outside_text import carrying_mark
+from agent_forge.private_text import ticket_without_secrets
 from agent_forge.token_budget import (
     DEFAULT_SUPER_AGENT_TOKENS,
     DEFAULT_TICKET_STEPS,
@@ -840,7 +842,7 @@ class TicketLedger:
             updates["attempts"] = attempts
         if metadata_update is not None:
             updates["metadata"] = {**current.metadata, **metadata_update}
-        updated = current.model_copy(update=updates)
+        updated = current.model_copy(update=ticket_without_secrets(updates))
         self._tickets[ticket_id] = updated
         self._append_record("ticket", updated.model_dump(mode="json"), idempotency_key)
         return updated
@@ -852,12 +854,11 @@ class TicketLedger:
             KeyError: No ticket has *ticket_id*.
         """
         current = self.get_ticket(ticket_id)
-        updated = current.model_copy(
-            update={
-                "metadata": {**current.metadata, **metadata_update},
-                "updated_at": datetime.now(UTC).isoformat(),
-            }
-        )
+        fields = {
+            "metadata": {**current.metadata, **metadata_update},
+            "updated_at": datetime.now(UTC).isoformat(),
+        }
+        updated = current.model_copy(update=ticket_without_secrets(fields))
         self._tickets[ticket_id] = updated
         self._append_record("ticket", updated.model_dump(mode="json"), None)
         return updated
@@ -1297,7 +1298,7 @@ class SuperAgentRouter:
                 risk_level=draft.risk_level,
                 requires_external_action=draft.requires_external_action,
                 budget=draft.budget,
-                metadata=dict(draft.metadata),
+                metadata=carrying_mark(draft.metadata),
             )
             for draft in drafts
         ]
