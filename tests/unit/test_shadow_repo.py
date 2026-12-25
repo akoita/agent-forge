@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 import pytest
@@ -68,6 +69,13 @@ def test_a_plain_folder_gets_a_private_copy_outside_it(folder: Path, tmp_path: P
     assert _git(root, "ls-files").split() == ["src/app.py"]
     assert (root / "src" / "app.py").read_text() == "VALUE = 2\n"
     assert not is_git_folder(folder)
+
+
+def test_requests_at_the_same_time_create_one_private_copy(folder: Path, tmp_path: Path) -> None:
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        roots = set(pool.map(lambda _: thread_root(folder, base=tmp_path / "copies"), range(8)))
+    assert len(roots) == 1
+    assert _git(roots.pop(), "rev-list", "--count", "HEAD").strip() == "1"
 
 
 def test_make_git_repository_commits_the_files_but_not_the_heavy_ones(folder: Path) -> None:
