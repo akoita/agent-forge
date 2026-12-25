@@ -49,6 +49,7 @@ from agent_forge.agent.frozen_spec import (
 )
 from agent_forge.eval.benchmark import _git_init
 from agent_forge.eval.corpus import BenchmarkTask, resolve_tasks
+from agent_forge.host_git import safe_git_argv
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -333,8 +334,8 @@ class Trial:
         spec_file = folder / "spec.md"
         spec_file.write_text(spec_markdown(task, approved=True), encoding="utf-8")
         spec: FrozenSpec = load_frozen_spec(spec_file, repo)
-        applied = subprocess.run(
-            ["git", "apply", "--whitespace=nowarn", "-"],  # noqa: S607
+        applied = subprocess.run(  # noqa: S603
+            safe_git_argv(repo, "apply", "--whitespace=nowarn", "-"),
             cwd=repo,
             input=patch.encode(),
             capture_output=True,
