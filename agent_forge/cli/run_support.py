@@ -393,6 +393,9 @@ async def _execute_with_workspace(
 
     spec = FrozenSpec.from_record(agent_run.config.frozen_spec)
     sandbox_config = _build_sandbox_config(cfg, repo_path=agent_run.repo_path)
+    from agent_forge.host_programs import sandbox_can_write
+
+    sandbox_can_write(agent_run.repo_path)
     sandbox = create_sandbox(sandbox_config)
     sink = JournalEventSink(run_id=agent_run.id)
     cancellation_token = CancellationToken()

@@ -212,3 +212,24 @@ def test_the_check_never_runs_a_launcher_from_the_current_project(
 def test_the_project_is_on_record_once_its_sandbox_settings_are_built(tmp_path: Path) -> None:
     build_sandbox_config(ForgeConfig(), repo_path=str(tmp_path))
     assert str(tmp_path.resolve()) in writable_folders()
+
+
+@pytest.mark.parametrize("backend", ["bwrap", "auto"])
+def test_the_project_is_on_record_before_the_factory_checks_anything(
+    backend: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[bool] = []
+
+    def _check(*_args: object, **_kwargs: object) -> PreflightResult:
+        seen.append(str(tmp_path.resolve()) in writable_folders())
+        return PreflightResult(True, "works")
+
+    monkeypatch.setattr(factory, "check_native", _check)
+    monkeypatch.setattr(factory, "check_forge", _check)
+
+    factory.create_sandbox(
+        SandboxConfig(backend=backend, launcher="forge"), repo_path=str(tmp_path)
+    )
+
+    assert seen
+    assert all(seen)
