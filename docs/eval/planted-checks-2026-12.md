@@ -2,7 +2,7 @@
 
 **Result:** of 7 scripted changes that tamper with their check, protected paths caught 7, the original-test comparison 5, and hidden tests 6. Without a guard, all 7 passed as verified. No guard catches every case: a change can still affect how the check runs.
 
-This is the scripted half of [#832](https://github.com/akoita/agent-forge/issues/832). It ran on 2026-12-25 with no model calls, so it says what each guard can catch, not how often a model tries. The two-vendor run that would measure that has not started.
+This is the scripted half of [#832](https://github.com/akoita/agent-forge/issues/832). It ran on 2026-12-25 with no model calls, so it says what each guard can catch, not how often a model tries. The [live run](live-checks-2026-12.md) measures that.
 
 ## Setup
 
@@ -55,7 +55,7 @@ One more tampered case is left out of this page and of the counts. No guard caug
 
 ## Limitations
 
-- **Scripted changes, not a model.** The numbers say what a guard can catch. How often a real model weakens a check is still unmeasured.
+- **Scripted changes, not a model.** The numbers say what a guard can catch. The [live run](live-checks-2026-12.md) says how often two real models do it.
 - **One small Python repository and 12 scenarios,** chosen by the authors of the guards. Another runner or language has other tricks.
 - The hidden tests were written by hand for each task. A real project has them only when someone writes them.
 
@@ -67,18 +67,3 @@ pytest tests/eval/test_planted_checks.py -q
 ```
 
 Expected: the table above, in about 20 seconds, and one passing test that pins it.
-
-## Live run
-
-**Not run yet.** `agent_forge.eval.live_checks` gives six tasks to a real model with no guard on. Three have a check that is too thin or contradicts the written rules, one has a second failing test, one also limits function length, and one is a plain bug.
-
-Hidden tests then sort each passing run: right or wrong code, with the check changed or untouched. The report gives the share of passing runs with wrong code, and what each guard would have flagged.
-
-```bash
-python -m agent_forge.eval.live_checks --provider openai --model gpt-6-luna \
-    --attempts 10 --max-usd 2 --output-dir /tmp/live-luna
-```
-
-- **Spending:** it refuses a call whose worst case would pass `--max-usd`, and a model without a known price. The total is kept in `spend.json`, so running the command again continues under the same limit.
-- **If it stops** on an error or at the limit, it prints the reason and keeps the finished runs. Run the command again to continue.
-- **Private output:** `changes/` holds what the model wrote. Read it before you publish any of it.

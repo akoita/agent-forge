@@ -9,7 +9,7 @@ flowchart LR
     A[All milestone issues closed] --> B[Release PR: version bump + CHANGELOG section]
     B -->|CI green, merged| C[Close the milestone]
     C --> D[milestone-release.yml: check milestone, tag main vX.Y.Z]
-    D -->|workflow_dispatch on the tag| E[release.yml: validate, integration, desktop installers, build]
+    D -->|workflow_dispatch on the tag| E[release.yml: validate, integration, desktop installers, packages]
     E --> F[GitHub Release: CHANGELOG notes, both wheels, sdists, desktop installers, SHA256SUMS.txt]
     F --> G[first-verified-fix.yml: install the release by the guide, time a first fix]
 ```
@@ -86,4 +86,12 @@ git tag -a v<X.Y.Z> -m "v<X.Y.Z> — <milestone name>"
 git push origin v<X.Y.Z>
 ```
 
-Dispatching `release.yml` on a branch runs a validation-only dry run that publishes nothing.
+## Dry run
+
+When `release.yml`, `hatch_build.py` or the launcher changed since the last release, try the release run before you tag:
+
+```bash
+gh workflow run release.yml --repo akoita/agent-forge --ref <branch>
+```
+
+On a branch it builds and tests everything a release holds, and publishes nothing. Expected: every job passes, and **Publish Release** and **First verified fix** are skipped.
