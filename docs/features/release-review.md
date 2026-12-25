@@ -7,19 +7,19 @@ Compare a published release with the plan its owner froze before it, and get a p
 Prerequisite: a [Release record](software-factory.md) for the release, frozen before the tag.
 
 ```bash
-agent-forge release-review docs/product/release-0.26.0.md \
+agent-forge release-review docs/product/release-0.26.1.md \
   --gather --allow-host github.com --allow-host release-assets.githubusercontent.com --write
 ```
 
 ```text
-Release 0.26.0 (version 0.26.0). Plan: frozen, unchanged.
-  E1   Meets                command   agent-forge, version 0.26.0
+Release 0.26.1 (version 0.26.1). Plan: frozen, unchanged.
+  E1   Meets                command   agent-forge, version 0.26.1
   E2   Meets                command   Usage: agent-forge share [OPTIONS] ...
   E3   Meets                by hand   passed
   E4   Pending              by hand   check due 2027-01-02
 Proposal: wait. No signal missed, but E4 still has no verdict.
 akoita decides, in the record's Decision section.
-Results written to docs/product/release-0.26.0.md.
+Results written to docs/product/release-0.26.1.md.
 ```
 
 | Option | What it does |

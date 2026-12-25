@@ -75,7 +75,7 @@ agent-forge factory-report
 Before a release, you can write down what will show that it did its job, in a [Release record](../features/software-factory.md). After the release, let Agent Forge read those signals on the published package:
 
 ```bash
-agent-forge release-review docs/product/release-0.26.0.md --gather --write
+agent-forge release-review docs/product/release-0.26.1.md --gather --write
 ```
 
 Expected result: one line per signal with `Meets`, `Misses`, `Not enough evidence` or `Pending`, then a proposal: keep, adjust, roll back, or wait. You decide, and write the decision in the record.
