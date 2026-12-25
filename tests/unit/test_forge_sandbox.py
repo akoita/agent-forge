@@ -319,3 +319,26 @@ async def test_a_refused_launch_ends_a_command_with_the_refusal_code(
     result = await sandbox._run_command("true", timeout_seconds=5)
     assert result.exit_code == 125
     assert "Another sandbox is running" in result.stderr
+
+
+@pytest.mark.asyncio
+async def test_a_file_error_while_the_first_launch_is_prepared_stops_the_sandbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start that fails after the sandbox is up leaves no record of it."""
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    sandbox = _sandbox_on(workspace, monkeypatch)
+
+    async def _started(self: forge.ForgeSandbox, repo_path: str, _config: object = None) -> None:
+        self._repo_path = repo_path
+        self._live_token = live_workspaces.register(repo_path)
+
+    def _no_space(_command: str, **_: object) -> LaunchSpec:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(forge.BwrapSandbox, "start", _started)
+    monkeypatch.setattr(sandbox, "_launch_spec", _no_space)
+    with pytest.raises(SandboxStartupError, match="No space left"):
+        await sandbox.start(str(workspace), SandboxConfig(backend="bwrap"))
+    assert live_workspaces.live_paths(None) == []

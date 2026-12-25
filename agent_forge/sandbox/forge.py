@@ -84,7 +84,7 @@ class ForgeSandbox(BwrapSandbox):
         await super().start(repo_path, config)
         try:
             self._pin_sources(self._launch_spec("true"))
-        except LaunchRefusedError as exc:
+        except OSError as exc:  # a refusal, or the launch's own folders could not be made
             await self.stop()
             raise SandboxStartupError(str(exc)) from exc
 
