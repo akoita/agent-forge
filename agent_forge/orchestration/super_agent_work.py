@@ -32,6 +32,7 @@ from agent_forge.agent.subagent import (
     build_worker_registry,
 )
 from agent_forge.host_git import isolated_git_env, safe_git_argv
+from agent_forge.orchestration.inner_git import describe_repositories, inner_git
 from agent_forge.orchestration.super_agent import (
     _READ_ONLY_KINDS,
     InboxItem,
@@ -148,12 +149,14 @@ def _worker_scope(
     thread_network: str,
     can_request_hosts: bool = False,
     command_limit_seconds: int = 300,
+    repositories_note: str = "",
 ) -> str:
     """Return the prompt scope of a thread's worker for its kind and network."""
     if is_read_only:
         return _READ_ONLY_SCOPE
     scope = _INVESTIGATE_SCOPE if is_investigation else _WORKER_SCOPE
     scope += _long_command_note(command_limit_seconds)
+    scope += repositories_note
     if thread_network == "off":
         scope += _OFFLINE_ASK_NOTE if can_request_hosts else _OFFLINE_THREAD_NOTE
     return scope + _HOST_ACCESS_NOTE if can_request_hosts else scope
@@ -459,7 +462,9 @@ class SubagentTicketWorker:
         event_bus: EventBus | None = None,
         session_store: SessionStore | None = None,
         thread_network: str = "off",
+        repo_root: Path | None = None,
     ) -> None:
+        self._repo_root = repo_root
         self._parent_config = parent_config
         self._session_store = session_store
         self._sandbox_config = sandbox_config
@@ -481,6 +486,15 @@ class SubagentTicketWorker:
 
     async def __call__(self, ctx: TicketExecutionContext) -> WorkerExecutionResult:
         """Run one ticket turn inside its isolated worktree and sandbox."""
+        config = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
+        # A read-only worker has no shell and no worktree of its own.
+        root = None if ctx.ticket.kind in _READ_ONLY_KINDS else self._repo_root
+        async with inner_git(root, ctx.base_revision, ctx.worktree_path, config) as with_git:
+            return await self._run_ticket(ctx, with_git)
+
+    async def _run_ticket(
+        self, ctx: TicketExecutionContext, child_sb_cfg: SandboxConfig
+    ) -> WorkerExecutionResult:
         is_read_only = ctx.ticket.kind in _READ_ONLY_KINDS
         is_investigation = ctx.ticket.kind == TicketKind.INVESTIGATE
         if is_read_only:
@@ -497,7 +511,6 @@ class SubagentTicketWorker:
         host_access = RequestHostAccessTool()
         if can_request_hosts:
             child_tools.register(host_access, replace=True)
-        child_sb_cfg = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
         prompt = _format_ticket_prompt(ctx)
         if not is_read_only and not is_investigation:
             prompt += describe_protected_paths(
@@ -510,6 +523,7 @@ class SubagentTicketWorker:
             thread_network=self._thread_network,
             can_request_hosts=can_request_hosts,
             command_limit_seconds=child_sb_cfg.timeout_seconds,
+            repositories_note=describe_repositories(self._repo_root, child_sb_cfg.git_folders),
         )
         system_prompt = build_system_prompt(
             prompt,
@@ -1005,7 +1019,9 @@ async def verify_patch_independently(
     ) -> TicketVerificationResult:
         factory = sandbox_factory or create_sandbox
         config = replace(sandbox_cfg, timeout_seconds=limit)
-        return await _check_in_sandbox(checkout, command, config, factory, active_sandboxes)
+        # Every check gets git folders of its own, never the ones a worker could write.
+        async with inner_git(repo_root, base_revision, checkout, config) as with_git:
+            return await _check_in_sandbox(checkout, command, with_git, factory, active_sandboxes)
 
     limit = sandbox_cfg.timeout_seconds
     candidate = _Candidate(repo_root, base_revision, patch, spec, cleaned_cmd, limit, _run)

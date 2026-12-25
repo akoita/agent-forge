@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -17,6 +18,9 @@ from agent_forge.sandbox.mount_check import (
     problem_in,
     requested_mounts,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 HOST = [
     MountLine("8:1", "/", "/"),
@@ -64,6 +68,19 @@ def test_the_requested_table_passes() -> None:
 def test_another_object_at_a_requested_place_is_refused() -> None:
     table = _replaced("/workspace/.vscode", MountLine("8:1", "/root", "/workspace/.vscode"))
     assert _check(table) == "unexpected mount at /workspace/.vscode"
+
+
+def test_a_source_the_harness_made_is_not_followed_through_a_link(tmp_path: Path) -> None:
+    made, elsewhere = tmp_path / "made", tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    made.symlink_to(elsewhere)
+    place = "/workspace/api/.git"
+    host = [MountLine("8:1", "/", "/")]
+    requested = Requested(((str(made), place),), ())
+    table = [MountLine("0:90", "/newroot", "/"), MountLine("8:1", str(elsewhere), place)]
+    assert problem_in(table, host, requested, "/home/me/repo") is None
+    refused = problem_in(table, host, requested, "/home/me/repo", (str(made),))
+    assert refused == f"unexpected mount at {place}"
 
 
 def test_a_requested_object_at_another_place_is_refused() -> None:

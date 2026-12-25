@@ -511,7 +511,11 @@ class SuperAgentDispatcher(KeptWorkMixin):
         await self._publish(
             EventType.WORKTREE_CLEANED,
             ticket.ticket_id,
-            {"branch": finalized.branch, "state": finalized.state.value},
+            {
+                "branch": finalized.branch,
+                "state": finalized.state.value,
+                "flattened": list(finalized.flattened),
+            },
         )
         return worker_result, finalized
 
