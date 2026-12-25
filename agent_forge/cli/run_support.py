@@ -322,6 +322,7 @@ def _make_checkpoint_callback(
             run,
             base_revision=base_revision,
             partial_patch=partial_patch,
+            not_captured=workspace.not_captured if workspace is not None else "",
             verify_command=verify_command,
         )
 
@@ -466,6 +467,11 @@ async def _execute_with_workspace(
         err_console.print(
             f"[yellow]Run paused.[/yellow] Resume with: [bold]agent-forge resume {result.id}[/bold]"
         )
+        if workspace is not None and workspace.not_captured:
+            err_console.print(
+                "[yellow]The newest changes are not in the saved progress.[/yellow] "
+                + escape(workspace.not_captured)
+            )
         if "budget exceeded" in str(getattr(result, "error", "") or "").lower():
             err_console.print(
                 "The run hit a budget, so raise it when resuming, for example "

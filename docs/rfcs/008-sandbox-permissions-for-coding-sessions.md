@@ -130,9 +130,8 @@ Policy, in `[sandbox.permissions]` of user config, never repository config:
 | --- | --- | --- |
 | `network_requests` | `ask`, `deny`, `auto_registries` | `ask` |
 | `open_network` | `trusted_folders_only`, `ask`, `deny` | `trusted_folders_only` |
-| `require_lockfile_for_auto` | `true`, `false` | `true` |
 
-`auto_registries` grants `registries` without a card only when the folder has a lockfile with hashes, so the versions are already fixed.
+`auto_registries` grants `registries` without a card. A lockfile with hashes is not required: without one the grant is noted as unpinned. A folder that holds a registry token still asks.
 
 Unattended runs, hosted runs and Super-Agent workers keep `off`. A worker's request appears as a card in the Super-Agent chat for the user to answer.
 

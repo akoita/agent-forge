@@ -31,6 +31,9 @@ dependencies = [
     "rich>=13.0",
     "structlog>=24.0",
     "pyyaml>=6.0",
+    # Reads the agent's shell commands before they run. The grammar is pinned.
+    "tree-sitter>=0.25,<0.28",
+    "tree-sitter-bash==0.25.1",
 ]
 
 [project.optional-dependencies]

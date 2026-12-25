@@ -5,6 +5,7 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Shell commands are read before they run ([guide](docs/guide/stay-in-control.md#what-always-holds)):** a command is now judged by how a shell splits it, as well as by its text. When the program, or an argument that decides what it does, is only known when the command runs, you are asked, and no earlier answer covers it. A run where nobody can answer is unchanged for such commands, unless it has read outside text. `ApprovalRequest` gains `also_categories`, and `tree-sitter` with its Bash grammar is now a dependency.
 - **The receipt names the sandbox that ran the independent check ([guide](docs/guide/review-and-undo.md#read-the-receipt)):** the check's line ends with, for example, `in OS sandbox (bubblewrap)`, and the run report carries `verification.sandbox`, so signed run evidence covers it. The record comes from the sandbox that ran the check, not from the settings, and holds no file paths. Older records say `sandbox not recorded`.
 - **A run that only edited frozen checks says so:** when an agent changes nothing but the check files of an approved spec, the run still ends with an empty change, and the summary now names the files it edited.
 - **A turn stops after repeated refusals ([guide](docs/guide/stay-in-control.md)):** after 3 refused actions in a row, or 20 in one turn, the agent stops and says why, instead of trying other ways. Calls made inside Code Mode are not counted yet.
@@ -18,6 +19,7 @@ All notable changes to Agent Forge are documented in this file.
 - **`create_sandbox(..., repo_path=...)` in the Python API:** a new optional argument that names the project the sandbox will run on, so that the factory's own checks treat it as that project's folder.
 
 ### Fixed
+- **A turn that stops at a limit says so ([guide](docs/guide/stay-in-control.md#limit-the-cost)):** when a turn reached its step, token, cost or time limit after the agent had written something, Studio showed only `max_turn_requests` and the terminal chat showed nothing. Both now name the limit and say the work is kept, and Studio offers **Continue with more budget**.
 - **A verified run keeps the files of a repository made during it:** when the agent created a git repository in a subfolder, `agent-forge run --verify` lost its files without a word, or stopped with git's own message. The files are now in the patch as plain files, up to 50 MB; above that the check fails and names the folders. A folder that holds several repositories also starts with all its files. `/check` in the terminal chat leaves out repositories of your own inside the project, and names them.
 - **The oldest version a project supports is no longer installed in Docker:** the version in `go.mod` was installed as if the project had pinned it. The project now runs on the image's toolchain. Versions pinned in `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version` and `rust-toolchain.toml` are installed as before.
 - **You are told which devcontainer setup steps did not run:** the Docker sandbox uses a devcontainer's image and environment, not its `features` or commands such as `onCreateCommand`. The agent, Studio's turn receipt and a failed check now name the skipped steps. See [how to add the tools](docs/configuration-recipes.md#a-devcontainers-setup-steps-do-not-run).
@@ -37,6 +39,7 @@ All notable changes to Agent Forge are documented in this file.
 
 - **Thread failure messages mask credentials:** the reason a Super-Agent thread failed, its check summary and its error steps are stored with keys, tokens and the sign-in part of addresses masked, as command output already was.
 - **Leftover cache folders are removed:** a sandbox with a setup step keeps its caches in a private temporary folder. When Agent Forge is killed, that folder stayed on disk; the next start now removes the folders of programs that no longer run, and never one of a running program.
+- **Checkpoints and `/check` read a private copy:** `run --verify` saves the work so far after each step, and `/check` in the terminal chat checks your folder as it is. Commands that still run can no longer change the files while they are read. A checkpoint that cannot be saved no longer ends the run: the last one is kept. `/check` says **Not checked** when the changes are over 50,000 files, 256 MB or 30 seconds.
 
 ## [0.25.3] - 2026-12-25
 

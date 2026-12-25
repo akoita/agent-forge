@@ -9,6 +9,7 @@ Choose what the agent may do alone, and answer when it asks.
 - Your keys never enter the sandbox.
 - It asks before each change in a [connected service](connect-services.md), at every level.
 - A command it types into a running shell is checked like any other command.
+- A command is read the way a shell splits it. When what it runs is only known once it runs, the agent says so and asks, and "always allow" is not offered. The access level still applies: **Full access** lets it run, and so does a run where nobody can answer, unless it has read outside text.
 
 ## Pick an access level
 
@@ -33,7 +34,7 @@ It then asks you before it opens the internet or pushes, whatever the level and 
 
 What this does not cover:
 
-- A push is recognised by its usual spelling, `git push`. A push started from inside a script's own code is not seen as one.
+- A push started from inside a script's own code is not seen as one.
 - Sites and MCP tools you already allowed keep working without a new question, and they can also send text out.
 - While the internet is already open, a program the agent runs can still use it.
 - A chat started by the Super-Agent from such a chat does not carry this over yet.
@@ -83,4 +84,4 @@ The cost of each turn is in its receipt, and a running turn shows it under the p
 max_cost_usd = 0.50
 ```
 
-Restart Studio. A turn that reaches the limit stops. Costs are estimates; the company's bill is what counts. Set a limit on your account there too.
+Restart Studio. A turn that reaches the limit stops and says which limit it was. The work so far is kept: choose **Continue with more budget** in Studio, or write `continue` in the terminal chat. Costs are estimates; the company's bill is what counts. Set a limit on your account there too.

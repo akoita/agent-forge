@@ -38,7 +38,8 @@
   "ApprovalRequest": {
     "kind": "class",
     "members": {
-      "__init__": "(self, tool_name: 'str', arguments: 'dict[str, Any]', category: 'str', reason: 'str', rule: 'str' = '', private_details: 'tuple[PrivateDetail, ...]' = ()) -> None"
+      "__init__": "(self, tool_name: 'str', arguments: 'dict[str, Any]', category: 'str', reason: 'str', rule: 'str' = '', private_details: 'tuple[PrivateDetail, ...]' = (), also_categories: 'tuple[str, ...]' = ()) -> None",
+      "categories": "(self) -> 'frozenset[str]'"
     }
   },
   "EventBus": {
