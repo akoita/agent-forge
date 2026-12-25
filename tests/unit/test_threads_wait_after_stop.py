@@ -42,7 +42,8 @@ async def test_new_work_asks_after_a_stop_in_the_same_turn(repo: Path, name: str
     swarms = SwarmService(service, config_loader=lambda: _config())
     registry = create_supervisor_registry(service, repo, swarms=swarms)
     tool = registry.get(name)
-    assert not tool.requires_approval
+    # A swarm always shows its plan and cost first.
+    assert tool.requires_approval is (name == "start_swarm")
 
     item = await service.start_thread(repo, title="Add ORM", instructions="Add an ORM.")
     await _settle(service, repo, item["id"])
