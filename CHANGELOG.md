@@ -21,6 +21,7 @@ All notable changes to Agent Forge are documented in this file.
 ### Security
 
 - **Thread failure messages mask credentials:** the reason a Super-Agent thread failed, its check summary and its error steps are stored with keys, tokens and the sign-in part of addresses masked, as command output already was.
+- **Leftover cache folders are removed:** a sandbox with a setup step keeps its caches in a private temporary folder. When Agent Forge is killed, that folder stayed on disk; the next start now removes the folders of programs that no longer run, and never one of a running program.
 
 ## [0.25.3] - 2026-12-25
 
