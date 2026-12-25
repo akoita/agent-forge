@@ -16,6 +16,7 @@ import hashlib
 import os
 import stat
 import subprocess
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -57,6 +58,9 @@ _IDENTITY = ("-c", "user.name=Agent Forge", "-c", "user.email=agent-forge@localh
 
 #: Private copy path -> the user's folder it mirrors.
 _FOLDER_OF: dict[Path, Path] = {}
+
+#: Requests run in threads, and only one may create a private copy.
+_CREATE_LOCK = threading.Lock()
 
 
 @dataclass
@@ -107,14 +111,23 @@ def thread_root(folder: Path, *, base: Path | None = None) -> Path:
     if is_git_folder(resolved):
         return resolved
     shadow = shadow_path(resolved, base)
-    if not (shadow / ".git").exists():
-        shadow.mkdir(parents=True, exist_ok=True)
-        _git(shadow, "init", "-q", "-b", "main")
-        # Threads commit in this copy, so it needs an identity even when the
-        # user has none set globally.
-        _git(shadow, "config", "user.name", _IDENTITY[1].split("=", 1)[1])
-        _git(shadow, "config", "user.email", _IDENTITY[3].split("=", 1)[1])
-        _git(shadow, *_IDENTITY, "commit", "-q", "--allow-empty", "-m", "Start of the private copy")
+    with _CREATE_LOCK:
+        if not (shadow / ".git").exists():
+            shadow.mkdir(parents=True, exist_ok=True)
+            _git(shadow, "init", "-q", "-b", "main")
+            # Threads commit in this copy, so it needs an identity even when the
+            # user has none set globally.
+            _git(shadow, "config", "user.name", _IDENTITY[1].split("=", 1)[1])
+            _git(shadow, "config", "user.email", _IDENTITY[3].split("=", 1)[1])
+            _git(
+                shadow,
+                *_IDENTITY,
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "Start of the private copy",
+            )
     _FOLDER_OF[shadow] = resolved
     return shadow
 

@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -494,6 +496,32 @@ def test_session_new_reads_the_supervisor_role(tmp_path: Path) -> None:
     )
     assert restored is not None
     assert restored.role == SUPERVISOR_ROLE
+
+
+@pytest.mark.parametrize("route", ["/workspace/super/threads", "/workspace/super/swarms"])
+def test_a_slow_git_does_not_hold_up_other_requests(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    """Saving a key must not wait while git prepares the folder (#1002)."""
+    monkeypatch.setenv("AGENT_FORGE_ACP_TOKEN", "test-token")
+    started, answered = threading.Event(), threading.Event()
+    in_time: list[bool] = []
+
+    def slow_thread_root(folder: Path) -> Path:
+        started.set()
+        in_time.append(answered.wait(timeout=10))
+        return folder
+
+    monkeypatch.setattr("agent_forge.acp.ws_super_routes.thread_root", slow_thread_root)
+    app = create_acp_ws_app(workspace_root=repo, server_factory=lambda: ACPServer())
+    with TestClient(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        client.post("/auth/session", headers={"Authorization": "Bearer test-token"})
+        slow = pool.submit(client.get, route)
+        assert started.wait(timeout=10)
+        assert client.get("/settings/provider-keys").status_code == 200
+        answered.set()
+        assert slow.result(timeout=20).status_code == 200
+    assert in_time == [True]
 
 
 def test_thread_routes_drive_a_thread(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:

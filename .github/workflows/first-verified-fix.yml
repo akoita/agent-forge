@@ -75,48 +75,6 @@ jobs:
           TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
 
-      - name: Time what saving a key does, in the shipped Python (diagnostic)
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        run: |
-          python="/Applications/Agent Forge Studio.app/Contents/Resources/runtime/bin/python3"
-          cat > "${RUNNER_TEMP}/time_key_check.py" <<'PY'
-          import asyncio, http.server, threading, time
-          import urllib.request
-
-          def timed(name, call):
-              start = time.perf_counter()
-              result = call()
-              print(f"{name}: {time.perf_counter() - start:.3f}s", flush=True)
-              return result
-
-          class Answer(http.server.BaseHTTPRequestHandler):
-              def do_GET(self):
-                  self.send_response(200)
-                  self.send_header("Content-Length", "2")
-                  self.end_headers()
-                  self.wfile.write(b"{}")
-
-          server = timed("start a local server", lambda: http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer))
-          threading.Thread(target=server.serve_forever, daemon=True).start()
-          url = f"http://127.0.0.1:{server.server_port}/"
-          httpx = timed("import httpx", lambda: __import__("httpx"))
-          timed("import httpcore", lambda: __import__("httpcore"))
-          timed("system proxies", urllib.request.getproxies)
-
-          async def check():
-              start = time.perf_counter()
-              client = httpx.AsyncClient(timeout=15)
-              print(f"create the client: {time.perf_counter() - start:.3f}s")
-              start = time.perf_counter()
-              await client.get(url)
-              print(f"request: {time.perf_counter() - start:.3f}s")
-              await client.aclose()
-
-          for _ in range(2):
-              timed("key check", lambda: asyncio.run(check()))
-          PY
-          for run in 1 2; do echo "== run ${run}"; "${python}" -I -B "${RUNNER_TEMP}/time_key_check.py"; done
-
       - name: Keep the picture of Studio at the end
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

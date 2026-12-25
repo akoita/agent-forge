@@ -12,6 +12,7 @@ All notable changes to Agent Forge are documented in this file.
 - **New files named like the check command are listed ([guide](docs/features/check-integrity.md#new-files-named-like-the-check-command)):** a verified run and a finished Super-Agent thread now name each file or folder the change adds under a name the check command uses, so you can open it before you trust the result. The result stays `verified`, and a Super-Agent change with such a file waits for you to land it.
 
 ### Fixed
+- **Studio answers while it prepares a folder for threads:** just after Studio opened on a Mac, saving an API key could wait several seconds for that work. Studio now answers other requests meanwhile.
 - **Typed commands are checked:** text an agent types into a running terminal session is checked like any other command.
 
 ## [0.25.3] - 2026-12-25

@@ -124,11 +124,6 @@ function writeInHome(home: string, name: string, text: string): void {
 }
 
 async function addKey(page: Page): Promise<void> {
-  // DIAGNOSTIC (#1002): when each request starts and ends while the key is added.
-  const began = performance.now();
-  const at = (): string => `${((performance.now() - began) / 1000).toFixed(2)}s`;
-  page.on("request", (request) => console.log(`${at()} > ${request.method()} ${new URL(request.url()).pathname}`));
-  page.on("requestfinished", (request) => console.log(`${at()} < ${new URL(request.url()).pathname} ${JSON.stringify(request.timing())}`));
   await page.getByRole("button", { name: "Add key", exact: true }).click();
   const keys = page.getByRole("dialog", { name: "API keys" });
   const field = keys.getByLabel("Google Gemini API key");
@@ -138,11 +133,8 @@ async function addKey(page: Page): Promise<void> {
     if (!(await field.isVisible())) await row.click({ timeout: 1_000 });
     await field.fill(KEY, { timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
-  console.log(`${at()} filled`);
   await keys.getByRole("button", { name: "Save", exact: true }).click();
-  console.log(`${at()} pressed Save`);
-  await expect(keys.getByText(/^Saved\./)).toBeVisible({ timeout: 30_000 });
-  console.log(`${at()} shows ${await keys.getByText(/^Saved\./).innerText()}`);
+  await expect(keys.getByText(/^Saved\./)).toBeVisible();
   await keys.getByRole("button", { name: "Done" }).click();
 }
 
