@@ -4,6 +4,16 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-12-25
+
+### Security
+- **The Docker sandbox checks its folders before it is used:** a new container is used only when every folder it shows is the one Agent Forge asked for. Otherwise it is stopped and the start reports why. Docker Desktop, a Docker daemon on another machine and a container image that Agent Forge does not ship cannot confirm everything: there the sandbox is shown as "folders not confirmed", and it does not start while another sandbox runs on the same folder or on a folder around it. Close running sandboxes before you update, because sandboxes of an older version are only seen when they run in Docker. This check was not tested on Docker Desktop.
+
+## [0.25.1] - 2026-12-25
+
+Version 0.25.0 was tagged but never published: its release run stopped on a fault that is fixed here, so this is the first release after 0.24.5.
+
+
 ### Added
 - **Signed run reports ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge evidence sign` signs a verified run's report as an in-toto statement in a DSSE envelope, with a local key (`agent-forge evidence keygen`) or keylessly through Sigstore in CI. Set `signing` under `[evidence]` to sign every run saved with `--report-file`. Needs `pip install 'agent-forge[evidence]'`. See [signed run evidence](docs/features/signed-evidence.md).
 - **Check a signed run report offline ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge verify-evidence` checks the signature, that the patch and outputs match, and with `--require-passed` that the check passed. It exits 0, 1 or 2 and prints JSON with `--format json`. `forge-verify` does the same as one Go binary for CI, keyless Sigstore bundles included.
@@ -21,6 +31,11 @@ All notable changes to Agent Forge are documented in this file.
 - **See how many changes you kept ([guide](docs/guide/review-and-undo.md#see-what-you-kept)):** click the branch name in Studio, or run `agent-forge merged`, to count and list the changes made with Agent Forge that reached your main branch. The count stays on your computer.
 - **Use earlier result.** When a finished thread runs again and that run fails, one click brings the finished work back. `/threads <id> earlier` does the same in the terminal.
 
+### Security
+
+- **The default Linux sandbox and the Docker sandbox no longer start in a folder on a disk that ignores upper and lower case ([what to do](docs/guide/troubleshooting.md#sandbox)).** Examples are a Windows drive under `/mnt/c` and a default macOS volume used with Docker. The sandbox cannot keep a project's protected files read-only there. Move the project to a disk that keeps the two apart, such as your Linux home folder. If an agent already worked in a project on such a disk, read its `.git/config` and `.git/hooks` once.
+- Protected paths are recognised the same way on every kind of disk. Agent Forge's own `git diff`, `show` and `log` no longer run external diff or text conversion programs.
+
 ### Changed
 
 - **A conversation keeps its finished steps when Agent Forge is killed or crashes ([guide](docs/guide/ask-and-steer.md#while-it-works)):** it used to keep only your message. Studio and the terminal chat now show each finished step, and your next message continues from them. A Super-Agent thread also keeps its files: message it or retry it, and the new run continues from there.
@@ -29,6 +44,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Fixed
 
+- **Leaving a terminal chat no longer hangs on Python 3.11** when it was following Super-Agent threads. The wait for thread news now stops as soon as the chat closes.
 - **A failed check no longer throws a thread's work away ([guide](docs/guide/super-agent.md#when-the-check-fails)):** the thread keeps its change, which cannot land until its check passes. **Check again** runs only the check, with no model call. **Try to fix**, or a message, continues from the change. In the terminal, use `/threads <id> check`.
 - **Queued threads ([guide](docs/guide/super-agent.md#when-a-thread-is-queued)):** a queued thread now offers **Let it run**, as its card says. Asked to start one, the Super-Agent starts it, with your approval, instead of cancelling it and creating another. After a restart, a thread that was queued waits for you and no longer starts by surprise.
 - Agents are told that the sandbox's temporary folder may be emptied after each command, so they keep logs elsewhere.

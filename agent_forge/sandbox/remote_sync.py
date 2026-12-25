@@ -22,8 +22,9 @@ import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agent_forge.host_git import names_git_dir
 from agent_forge.llm.errors import SandboxError
-from agent_forge.sandbox.base import PROTECTED_WORKSPACE_PATHS
+from agent_forge.sandbox.base import PROTECTED_WORKSPACE_PATHS, protected_workspace_path
 
 #: Largest workspace archive accepted in either direction.
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
@@ -49,7 +50,13 @@ class SyncReport:
 
 
 def _is_never_synced(rel: str) -> bool:
-    return any(rel == p or rel.startswith(p + "/") for p in NEVER_SYNCED)
+    """Return True for the git folder and the protected paths, under any spelling.
+
+    The remote machine keeps case, so a command there can make ``.GIT/config``.
+    Written to a disk that ignores case, that would be the real file.
+    """
+    first = posixpath.normpath(rel).split("/", 1)[0]
+    return names_git_dir(first) or bool(protected_workspace_path(rel))
 
 
 def pack_workspace(repo_path: str | Path, *, max_bytes: int = MAX_ARCHIVE_BYTES) -> bytes:

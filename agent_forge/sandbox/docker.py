@@ -10,6 +10,7 @@ import asyncio
 import codecs
 import contextlib
 import os
+import platform
 import secrets
 import shlex
 import shutil
@@ -20,10 +21,12 @@ from typing import TYPE_CHECKING, Any, cast
 
 import docker
 from docker.errors import APIError, ImageNotFound, NotFound
+from docker.types import Mount
 
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
-from agent_forge.sandbox.backend_mixins import SessionDelegateMixin
+from agent_forge.sandbox import container_mounts, live_workspaces
+from agent_forge.sandbox.backend_mixins import LiveRecordMixin, SessionDelegateMixin
 from agent_forge.sandbox.base import (
     GVISOR_RUNTIME,
     ExecResult,
@@ -36,8 +39,10 @@ from agent_forge.sandbox.base import (
     parse_published_ports,
     pinned_git_marker,
     protected_workspace_paths,
+    refuse_disk_that_ignores_case,
     sanitize_sandbox_env,
 )
+from agent_forge.sandbox.container_mounts import Bind
 from agent_forge.sandbox.devcontainer import DevcontainerSpec, ensure_dockerfile_image
 from agent_forge.sandbox.docker_sessions import DockerSessionManager
 from agent_forge.sandbox.egress_proxy import (
@@ -71,6 +76,11 @@ logger = get_logger("sandbox")
 # Retry policy for sandbox start (spec § 7.2)
 _START_MAX_RETRIES = 2
 _START_RETRY_DELAY_S = 5.0
+_MOUNT_PROBE_TIMEOUT_S = 30.0
+#: What docker-py reports for a unix socket. SSH gives ``http+docker://ssh``.
+_LOCAL_SOCKET_URL = "http+docker://localhost"
+#: Container label holding the workspace's resolved host path.
+WORKSPACE_LABEL = "agent-forge.workspace"
 _NETWORK_REMOVE_ATTEMPTS = 10
 _NETWORK_REMOVE_DELAY_S = 0.5
 # How long killing a stopped command may take before it is left to the container's end.
@@ -88,7 +98,11 @@ def _network_gateway(network: Network) -> str:
     raise ValueError(msg)
 
 
-class DockerSandbox(SessionDelegateMixin, Sandbox):
+class MountsRefusedError(SandboxStartupError):
+    """A new container does not show the folders it was asked to show."""
+
+
+class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
     """Docker-based sandbox for isolated tool execution.
 
     Each instance manages a single container with security constraints:
@@ -110,6 +124,9 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
         self._sessions: DockerSessionManager | None = None
         self._repo_path: str | None = None
         self._setup_cache_dir: str | None = None
+        self._repo_real: str | None = None
+        self._requested_binds: list[Bind] = []
+        self._mounts_confirmed = True
         self._egress_proxy: EgressProxyServer | None = None
         self._egress_network: Network | None = None
         self._egress_policy: EgressPolicy | None = None
@@ -193,6 +210,7 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
             if not self._legacy_open():
                 first = self._setup_policy(repo_path, plan, session_policy)
                 opened_for_setup = await self._apply_setup_policy(first)
+            neighbours = await asyncio.to_thread(self._neighbours, frozenset())
             run_kwargs = self._build_container_run_kwargs(
                 image=image,
                 cfg=cfg,
@@ -201,10 +219,7 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
                 published_ports={},
                 setup_cache_dir=cache_dir,
             )
-            setup_container = await asyncio.to_thread(
-                lambda: self._client.containers.run(**run_kwargs)
-            )
-            assert setup_container is not None  # noqa: S101
+            setup_container = await self._run_checked(run_kwargs, cfg, neighbours)
             if plan.pins:
                 await self._install_toolchains(setup_container, plan, cfg)
             if cfg.setup_command.strip():
@@ -318,11 +333,22 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
             msg = "Sandbox is already running"
             raise RuntimeError(msg)
 
+        refuse_disk_that_ignores_case(repo_path)
         cfg = config or SandboxConfig()
         self._config = cfg
         self._exec_env = {}
         self._shell = "bash"
+        # Resolved once, here: a link that appears later is then noticed, not followed.
+        self._repo_real = os.path.realpath(repo_path)
+        self._mounts_confirmed = True
+        self._live_token = live_workspaces.register(repo_path)
+        try:
+            await self._start(repo_path, cfg)
+        except BaseException:
+            self._forget_live()
+            raise
 
+    async def _start(self, repo_path: str, cfg: SandboxConfig) -> None:
         await asyncio.to_thread(self._require_runtime, cfg.runtime)
         await asyncio.to_thread(reap_orphaned_sandboxes_once, self._client)
         published_ports = self._resolve_published_ports(cfg)
@@ -339,6 +365,13 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
             self._cleanup_setup_cache()
             raise
 
+        try:
+            neighbours = await asyncio.to_thread(self._neighbours, frozenset())
+        except MountsRefusedError:
+            await self._stop_egress_proxy()
+            self._cleanup_setup_cache()
+            self._state = SandboxState.STOPPED
+            raise
         run_kwargs = self._build_container_run_kwargs(
             image=image,
             cfg=cfg,
@@ -351,10 +384,8 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
         last_exc: Exception | None = None
         for attempt in range(_START_MAX_RETRIES + 1):
             try:
-                self._container = await asyncio.to_thread(
-                    lambda: self._client.containers.run(**run_kwargs)
-                )
-                assert self._container is not None  # noqa: S101
+                created = await self._run_checked(run_kwargs, cfg, neighbours)
+                self._container = created
                 self._sessions = DockerSessionManager(
                     self._client,
                     container_id=str(self._container.id),
@@ -374,6 +405,12 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
                     attempt=attempt + 1,
                 )
                 return
+            except MountsRefusedError:
+                # Final: the same request would meet the same folder.
+                await self._stop_egress_proxy()
+                self._cleanup_setup_cache()
+                self._state = SandboxState.STOPPED
+                raise
             except (APIError, Exception) as exc:  # noqa: BLE001
                 last_exc = exc
                 if _is_missing_image_error(exc):
@@ -475,6 +512,10 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
             info["runtime"] = self._config.runtime
             if self._config.runtime.startswith(GVISOR_RUNTIME):
                 info["label"] = "Docker container (gVisor)"
+        if not self._mounts_confirmed:
+            # Shown by every client: the start could not prove what it mounted.
+            info["mounts"] = "unconfirmed"
+            info["label"] += ", folders not confirmed"
         return info
 
     def _require_runtime(self, runtime: str) -> None:
@@ -692,6 +733,7 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
     async def stop(self) -> None:
         """Stop and remove the sandbox container."""
         if self._container is None:
+            self._forget_live()
             await self._stop_egress_proxy()
             self._cleanup_setup_cache()
             self._state = SandboxState.STOPPED
@@ -703,6 +745,7 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
         finally:
             self._container = None
             self._repo_path = None
+            self._forget_live()
             await self._stop_egress_proxy()
             self._cleanup_setup_cache()
             self._shell = "bash"
@@ -993,28 +1036,14 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
             mount_cache_tmpfs=setup_cache_dir is None,
         )
         environment = self._build_environment(cfg, use_cache=use_cache)
-        volumes: dict[str, dict[str, str]] = {
-            repo_path: {"bind": cfg.workspace_path, "mode": "rw"},
-        }
-        if setup_cache_dir is not None:
-            volumes[setup_cache_dir] = {"bind": "/cache", "mode": "rw"}
-        git_dir = linked_worktree_git_dir(repo_path)
-        if git_dir is not None:
-            volumes[git_dir] = {"bind": git_dir, "mode": "ro"}
-        pinned = pinned_git_marker(repo_path)
-        if pinned is not None:
-            git_path, is_dir = pinned
-            volumes[git_path] = {
-                "bind": f"{cfg.workspace_path}/.git",
-                "mode": "rw" if is_dir else "ro",
-            }
-        for host_path, rel in protected_workspace_paths(repo_path):
-            volumes[host_path] = {"bind": f"{cfg.workspace_path}/{rel}", "mode": "ro"}
+        binds = self._binds(cfg, repo_path, setup_cache_dir)
+        self._requested_binds = binds
 
         run_kwargs: dict[str, Any] = {
             "image": image,
             "entrypoint": "",
-            "command": ["sh", "-c", "while :; do sleep 3600; done"],
+            # Full paths: PATH can name folders that project code wrote to.
+            "command": ["/bin/sh", "-c", "while :; do /bin/sleep 3600; done"],
             "detach": True,
             "init": True,
             "remove": True,
@@ -1026,11 +1055,18 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
             "nano_cpus": int(self._engine_cpus(cfg.cpu_limit) * 1e9),
             "mem_limit": cfg.memory_limit,
             "environment": environment,
-            "volumes": volumes,
+            # Bind mounts, not volumes: a missing source fails instead of being created.
+            "mounts": [
+                Mount(bind.target, bind.source, type="bind", read_only=bind.read_only)
+                for bind in binds
+            ],
             "working_dir": cfg.workspace_path,
             "user": f"{self._host_uid}:{self._host_gid}",
             # Lets a later process stop this container if this one dies.
-            "labels": {OWNER_LABEL: owner_label()},
+            "labels": {
+                OWNER_LABEL: owner_label(),
+                WORKSPACE_LABEL: self._repo_real or os.path.realpath(repo_path),
+            },
         }
         if cfg.runtime:
             run_kwargs["runtime"] = cfg.runtime
@@ -1042,6 +1078,188 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
         elif published_ports:
             run_kwargs["ports"] = published_ports
         return run_kwargs
+
+    def _binds(self, cfg: SandboxConfig, repo_path: str, setup_cache_dir: str | None) -> list[Bind]:
+        """Return every host path a container shows, the workspace first."""
+        root = self._repo_real or os.path.realpath(repo_path)
+        binds = [Bind(repo_path, cfg.workspace_path, read_only=False, walk=root)]
+
+        def outside(source: str, target: str, *, read_only: bool) -> None:
+            binds.append(Bind(source, target, read_only, walk=os.path.realpath(source)))
+
+        if setup_cache_dir is not None:
+            outside(setup_cache_dir, "/cache", read_only=False)
+        git_dir = linked_worktree_git_dir(repo_path)
+        if git_dir is not None:
+            outside(git_dir, git_dir, read_only=True)
+        inside: list[tuple[str, str, bool]] = []
+        pinned = pinned_git_marker(repo_path)
+        if pinned is not None:
+            inside.append((pinned[0], ".git", not pinned[1]))
+        inside.extend((host, rel, True) for host, rel in protected_workspace_paths(repo_path))
+        binds.extend(
+            Bind(host, f"{cfg.workspace_path}/{rel}", read_only, walk=os.path.join(root, rel))
+            for host, rel, read_only in inside
+        )
+        return binds
+
+    def _daemon_is_local(self) -> bool:
+        """Whether the daemon runs on this computer, outside a virtual machine.
+
+        Only then do host and container name the same files the same way, so
+        that every bind can be confirmed.
+        """
+        if platform.system() != "Linux":
+            return False
+        if str(getattr(self._client.api, "base_url", "")) != _LOCAL_SOCKET_URL:
+            return False  # reached over TCP or SSH
+        try:
+            system = str(self._client.info().get("OperatingSystem", ""))
+        except Exception:  # noqa: BLE001 - an unreadable daemon is treated as the strict case
+            return True
+        return "Docker Desktop" not in system
+
+    def _neighbours(self, own: frozenset[str]) -> list[str]:
+        """Return the folder of every other running sandbox that can be found.
+
+        The records of this computer, plus the workspaces of sandbox containers
+        on the daemon: those also cover a container whose owner died, an older
+        release and another computer using the same daemon.
+
+        Raises:
+            MountsRefusedError: The answer cannot be had. "Nobody" would be a guess.
+        """
+        try:
+            found = live_workspaces.live_paths(self._live_token)
+            # ignore_removed: a sandbox that stops during the listing is not an error.
+            listed = self._client.containers.list(
+                filters={"label": OWNER_LABEL}, ignore_removed=True
+            )
+            for container in listed:
+                if container.id in own:
+                    continue
+                labelled = (container.labels or {}).get(WORKSPACE_LABEL)
+                if isinstance(labelled, str) and labelled:
+                    found.append(labelled)
+                    continue
+                # A release without the label: the source the daemon reports.
+                attrs = container.attrs or {}
+                workdir = (attrs.get("Config") or {}).get("WorkingDir")
+                found.extend(
+                    str(mount.get("Source"))
+                    for mount in attrs.get("Mounts") or []
+                    if mount.get("Type") == "bind" and mount.get("Destination") == workdir
+                )
+        except (OSError, APIError) as exc:
+            msg = f"The sandbox could not find out which other sandboxes are running: {exc}"
+            raise MountsRefusedError(msg) from exc
+        return found
+
+    async def _run_checked(
+        self, run_kwargs: dict[str, Any], cfg: SandboxConfig, neighbours: list[str]
+    ) -> Container:
+        """Create a container and return it only once its mounts are accepted.
+
+        Args:
+            run_kwargs: From :meth:`_build_container_run_kwargs`, just built.
+            cfg: The sandbox configuration.
+            neighbours: :meth:`_neighbours` as read before the binds were built.
+        """
+        binds = self._requested_binds
+        created = await asyncio.to_thread(lambda: self._client.containers.run(**run_kwargs))
+        assert created is not None  # noqa: S101
+        try:
+            await self._confirm_mounts(created, binds, cfg, neighbours)
+        except BaseException:
+            # Also a cancelled start: nothing else knows this container yet.
+            await asyncio.shield(self._stop_container_instance(created))
+            raise
+        return cast("Container", created)
+
+    async def _confirm_mounts(
+        self,
+        container: Container,
+        binds: list[Bind],
+        cfg: SandboxConfig,
+        neighbours: list[str],
+    ) -> None:
+        """Raise :class:`MountsRefusedError` unless *container* may be used.
+
+        Runs before anything else in the container. See
+        :mod:`agent_forge.sandbox.container_mounts` for the rules.
+        """
+
+        def _probe() -> str:
+            result = container.exec_run(
+                container_mounts.probe_command(binds),
+                workdir="/",
+                environment=container_mounts.PROBE_ENVIRONMENT,
+                user=f"{self._host_uid}:{self._host_gid}",
+                demux=True,
+            )
+            answer = getattr(result, "output", None)
+            stdout = answer[0] if isinstance(answer, tuple) else answer
+            return stdout.decode("utf-8", errors="replace") if isinstance(stdout, bytes) else ""
+
+        try:
+            output = await asyncio.wait_for(
+                asyncio.to_thread(_probe), timeout=_MOUNT_PROBE_TIMEOUT_S
+            )
+        except (APIError, TimeoutError, OSError) as exc:
+            logger.warning("sandbox_mount_probe_failed", error=str(exc))
+            output = ""
+        verdict = container_mounts.judge(
+            output,
+            binds,
+            cfg.workspace_path,
+            await asyncio.to_thread(container_mounts.host_identities, binds),
+        )
+        # A devcontainer can name a shipped image and still set its environment.
+        stock_image = (
+            not cfg.dockerfile
+            and cfg.toolchain != "devcontainer"
+            and cfg.image.strip() in BUNDLED_DOCKERFILES
+        )
+        self._mounts_confirmed = verdict.confirmed and stock_image
+        if self._mounts_confirmed:
+            return
+        # A sandbox that ran while the container was created counts, even if it has stopped.
+        own = frozenset({str(container.id)})
+        live = [*neighbours, *await asyncio.to_thread(self._neighbours, own)]
+        root = binds[0].walk
+        outside = [bind.walk for bind in binds[1:] if not bind.walk.startswith(root + os.sep)]
+        above = live_workspaces.above(live, [root, *outside])
+        # A linked worktree also shows the main project's ``.git``, at its own path. A
+        # sandbox on exactly that project mounts its ``.git`` onto itself, so it cannot
+        # rename it. Folders further up still count. Not covered: a sandbox that began
+        # before the project had a ``.git`` does not hold it.
+        git_bind = next((bind for bind in binds[1:] if bind.target == bind.source), None)
+        if git_bind is not None:
+            parts = git_bind.walk.split(os.sep)
+            last = max((i for i, part in enumerate(parts) if part == ".git"), default=0)
+            owner = os.sep.join(parts[:last]) if last else None
+            others = [path for path in outside if path != git_bind.walk]
+            above = [
+                path
+                for path in above
+                if path != owner or live_workspaces.above([path], [root, *others])
+            ]
+        problem = container_mounts.refusal(
+            verdict,
+            local_daemon=await asyncio.to_thread(self._daemon_is_local),
+            stock_image=stock_image,
+            sharing=live_workspaces.sharing(live, root),
+            above=above,
+        )
+        if problem is not None:
+            logger.warning("sandbox_mounts_refused", wrong=list(verdict.wrong))
+            raise MountsRefusedError(problem)
+        logger.warning(
+            "sandbox_mounts_unconfirmed",
+            stock_image=stock_image,
+            inside=list(verdict.unknown_inside),
+            outside=list(verdict.unknown_outside),
+        )
 
     def _build_environment(
         self,

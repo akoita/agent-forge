@@ -37,6 +37,21 @@ class TestBwrapSandboxLifecycle:
                 await sandbox.start("/tmp/repo")
 
     @pytest.mark.asyncio
+    async def test_start_refuses_a_disk_that_ignores_case(self, tmp_path: Path) -> None:
+        """There the read-only mounts do not hold, so nothing may run."""
+        with (
+            patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
+            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.host_git.disk_ignores_case", return_value=True),
+        ):
+            sandbox = BwrapSandbox()
+            config = SandboxConfig(backend="bwrap", setup_command="touch setup-ran")
+            with pytest.raises(SandboxStartupError, match="ignores upper and lower case"):
+                await sandbox.start(str(tmp_path), config)
+            assert sandbox.state != SandboxState.RUNNING
+            assert not (tmp_path / "setup-ran").exists()
+
+    @pytest.mark.asyncio
     async def test_start_sets_running_state(self) -> None:
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
