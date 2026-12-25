@@ -81,7 +81,7 @@ Keep a record outside the repository when it holds strategy you do not publish. 
 
 - There is no generated standards map. The table above is maintained by hand: in a trial, a generated map showed nothing a plain chat missed.
 - The skill has unit tests for its checker and one recorded live Agent Forge run.
-- A record cites evidence by path or link. Nothing ties a record to a Verified Run report automatically.
+- A record cites evidence by path or link. To tie a record to a run's signed report, put both in an [evidence chain](evidence-chain.md).
 - The earlier evaluator in [`plugins/software_factory/`](../../plugins/software_factory/README.md) is a separate, stopped experiment ([ADR-053](../adr/053-software-factory-offline-impact-and-evidence.md)).
 
 ## Troubleshooting
