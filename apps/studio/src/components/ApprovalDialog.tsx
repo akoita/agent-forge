@@ -282,6 +282,12 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
         <ActionPreview request={request} />
       )}
 
+      {request.approvalsNeeded && request.approvalsNeeded > 1 ? (
+        <div className="approval-why approval-why-quiet">
+          This needs {request.approvalsNeeded} different people. Your approval counts as one; one refusal stops it.
+        </div>
+      ) : null}
+
       <div
         className={isNetwork || isConnection ? "approval-why approval-why-quiet" : "approval-why"}
         id={`approval-why-${request.requestId}`}

@@ -328,6 +328,8 @@ def studio_launch(
         browse_start=Path.cwd(),
         sandbox_idle_timeout_seconds=cfg.sandbox.session_idle_timeout_seconds,
         config_loader=lambda: cfg,
+        # Read again while Studio runs, so turning sharing off needs no restart.
+        sharing_config=load_config,
         launch_token=launch_token,
         browsers=browsers,
         cookie_suffix=f"_{port}",
