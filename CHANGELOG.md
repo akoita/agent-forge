@@ -5,10 +5,27 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
-- **Link a run with its spec, approvals and records ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge evidence approve` signs your approval of a signed run report, `evidence chain` puts the run, its approved spec, approvals and decision records in one signed folder, and `evidence verify-chain` checks every link offline. `forge-verify` and the `verify-evidence` GitHub Action check a chain folder too, without Python. Change any file afterwards and it names the link that broke.
-- **A monthly factory report ([guide](docs/guide/review-and-undo.md#see-what-a-month-cost)):** `agent-forge factory-report` shows, for one project and one month, the model cost per verified change, how often threads asked you for something, how long those requests waited, and which merged changes were reverted. `--output-format markdown` writes a page to keep. Studio shows the current month when you click the branch name. See [factory report](docs/features/factory-report.md).
 - **Review a release against its plan ([guide](docs/guide/terminal.md#check-a-release-against-its-plan)):** `agent-forge release-review` reads a frozen Release record, runs each signal's command in a sandbox on the published package with `--gather`, fills in the results with `--write`, and proposes keep, adjust or roll back. A plan edited after it was frozen, or a command that does not name the released version, never counts as a pass. See [release review](docs/features/release-review.md).
 
+## [0.25.3] - 2026-12-25
+
+### Security
+- **Git on your computer stays out of nested repositories:** when Agent Forge runs git for you (status, diff, saving an agent's work, switching branches), git no longer looks inside a submodule or another repository nested in the project, and runs none of its settings. A commit that would record a new nested repository as a link is stopped with a message, and nothing is committed.
+- **Programs are never taken from the project:** Agent Forge finds `git` and its sandbox tools only in folders an agent cannot write. A project folder on `PATH`, such as the project's own active virtual environment, is skipped for these programs, and so is a relative entry. Commands the agent runs in the sandbox still see your full `PATH`. If a connected program exists only inside the project, the message says so: install it outside the project.
+
+### Changed
+- **An agent can no longer commit or fetch inside an existing submodule from a sandbox.** The submodule's own git data is read-only there. Do that work yourself, or open the submodule as its own project.
+- **Changes to a submodule link are not saved by an agent's commit.** Moving a submodule to another commit, or removing it, stays out of what the agent commits. Commit that change yourself.
+- **`post-merge` hooks do not run when Agent Forge updates a branch.** Your own `pre-commit` and `pre-push` hooks still run for a commit or push you ask for.
+- **Hooks and MCP servers no longer find programs inside the project.** A hook you configured, and an MCP server started by name, run with a `PATH` that leaves out the folders of the open projects. Install such a program outside the project, or give its full path. Studio's own terminal keeps your full `PATH`.
+- **If you open your home folder as a project, tools installed under it are no longer used outside the sandbox, including by hooks and MCP servers.** Open the project's own folder instead.
+- **Install Agent Forge outside the projects you open with it.** When it is installed inside the open project, for example in that project's own virtual environment, the agent can change Agent Forge itself. For now only a line in the log says so.
+- **The real-project eval covers the Docker sandbox and folders with several projects:** `--backend docker`, and two folders in the project list. See the [report](docs/eval/real-projects-2026-12.md#docker-sandbox-and-folders-with-several-projects).
+
+### Added
+- **Link a run with its spec, approvals and records ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge evidence approve` signs your approval of a signed run report, `evidence chain` puts the run, its approved spec, approvals and decision records in one signed folder, and `evidence verify-chain` checks every link offline. `forge-verify` and the `verify-evidence` GitHub Action check a chain folder too, without Python. Change any file afterwards and it names the link that broke.
+- **A monthly factory report ([guide](docs/guide/review-and-undo.md#see-what-a-month-cost)):** `agent-forge factory-report` shows, for one project and one month, the model cost per verified change, how often threads asked you for something, how long those requests waited, and which merged changes were reverted. `--output-format markdown` writes a page to keep. Studio shows the current month when you click the branch name. See [factory report](docs/features/factory-report.md).
+- **Hold a Studio thread to a spec you approved ([guide](docs/guide/super-agent.md#hold-a-thread-to-a-spec-you-approved)):** name an approved spec's file when you hand work to the Super-Agent, in Studio or in the terminal chat. The thread is judged by the spec's checks as you approved them, and its card shows the spec, the result, the frozen files the worker edited and the checks left to you.
 - **Lane rules in the policy file ([guide](docs/guide/terminal.md#decide-what-lands-without-you)):** `[lanes]` in a project's `.agent-forge/policy.toml` sets the risk lanes and their rules, so one file holds protected paths, the change budget and what waits for a person. `.agent-forge/lanes.toml` still works; setting lanes in both is an error.
 - **Super-Agent threads respect protected files ([guide](docs/guide/super-agent.md#protect-your-tests)):** a thread that changes a file listed in `protected_paths` under `[verify]` cannot land until you allow it. With `compare_original_tests = true`, a finished thread also says which edited tests fail in their original version.
 - **One chat in two windows ([guide](docs/guide/projects-and-chats.md#one-chat-in-two-windows)):** open the same chat in a second Studio window and both show the same messages, steps and receipt as they happen. One turn runs at a time, and the agent keeps working when you close the window you wrote from while another has the chat open. First step of multiplayer sessions ([RFC-018](docs/rfcs/018-multiplayer-sessions.md)).
@@ -17,6 +34,11 @@ All notable changes to Agent Forge are documented in this file.
 - **Approvals in a shared chat ([guide](docs/guide/projects-and-chats.md#invite-someone-to-a-chat)):** an approval goes to everyone who may answer it, and the first answer settles it. `agent-forge share --ceiling review` limits what a person may approve, and a turn they drive runs within that limit. `two_person = ["git_push"]` under `[multiplayer]` makes a kind of approval need two different people. The turn receipt names who approved.
 - **`ApprovalGate(always_ask=...)` in the Python API:** a new optional setting that names the kinds of action that are asked about in every approval mode.
 - **A queue for the team ([guide](docs/guide/super-agent.md#share-the-queue-with-a-team)):** people you invite see **Needs you** as themselves, with no `person` setting. **Assign** on a card, or `agent-forge super assign`, sets who an item waits on. Collaborators answer what their limit covers, and `agent-forge super inbox --team` lists every open item with its owners.
+
+### Fixed
+- **A finished thread no longer looks idle just before it merges:** with "merge" or "apply" set for finished threads, a thread could show as ready with nothing running for an instant between the end of its run and its merge. `wait` and the Super-Agent could then report it as waiting for you. It now stays running until the merge is decided.
+- **Compiled tests run in the Docker sandbox:** `TMPDIR` is `/cache/tmp` when the package cache is mounted. Build tools that compile into the temporary folder and run the result failed in `/tmp` with "permission denied" or "no space left on device".
+- **A thread that cannot start says why:** a reason that quotes a command with its flags was dropped, and the thread showed "Failed" with nothing else.
 
 ## [0.25.2] - 2026-12-25
 

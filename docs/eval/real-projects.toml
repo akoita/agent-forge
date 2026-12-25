@@ -188,3 +188,16 @@ class QuoteModeTest {
     }
 }
 """
+
+# Folders that hold several of the projects above, each in a subfolder named after it.
+# One thread changes every part, and its check runs each part's own command there.
+
+[[workspace]]
+name = "one-repository"
+layout = "one-repository"
+projects = ["itsdangerous", "cobra", "hexyl"]
+
+[[workspace]]
+name = "folder-of-repositories"
+layout = "folder-of-repositories"
+projects = ["itsdangerous", "cobra", "hexyl"]

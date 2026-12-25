@@ -30,6 +30,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,8 +44,10 @@ from urllib.parse import unquote, urlsplit
 
 from agent_forge.agent.runner import build_sandbox_config
 from agent_forge.config import ForgeConfig
+from agent_forge.host_programs import program_path
 from agent_forge.llm.base import LLMConfig, LLMProvider, LLMResponse, Message, Role, ToolDefinition
 from agent_forge.sandbox import egress_proxy
+from agent_forge.super_agent.shadow_repo import is_private_copy, thread_root
 from agent_forge.super_agent.super_dispatch import DispatchRequest, run_admitted_tickets
 from agent_forge.super_agent.super_threads import ThreadService
 from agent_forge.testing import Step, call, reply
@@ -61,8 +64,11 @@ _REFUSED = re.compile(r"\[The sandbox network refused: ([^\]]*?)\. An allowed ho
 _FAILED_TAIL = 3000
 _MAX_REQUESTS = 6
 """Host requests one script makes before it gives up."""
+_HOSTS_PER_REQUEST = 5
+"""A thread may ask for this many hosts at once."""
 
 NETWORKS = ("registries", "off")
+BACKENDS = ("native", "docker")
 
 
 @dataclass(frozen=True)
@@ -95,6 +101,7 @@ class ProjectResult:
     project: str
     stack: str
     network: str
+    backend: str = "native"
     status: str = "error"
     landed: bool = False
     seconds: float = 0.0
@@ -111,14 +118,67 @@ class ProjectResult:
         return self.landed
 
 
+LAYOUTS = ("one-repository", "folder-of-repositories")
+
+
+@dataclass(frozen=True)
+class Workspace:
+    """One folder that holds several of the listed projects, each in a subfolder."""
+
+    name: str
+    layout: str
+    """``one-repository``: one history for all. ``folder-of-repositories``: each
+    project keeps its own repository and the folder itself has none."""
+    parts: tuple[Project, ...]
+
+    def as_project(self) -> Project:
+        """One change across every part, and a check that runs each part's own."""
+        edits = tuple(
+            replace(edit, path=f"{part.name}/{edit.path}")
+            for part in self.parts
+            for edit in part.edits
+        )
+        check = " &&\n".join(f"(cd {part.name} && {part.check})" for part in self.parts)
+        hosts = tuple(dict.fromkeys(host for part in self.parts for host in part.hosts))
+        stack = " + ".join(part.stack for part in self.parts)
+        return Project(self.name, stack, "", "", check, edits, hosts)
+
+
 def load_projects(path: Path) -> list[Project]:
     """Read the project list.
 
     Raises:
         ValueError: An entry misses a field, or its commit is not a full hash.
     """
+    return _load(path)[0]
+
+
+def load_workspaces(path: Path) -> list[Workspace]:
+    """Read the folders that hold several projects.
+
+    Raises:
+        ValueError: An entry is invalid, or names a project the list does not have.
+    """
+    projects, raw_workspaces = _load(path)
+    by_name = {project.name: project for project in projects}
+    workspaces: list[Workspace] = []
+    for raw in raw_workspaces:
+        name, layout, names = raw.get("name"), raw.get("layout"), raw.get("projects")
+        if not name or layout not in LAYOUTS or not isinstance(names, list) or not names:
+            msg = f"Invalid workspace {name!r} in {path}: it needs a layout and projects"
+            raise ValueError(msg)
+        missing = [item for item in names if item not in by_name]
+        if missing or name in by_name:
+            msg = f"Workspace {name!r} in {path} names no listed project: {missing or name}"
+            raise ValueError(msg)
+        workspaces.append(Workspace(name, layout, tuple(by_name[item] for item in names)))
+    return workspaces
+
+
+def _load(path: Path) -> tuple[list[Project], list[dict[str, Any]]]:
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
     projects: list[Project] = []
-    for raw in tomllib.loads(path.read_text(encoding="utf-8")).get("project", []):
+    for raw in data.get("project", []):
         entry = dict(raw)
         try:
             edits = tuple(Edit(**edit) for edit in entry.pop("edit"))
@@ -131,7 +191,7 @@ def load_projects(path: Path) -> list[Project]:
             msg = f"Project {project.name!r} needs a full commit hash"
             raise ValueError(msg)
         projects.append(project)
-    return projects
+    return projects, list(data.get("workspace", []))
 
 
 class WorkerScript(LLMProvider):
@@ -145,6 +205,7 @@ class WorkerScript(LLMProvider):
         self._limit = limit_seconds
         self._edits = list(project.edits)
         self._asked: list[str] = []
+        self._to_ask: list[str] = []
         self._requests = 0
         self._waiting = ""
         #: The last failed step's output, for the report.
@@ -157,7 +218,7 @@ class WorkerScript(LLMProvider):
         if waiting == "check":
             return self._after_check(result)
         if waiting == "hosts":
-            return self._check()
+            return self._ask([]) if self._to_ask else self._check()
         if self._edits:
             return self._edit(self._edits.pop(0))
         if self._network == "off" and self._project.hosts:
@@ -188,9 +249,12 @@ class WorkerScript(LLMProvider):
         return reply("Made the change. The check does not pass here.")
 
     def _ask(self, hosts: list[str]) -> Step:
+        """Ask for *hosts* and for those still waiting, a few at a time."""
         self._waiting = "hosts"
         self._requests += 1
         self._asked += hosts
+        self._to_ask += hosts
+        hosts, self._to_ask = self._to_ask[:_HOSTS_PER_REQUEST], self._to_ask[_HOSTS_PER_REQUEST:]
         return call("request_host_access", hosts=hosts, reason="The check downloads from there.")
 
     async def complete(
@@ -248,7 +312,7 @@ def through_proxy(proxy_url: str) -> egress_proxy.ConnectorFn:
 
 def _git(cwd: Path, *args: str) -> None:
     subprocess.run(  # noqa: S603 - fixed program, arguments from the pinned list
-        ["git", *args],  # noqa: S607
+        [program_path("git"), *args],
         cwd=cwd,
         check=True,
         capture_output=True,
@@ -268,13 +332,32 @@ def fetch_project(project: Project, target: Path) -> Path:
     return target
 
 
-def eval_config(ro_binds: Sequence[str] = ()) -> ForgeConfig:
+def fetch_workspace(
+    workspace: Workspace,
+    target: Path,
+    fetch: Callable[[Project, Path], Path] = fetch_project,
+) -> Path:
+    """Put every part of *workspace* in its own subfolder of *target*."""
+    for part in workspace.parts:
+        fetch(part, target / part.name)
+    if workspace.layout == "one-repository":
+        for part in workspace.parts:
+            shutil.rmtree(target / part.name / ".git")
+        _git(target, "init", "-q", "-b", "main", "--template=")
+        _git(target, "config", "user.name", "Real projects eval")
+        _git(target, "config", "user.email", "eval@example.invalid")
+        _git(target, "add", "-A")
+        _git(target, "commit", "-q", "-m", "Several projects in one repository")
+    return target
+
+
+def eval_config(ro_binds: Sequence[str] = (), *, backend: str = "native") -> ForgeConfig:
     """Agent Forge's defaults, whatever this machine's own settings say."""
     cfg = ForgeConfig()
     cfg.agent.default_provider = _PROVIDER
     cfg.agent.default_model = "scripted"
     cfg.providers[_PROVIDER].base_url = "http://127.0.0.1:9/v1"
-    cfg.sandbox.backend = "native"
+    cfg.sandbox.backend = backend
     cfg.sandbox.extra_ro_binds = list(ro_binds)
     # A retry would repeat the same script; the first failure is the result.
     cfg.super_agent.max_verification_retries = 0
@@ -298,14 +381,19 @@ class _HostLog:
 
 @contextlib.contextmanager
 def _patched(
-    log: _HostLog, provider: Callable[..., LLMProvider], home: Path, sandbox_env: dict[str, str]
+    log: _HostLog,
+    provider: Callable[..., LLMProvider],
+    home: Path,
+    sandbox_env: dict[str, str],
+    backend: str,
 ) -> Iterator[None]:
     """Use the script, record hosts, and keep threads' records out of the user's folder."""
 
     def _sandbox_config(*args: Any, **kwargs: Any) -> SandboxConfig:
         cfg = build_sandbox_config(*args, **kwargs)
         # A container runtime set on this machine would refuse the native sandbox.
-        return replace(cfg, runtime="", env_vars={**cfg.env_vars, **sandbox_env})
+        runtime = cfg.runtime if backend == "docker" else ""
+        return replace(cfg, runtime=runtime, env_vars={**cfg.env_vars, **sandbox_env})
 
     runtime = "agent_forge.orchestration.super_agent_runtime"
     ledger = {"AGENT_FORGE_SUPER_AGENT_LEDGER_DIR": str(home / "ledger")}
@@ -323,6 +411,7 @@ async def run_project(
     project: Project,
     *,
     network: str,
+    backend: str = "native",
     ro_binds: Sequence[str] = (),
     sandbox_env: dict[str, str] | None = None,
     upstream_proxy: str = "",
@@ -333,11 +422,11 @@ async def run_project(
     Every host the thread asks for is allowed and reported: the eval measures
     the environment, and the report shows what a user would have to allow.
     """
-    result = ProjectResult(project.name, project.stack, network)
+    result = ProjectResult(project.name, project.stack, network, backend)
     direct = egress_proxy._safe_open_connection
     connect = through_proxy(upstream_proxy) if upstream_proxy else direct
     log = _HostLog(connect)
-    cfg = eval_config(ro_binds)
+    cfg = eval_config(ro_binds, backend=backend)
     limit = max(cfg.sandbox.timeout_seconds, cfg.sandbox.check_timeout_seconds)
     script = WorkerScript(project, network=network, limit_seconds=limit)
     checking_since: list[float] = []
@@ -357,11 +446,13 @@ async def run_project(
         home = Path(tmp)
         cfg.super_agent.worktree_root = str(home / "worktrees")
         try:
-            root = await asyncio.to_thread(fetch, project, home / project.name)
+            folder = await asyncio.to_thread(fetch, project, home / project.name)
         except (OSError, subprocess.CalledProcessError) as exc:
             result.detail = f"Could not fetch the project: {getattr(exc, 'stderr', '') or exc}"
             return result
-        with _patched(log, lambda *_a, **_k: script, home, sandbox_env or {}):
+        # A folder with no repository of its own gets a private copy, as in Studio.
+        root = await asyncio.to_thread(thread_root, folder, base=home / "copies")
+        with _patched(log, lambda *_a, **_k: script, home, sandbox_env or {}, backend):
             service = ThreadService(dispatch_fn=_dispatch, config_loader=lambda: cfg)
             began = time.monotonic()
             try:
@@ -375,7 +466,11 @@ async def run_project(
                 since = checking_since[-1] if checking_since else ended
                 result.worker_seconds = round(since - began, 1)
                 result.check_seconds = round(ended - since, 1)
-                if thread["checked"]:
+                if thread["checked"] and is_private_copy(root):
+                    # No repository to merge into: the change goes to the folder's files.
+                    thread = await service.apply_thread(root, thread["id"])
+                    result.landed = thread["landed"] == "applied" and _has_edits(folder, project)
+                elif thread["checked"]:
                     thread = await service.integrate_thread(root, thread["id"])
                     result.landed = thread["status"] == "merged" and thread["landed"] == "merged"
                 result.status = thread["status"]
@@ -387,6 +482,16 @@ async def run_project(
                 await service.aclose()
                 result.hosts_reached = list(log.hosts)
     return result
+
+
+def _has_edits(folder: Path, project: Project) -> bool:
+    """Whether every edit of *project* is in *folder*'s files."""
+    try:
+        return all(
+            edit.new in (folder / edit.path).read_text(encoding="utf-8") for edit in project.edits
+        )
+    except OSError:
+        return False
 
 
 async def _follow(
@@ -428,16 +533,32 @@ def _pair(raw: str) -> tuple[str, str]:
     return name, value
 
 
-async def _run_all(args: argparse.Namespace, projects: list[Project]) -> list[ProjectResult]:
+def _fetching(workspace: Workspace) -> Callable[[Project, Path], Path]:
+    def _fetch(_project: Project, target: Path) -> Path:
+        return fetch_workspace(workspace, target)
+
+    return _fetch
+
+
+async def _run_all(
+    args: argparse.Namespace, projects: list[Project], workspaces: list[Workspace]
+) -> list[ProjectResult]:
+    runs: list[tuple[Project, Callable[[Project, Path], Path]]] = [
+        (project, fetch_project) for project in projects
+    ]
+    for workspace in workspaces:
+        runs.append((workspace.as_project(), _fetching(workspace)))
     results: list[ProjectResult] = []
-    for project in projects:
+    for project, fetch in runs:
         for network in args.network or NETWORKS:
             result = await run_project(
                 project,
                 network=network,
+                backend=args.backend,
                 ro_binds=args.ro_bind,
                 sandbox_env=dict(args.env),
                 upstream_proxy=args.upstream_proxy,
+                fetch=fetch,
             )
             results.append(result)
             state = "landed" if result.landed else f"{result.status}: {result.detail}"
@@ -449,8 +570,13 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entry point. Exits 1 when a project did not land."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("projects", type=Path, help="the project list, a TOML file")
-    parser.add_argument("--only", action="append", default=[], help="run this project (repeatable)")
+    parser.add_argument(
+        "--only", action="append", default=[], help="run this project or folder (repeatable)"
+    )
     parser.add_argument("--network", action="append", choices=NETWORKS, help="default: both")
+    parser.add_argument(
+        "--backend", choices=BACKENDS, default="native", help="the sandbox to run in"
+    )
     parser.add_argument("--ro-bind", action="append", default=[], help="show a host path read-only")
     parser.add_argument(
         "--env", action="append", type=_pair, default=[], help="NAME=VALUE set in the sandbox"
@@ -459,11 +585,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report-dir", type=Path, help="write real-projects.json and .md here")
     args = parser.parse_args(argv)
     projects = load_projects(args.projects)
-    unknown = set(args.only) - {p.name for p in projects}
+    workspaces = load_workspaces(args.projects)
+    unknown = set(args.only) - {p.name for p in projects} - {w.name for w in workspaces}
     if unknown:
         parser.error(f"no such project: {', '.join(sorted(unknown))}")
     chosen = [p for p in projects if not args.only or p.name in args.only]
-    results = asyncio.run(_run_all(args, chosen))
+    folders = [w for w in workspaces if not args.only or w.name in args.only]
+    results = asyncio.run(_run_all(args, chosen, folders))
     markdown = render_markdown(results)
     print(markdown)
     if args.report_dir:

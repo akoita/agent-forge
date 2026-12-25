@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from pathlib import Path
 
+    from agent_forge.agent.frozen_spec import FrozenSpec
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
     from agent_forge.connections.github_sign_in import SignInOffer
@@ -196,6 +197,8 @@ class _ThreadRuntime:
     auto_resolves: int = 0
     #: The thread waited for budget and is about to launch.
     starting: bool = False
+    #: Its run ended and what follows is being decided: a queued message, or landing.
+    settling: bool = False
     usage_by_run: dict[str, tuple[int, float]] = field(default_factory=dict)
     #: The worker's open request to reach named hosts, shown for the user to answer (ADR-055).
     host_request: dict[str, Any] | None = None
@@ -209,9 +212,9 @@ class _ThreadRuntime:
 
     @property
     def live(self) -> bool:
-        """Whether this thread runs, merges or is about to run in this server."""
+        """Whether this thread runs, merges, settles or is about to run in this server."""
         running = self.task is not None and not self.task.done()
-        return running or self.merging or self.starting
+        return running or self.merging or self.starting or self.settling
 
     @property
     def tokens(self) -> int:
@@ -434,6 +437,7 @@ class _ThreadServiceState:
             model: str | None = None,
             source: str = "supervisor",
             metadata: dict[str, Any] | None = None,
+            spec: FrozenSpec | None = None,
         ) -> dict[str, Any]: ...
 
         async def _starting_point(

@@ -194,7 +194,7 @@ def _git(
 ) -> bytes:
     env = isolated_git_env(extra_env)
     result = subprocess.run(  # noqa: S603
-        safe_git_argv(directory, "-c", "core.hooksPath=" + os.devnull, *args),
+        safe_git_argv(directory, "-c", "core.hooksPath=" + os.devnull, *args, env=env),
         cwd=directory,
         input=patch,
         env=env,

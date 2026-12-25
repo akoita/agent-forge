@@ -74,7 +74,12 @@ def build_agent_config(
     user allowed them. *interactive* is for a turn a person is watching: no
     per-step usage notes, and none of the unattended long-run settings.
     """
+    from agent_forge.host_programs import sandbox_can_write
     from agent_forge.observability.cost import build_pricing_overrides
+
+    if repo_path is not None:
+        # Every interface comes through here before its first host program.
+        sandbox_can_write(repo_path)
 
     approval = cfg.agent.approval_mode if isinstance(cfg.agent.approval_mode, str) else "auto"
     budget_action = (
