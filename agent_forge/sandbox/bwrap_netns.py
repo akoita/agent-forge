@@ -21,13 +21,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-import shutil
 import socket
 import subprocess
 import sys
 import threading
 from typing import Final
 
+from agent_forge.host_programs import find_program
 from agent_forge.llm.errors import SandboxStartupError
 
 _HOLDER_SCRIPT: Final[str] = r"""
@@ -212,4 +212,4 @@ def holder_argv(bwrap_path: str, command: list[str]) -> list[str]:
 
 def nsenter_path() -> str | None:
     """Path of ``nsenter`` (util-linux), which joins the holder's namespaces."""
-    return shutil.which("nsenter")
+    return find_program("nsenter")

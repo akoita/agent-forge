@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import os
 import shlex
 import signal
 from typing import TYPE_CHECKING, Any
 
+from agent_forge import host_programs
 from agent_forge.config import MCPServerSettings
 from agent_forge.connections.tool import ServiceTool, mark_untrusted, refused
 from agent_forge.tools.base import ToolResult
@@ -166,8 +168,12 @@ class ProgramTool(ServiceTool):
         env.update(_NO_TERMINAL)
         if self._token:
             env[self._service.token_env] = self._token
+        # A path stored earlier can lie inside a project opened since.
+        program = host_programs.find_program(self._service.program)
+        if program is None:
+            raise FileNotFoundError(errno.ENOENT, host_programs.why_missing(self._service.program))
         process = await asyncio.create_subprocess_exec(
-            self._service.program,
+            program,
             *args,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,

@@ -128,7 +128,9 @@ def refuse_disk_that_ignores_case(repo_path: str) -> None:
 #: Git metadata the sandbox mounts read-only as well. Host git reads each linked
 #: worktree's private dir and the per-worktree config from the main ``.git``.
 #: Agent Forge itself adds worktrees here, so changes are not reported to the user.
-GIT_METADATA_PATHS: tuple[str, ...] = (".git/worktrees", ".git/config.worktree")
+#: ``.git/modules`` holds the settings and hooks of linked repositories, which the
+#: user's own git and editor read as well.
+GIT_METADATA_PATHS: tuple[str, ...] = (".git/worktrees", ".git/config.worktree", ".git/modules")
 
 
 def _prepare_git_metadata(root: Path) -> None:
@@ -140,7 +142,7 @@ def _prepare_git_metadata(root: Path) -> None:
     if git_dir.is_symlink() or not git_dir.is_dir():
         return
     with contextlib.suppress(OSError):
-        for name in ("hooks", "worktrees"):
+        for name in ("hooks", "worktrees", "modules"):
             if not os.path.lexists(git_dir / name):
                 (git_dir / name).mkdir()
         config = (git_dir / "config").read_text(encoding="utf-8", errors="replace")
@@ -161,7 +163,9 @@ def pinned_git_marker(repo_path: str) -> tuple[str, bool] | None:
     sandbox could write it.
     """
     from agent_forge.host_git import remember_git_dir
+    from agent_forge.host_programs import sandbox_can_write
 
+    sandbox_can_write(repo_path)
     remember_git_dir(repo_path)
     marker = Path(repo_path) / ".git"
     if marker.is_symlink() or not marker.exists():

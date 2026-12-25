@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import os
 import re
 import tempfile
 import time
@@ -34,6 +33,7 @@ from agent_forge.eval.benchmark import (
 )
 from agent_forge.eval.corpus import BUILTIN_TASKS, BenchmarkTask, resolve_tasks
 from agent_forge.eval.tampered_tasks import TAMPERED_TASKS
+from agent_forge.host_programs import clean_path
 from agent_forge.llm.base import (
     LLMConfig,
     LLMProvider,
@@ -115,7 +115,7 @@ class SubprocessEvalSandbox(Sandbox):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env={
-                "PATH": os.environ.get("PATH", os.defpath),
+                "PATH": clean_path(),
                 "PYTHONDONTWRITEBYTECODE": "1",
             },
         )
@@ -194,7 +194,7 @@ class SubprocessEvalSandbox(Sandbox):
             command_label=command,
             cwd=str(self._repo_root),
             env={
-                "PATH": os.environ.get("PATH", os.defpath),
+                "PATH": clean_path(),
                 "PYTHONDONTWRITEBYTECODE": "1",
             },
             pty_enabled=pty,

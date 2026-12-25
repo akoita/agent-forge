@@ -20,7 +20,7 @@ _REF = f"ghcr.io/akoita/agent-forge-sandbox@sha256:{'b' * 64}"
 
 def _cosign(monkeypatch: pytest.MonkeyPatch, present: bool = True) -> None:
     monkeypatch.setattr(
-        image_signature.shutil, "which", lambda _name: "/usr/bin/cosign" if present else None
+        image_signature, "find_program", lambda _name: "/usr/bin/cosign" if present else None
     )
 
 
