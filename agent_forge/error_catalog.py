@@ -325,7 +325,8 @@ def _classify_stop(lower: str) -> tuple[str, str, str, list[str]] | None:
             "so far is kept: continue to pick up where it stopped, with a fresh budget.",
             ["continue", "retry"],
         )
-    if lower.startswith("stopped after") and "refused action" in lower:
+    own = ("stopped after", "a subagent stopped. stopped after")
+    if lower.startswith(own) and "refused action" in lower:
         return (
             "refused_actions",
             "Stopped after refused actions",

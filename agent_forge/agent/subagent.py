@@ -11,6 +11,7 @@ from agent_forge.agent.context import ContextEngine
 from agent_forge.agent.core import react_loop
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.prompts import build_system_prompt
+from agent_forge.agent.refusals import refusal_stop
 from agent_forge.llm.base import TokenUsage
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.worktree import (
@@ -80,6 +81,8 @@ class SubagentResult:
     branch: str | None = None
     error: str | None = None
     outside_text: bool = False
+    #: Why the subagent stopped for refused actions, or ``""``.
+    refusal_stop: str = ""
 
     def to_tool_output(self, max_chars: int = 8_000) -> str:
         """Render a concise, token-bounded text report for the parent context window."""
@@ -443,6 +446,7 @@ class SubagentRunner:
             tokens=child_run.total_tokens,
             error=child_run.error,
             outside_text=child_run.outside_text,
+            refusal_stop=refusal_stop(child_run),
         )
 
     async def _delegate_worker(
@@ -469,6 +473,7 @@ class SubagentRunner:
         )
         lease: WorktreeLease | None = None
         finalized_ok = False
+        child_run: AgentRun | None = None
         child_tools = build_worker_registry(self.parent_tools, allow_nested_subagents=False)
         try:
             lease = await manager.create(subagent_id)
@@ -512,6 +517,7 @@ class SubagentRunner:
                 branch=finalized.branch if finalized.has_changes else None,
                 error=child_run.error,
                 outside_text=child_run.outside_text,
+                refusal_stop=refusal_stop(child_run),
             )
         except (WorktreeError, OSError, RuntimeError) as exc:
             return SubagentResult(
@@ -521,6 +527,8 @@ class SubagentRunner:
                 state="failed",
                 summary="",
                 error=str(exc),
+                # The child may have stopped before saving its work failed.
+                refusal_stop=refusal_stop(child_run),
             )
         finally:
             if lease is not None and not finalized_ok:

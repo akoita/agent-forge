@@ -33,6 +33,7 @@ from agent_forge.llm.base import (
 )
 from agent_forge.llm.capabilities import ProviderCapabilities
 from agent_forge.orchestration.events import Event, EventBus, EventType
+from agent_forge.orchestration.worktree import WorktreeError, WorktreeManager
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
 from agent_forge.tools import ReadFileTool, ToolRegistry, WriteFileTool, create_default_registry
 from agent_forge.tools.subagent import SpawnSubagentTool
@@ -451,6 +452,45 @@ async def test_failed_worker_subagent_aborts_worktree_without_orphans(tmp_path: 
     assert len(worktree_entries) == 1
     branches = _run_git(repo, "branch", "--list", "agent-forge/subagent/*").strip()
     assert branches == ""
+
+
+@pytest.mark.asyncio
+async def test_a_worker_keeps_its_stop_when_saving_its_work_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _init_git_repo(tmp_path / "repo")
+    real_finalize = WorktreeManager.finalize
+    failures = [WorktreeError("could not save the work")]
+
+    async def _finalize(self: WorktreeManager, *args: Any, **kwargs: Any) -> Any:
+        if failures:
+            raise failures.pop()
+        return await real_finalize(self, *args, **kwargs)
+
+    async def _refused_loop(child_run: AgentRun, *_args: Any, **_kwargs: Any) -> AgentRun:
+        for step in (1, 2, 3):
+            child_run.refusals.refused("file_deletion", step=step)
+        child_run.state = RunState.TIMEOUT
+        return child_run
+
+    monkeypatch.setattr(WorktreeManager, "finalize", _finalize)
+    parent_tools = ToolRegistry()
+    parent_tools.register(WriteFileTool())
+    runner = SubagentRunner(
+        repo,
+        AgentConfig(context_enabled=False),
+        SandboxConfig(),
+        lambda: _ScriptedLLM([]),
+        lambda _cfg: _LocalWorkspaceSandbox(),
+        parent_tools,
+        react_loop_fn=_refused_loop,
+        worktree_root=tmp_path / "wts",
+    )
+
+    res = await runner.delegate("Delete the old files", mode="worker")
+
+    assert res.error == "could not save the work"
+    assert "3 refused actions in a row" in res.refusal_stop
 
 
 @pytest.mark.asyncio
