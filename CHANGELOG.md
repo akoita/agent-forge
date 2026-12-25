@@ -4,6 +4,16 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-25
+
+Agent Forge now asks at the moments that matter: before a command it cannot read beforehand, before keeping new editor settings or Git hooks, and before going online after reading outside text. Turns say why they stopped and can continue. Threads work better in folders that hold several repositories.
+
+**After you update:** expect a few new questions, even at Full access once the agent has read outside text. Unattended runs refuse to open the internet or push after reading outside text. If you use the GitHub issue intake, an open issue with both the `agent-forge` and `incident` labels now needs a change with a test that fails first; set `super_agent.incident_label` to `""` to turn that off.
+
+**On the desktop app 0.23.0 or later?** Click the update button in the top bar. From 0.22.0 or older, download and run the installer by hand.
+
+Not tested for this release: Docker Desktop, and the new questions with a live model.
+
 ### Added
 - **Shell commands are read before they run ([guide](docs/guide/stay-in-control.md#what-always-holds)):** a command is now judged by how a shell splits it, as well as by its text. When the program, or an argument that decides what it does, is only known when the command runs, you are asked, and no earlier answer covers it. A run where nobody can answer is unchanged for such commands, unless it has read outside text. `ApprovalRequest` gains `also_categories`, and `tree-sitter` with its Bash grammar is now a dependency.
 - **Keep or leave out new editor settings and hooks ([guide](docs/guide/stay-in-control.md#answer-a-request)):** Agent Forge now asks before keeping new editor settings or hooks a command created. It shows the files and their content, in Studio and in the terminal chat. Without an answer they stay outside the project, and `agent-forge held` lists, shows, keeps or removes them. `[security] protected_paths` in your own config adds more paths.
