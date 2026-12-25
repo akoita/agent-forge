@@ -8,7 +8,7 @@ from typing import Final
 
 import docker
 
-from agent_forge.host_programs import record_current_folder
+from agent_forge.host_programs import record_current_folder, sandbox_can_write
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
 from agent_forge.sandbox.base import Sandbox, SandboxConfig
@@ -29,7 +29,7 @@ _BACKENDS: Final[dict[str, type[Sandbox]]] = {
 }
 
 
-def create_sandbox(config: SandboxConfig | None = None) -> Sandbox:
+def create_sandbox(config: SandboxConfig | None = None, *, repo_path: str | None = None) -> Sandbox:
     """Create the configured sandbox backend.
 
     ``native`` picks the operating system's own sandbox (bubblewrap on Linux
@@ -40,12 +40,14 @@ def create_sandbox(config: SandboxConfig | None = None) -> Sandbox:
     microVM (ADR-047); ``auto`` never picks it, because it sends the project
     to a third party. No value ever falls back to running commands unsandboxed.
 
-    The checks here run host programs before any project is named. A caller
-    that uses this directly should work inside the project, or have opened it,
-    so that a program found inside it is not used.
+    Pass *repo_path*, the project the sandbox will run on: the checks here run
+    host programs, and one found inside the project must not be used. Without
+    it, work inside the project or have opened it first.
     """
 
     cfg = config or SandboxConfig()
+    if repo_path is not None:
+        sandbox_can_write(repo_path)
     backend = resolve_backend(cfg.backend, runtime=cfg.runtime)
     if backend == "bwrap" and cfg.launcher == "forge":
         return _linux_sandbox_with_forge()
@@ -165,6 +167,7 @@ def workspace_dir_for(backend: str, repo_path: str | None, *, runtime: str = "")
         platform.system() != "Darwin" or backend not in {"auto", "native"}
     ):
         return None
+    sandbox_can_write(repo_path)
     try:
         concrete = resolve_backend(backend)
     except SandboxStartupError:

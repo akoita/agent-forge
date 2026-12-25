@@ -64,6 +64,8 @@ export const SCRATCH_STARTERS: StarterPrompt[] = [
 ];
 export const SCRATCH_INTRO =
   "Ask anything below. You don't need a project: files the agent makes stay in a private folder.";
+/** What **Continue with more budget** sends after a turn stopped at a limit. */
+export const CONTINUE_PROMPT = "Continue from where you stopped.";
 export const SCRATCH_AGENT_HINT = "With you, in a private folder. You see each step and can undo the turn.";
 
 type TimelineRow =
@@ -672,6 +674,11 @@ export function AgentPanel({
                       onRetry={
                         entry.prompt && !promptRunning && composerEnabled
                           ? () => onSendPrompt(entry.prompt, [], undefined, roleOf.get(entry.id))
+                          : undefined
+                      }
+                      onContinue={
+                        !promptRunning && composerEnabled
+                          ? () => onSendPrompt(CONTINUE_PROMPT, [], undefined, roleOf.get(entry.id))
                           : undefined
                       }
                       onNewSession={onNewSession}

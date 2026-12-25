@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,7 +28,7 @@ async def check_command(
     """Run the spec's checks on a clean copy of the session's folder, as it is now."""
     from agent_forge.agent.chat import SlashCommandResult
     from agent_forge.agent.runner import build_sandbox_config
-    from agent_forge.agent.verification import check_folder
+    from agent_forge.agent.verification import check_folder, describe_failure
 
     if len(args) not in (1, 2):
         return SlashCommandResult(handled=True, output=_USAGE)
@@ -41,10 +42,11 @@ async def check_command(
             build_sandbox_config(cfg, repo_path=folder),
             sandbox_factory=sandbox_factory,
         )
-    except (SpecError, ValueError, OSError) as exc:
-        return SlashCommandResult(handled=True, output=f"Not checked. {exc}")
+    except (SpecError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        return SlashCommandResult(handled=True, output=f"Not checked. {describe_failure(exc)}")
+    not_checked = result.reason == "verification_error"
     return SlashCommandResult(
         handled=True,
-        output=describe_outcome(result),
+        output=f"Not checked. {result.stderr}" if not_checked else describe_outcome(result),
         payload={"reason": result.reason, "passed": result.passed},
     )
