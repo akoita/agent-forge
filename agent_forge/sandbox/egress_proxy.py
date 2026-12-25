@@ -11,6 +11,7 @@ import ipaddress
 import re
 import socket
 import time
+from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
 from urllib.parse import urlsplit
 
@@ -20,6 +21,9 @@ _STRIPPED_PROXY_HEADERS = frozenset(
     {"proxy-connection", "proxy-authorization", "connection", "keep-alive", "te", "upgrade"}
 )
 _MAX_HEAD_TIMEOUT_S = 10.0
+#: Hosts kept for the "blocked" and "allowed" reports; a loop of requests must not
+#: fill the host's memory.
+_MAX_RECORDED = 10_000
 _ADDRESS_TIMEOUT_S = 10.0
 """How long one address of a host may take to accept a connection."""
 _DIAL_TIMEOUT_S = 30.0
@@ -278,8 +282,8 @@ class EgressProxyServer:
         self._server: asyncio.Server | None = None
         self._bound_port: int | None = None
         self._client_tasks: set[asyncio.Task[None]] = set()
-        self._allowed_requests: list[str] = []
-        self._blocked_requests: list[str] = []
+        self._allowed_requests: deque[str] = deque(maxlen=_MAX_RECORDED)
+        self._blocked_requests: deque[str] = deque(maxlen=_MAX_RECORDED)
         self._received_bytes = 0
         self._open_connections = 0
         self._last_data_at: float | None = None
@@ -485,7 +489,7 @@ class EgressProxyServer:
         method, target, version = parts[0].upper(), parts[1], parts[2]
         raw_headers: list[tuple[str, str]] = []
         headers_map: dict[str, str] = {}
-        host_count = 0
+        host_count = length_count = 0
         for line in lines[1:]:
             name, sep, value = line.partition(":")
             # Folded lines and spaces before the colon must be rejected
@@ -495,10 +499,12 @@ class EgressProxyServer:
             lower = name.lower()
             if lower == "host":
                 host_count += 1
+            length_count += lower == "content-length"
             raw_headers.append((name, value.strip()))
             headers_map[lower] = value.strip()
-        # More than one Host header must be rejected (RFC 9112 section 3.2).
-        if host_count > 1:
+        # More than one Host header must be rejected (RFC 9112 section 3.2), and two
+        # lengths could be read differently upstream (section 6.3).
+        if host_count > 1 or length_count > 1:
             raise _MalformedRequestError
         return method, target, version, raw_headers, headers_map
 
@@ -591,6 +597,20 @@ class EgressProxyServer:
                 return_exceptions=True,
             )
 
+    async def _forward_body(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, length: int
+    ) -> None:
+        """Pass on *length* bytes in pieces, so a large body never sits in host memory."""
+        await writer.drain()
+        while length > 0:
+            chunk = await reader.read(min(length, 65536))
+            if not chunk:
+                raise asyncio.IncompleteReadError(b"", length)
+            length -= len(chunk)
+            self._on_sent(len(chunk))
+            writer.write(chunk)
+            await writer.drain()
+
     async def _handle_http_forward(
         self,
         method: str,
@@ -613,7 +633,7 @@ class EgressProxyServer:
             await _write_http_error(writer, 411, "Length Required")
             return
         raw_len = headers_map.get("content-length", "0")
-        if not raw_len.isdigit():
+        if not re.fullmatch(r"[0-9]{1,18}", raw_len):
             await _write_http_error(writer, 400, "Bad Request")
             return
         if self._http_methods is not None and method.upper() not in self._http_methods:
@@ -627,10 +647,6 @@ class EgressProxyServer:
         up_reader, up_writer = upstream
         async with self._upstream(up_writer):
             with contextlib.suppress(asyncio.IncompleteReadError, OSError):
-                body = b""
-                if int(raw_len) > 0:
-                    body = await reader.readexactly(int(raw_len))
-
                 # Send the Host the allowlist checked, never the client's own: for an
                 # absolute-form target a proxy must replace it (RFC 9112 section
                 # 3.2.2), or a shared CDN could route the request to another site.
@@ -646,6 +662,6 @@ class EgressProxyServer:
                 header_lines.append("Connection: close")
                 head_bytes = ("\r\n".join(header_lines) + "\r\n\r\n").encode("latin-1")
 
-                up_writer.write(head_bytes + body)
-                await up_writer.drain()
+                up_writer.write(head_bytes)
+                await self._forward_body(reader, up_writer, int(raw_len))
                 await _pipe_stream(up_reader, writer, self._on_received)

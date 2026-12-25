@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -51,7 +52,11 @@ def _isolated_credentials_file(
         monkeypatch.delenv(env_name, raising=False)
     path = tmp_path_factory.mktemp("credentials") / "credentials.json"
     # The host credential store (`agent-forge auth login`) lives here.
-    monkeypatch.setattr("agent_forge.config.USER_CONFIG_DIR", path.parent / "user-config")
+    # Modules import the folder by name, so each one's copy moves too: a test must not
+    # write to the developer's folder, nor read what an earlier test run left there.
+    for name, module in list(sys.modules.items()):
+        if name.startswith("agent_forge") and hasattr(module, "USER_CONFIG_DIR"):
+            monkeypatch.setattr(module, "USER_CONFIG_DIR", path.parent / "user-config")
     monkeypatch.setenv("AGENT_FORGE_CREDENTIALS_FILE", str(path))
     monkeypatch.setenv("AGENT_FORGE_STUDIO_LAYOUT_FILE", str(path.parent / "studio-layout.json"))
     monkeypatch.setenv("AGENT_FORGE_STUDIO_CONVERSATIONS_DIR", str(path.parent / "conversations"))
@@ -112,3 +117,25 @@ def mock_llm() -> LLMProvider:
 def tool_registry() -> ToolRegistry:
     """A fully populated tool registry with all built-in tools."""
     return create_default_registry(load_plugins=False)
+
+
+@pytest.fixture(autouse=True)
+def _docker_mounts_accepted(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Accept a mocked container's mounts: a mock cannot answer the mount check.
+
+    A test that is about the check asks for the ``real_mount_check`` fixture.
+    Tests under ``integration`` and ``e2e`` use a real daemon and keep the check.
+    """
+    real_docker = {"integration", "e2e"} & set(request.node.path.parts)
+    if real_docker or "real_mount_check" in request.fixturenames:
+        return
+    monkeypatch.setattr(
+        "agent_forge.sandbox.docker.DockerSandbox._confirm_mounts", AsyncMock(return_value=None)
+    )
+
+
+@pytest.fixture
+def real_mount_check() -> None:
+    """Keep the Docker sandbox's mount check in this test."""

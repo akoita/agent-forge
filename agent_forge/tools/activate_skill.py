@@ -20,6 +20,7 @@ import tarfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.contained_files import read_file
 from agent_forge.tools.base import Tool, ToolResult
 from agent_forge.workspace_root import under_root, workspace_root
 
@@ -160,7 +161,8 @@ class ActivateSkillTool(Tool):
                 output="", error=f"No file '{rel}' in skill '{skill.name}'.", exit_code=1
             )
         try:
-            text = target.read_text(encoding="utf-8")
+            root = skill.directory.resolve()
+            text = read_file(root, target.relative_to(root).as_posix()).decode("utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             return ToolResult(output="", error=f"Cannot read '{rel}': {exc}", exit_code=1)
         if len(text) > _MAX_FILE_CHARS:

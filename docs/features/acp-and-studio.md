@@ -20,8 +20,8 @@ Standard Agent Client Protocol (`stdio` and authenticated WebSocket) plus the bu
 - Names the failure in `code`: `missing_key`, `invalid_key` (HTTP 401), `request_refused` (HTTP 403, which a network policy or key permission can cause; `detail` quotes the provider), `out_of_credit`, `quota_exhausted`, `rate_limited`, `refused`, `budget`, `context_overflow`, `docker_down`, `sandbox_image`, `sandbox_start`, `network` or `unknown`.
 - Offers a model picker and **Try again** when the model declines a request (`refused`, Claude's `refusal` stop). With `agent.refusal_fallback` set, the run instead retries once on that model of the same provider, shows the switch as a thought line and notes it on the receipt. Use a model from the current families only. The switch drops the first model's thinking blocks, which another model cannot read. A router, when configured, picks each turn's model itself, so the setting does not apply there.
 - Retries an unreachable provider (refused, reset or dropped connection, DNS failure, no connection within 15 s) twice, one and two seconds apart, then ends the turn with `network`. A stream that drops midway is not retried, since part of the answer may already be shown.
-- Ends a turn within about a second of `session/cancel`, even while it waits on the model. A running tool command still finishes first.
-- Saves each turn's prompt before the run starts (`metadata.pending_turn`). If the bridge dies mid-turn, `session/load` replays that prompt with a note that the turn was cut off. Steps of a stopped or failed turn that never reported back replay as failed, not running.
+- Ends a turn within about a second of `session/cancel`, even while it waits on the model or a command.
+- Keeps the finished steps of a turn when the bridge dies mid-turn. `session/load` replays the prompt, the steps and a note that the turn was cut off, and the next prompt continues from them ([ADR-071](../adr/071-a-killed-turn-keeps-its-finished-steps.md)). Steps that never reported back replay as failed, not running.
 - Serves **Agent Forge Studio** (`apps/studio/`) with file tree, Monaco editor & diff review, integrated PTY terminal (`WS /ws/terminal`), repo memory editor, and one chat for the Agent and the Super-Agent with its worker threads.
 
 ## Where it runs
@@ -104,7 +104,7 @@ If the bridge no longer knows the browser, the tab says so and stops asking. Sig
 | What happened | What Studio does |
 | --- | --- |
 | Connection drops (bridge restarted, laptop slept) | Ends the running turn on screen, says it is reconnecting, and retries with backoff. |
-| Bridge back, and it remembers this browser | Signs in again and reopens the conversation. No reload needed. |
+| Bridge back, and it remembers this browser | Signs in again and reopens the conversation, with the steps the cut-off turn had finished. No reload needed. |
 | Bridge back, and it no longer remembers this browser | Tries the token this page connected with, if any. If that fails, it shows the token bar: open the new link the bridge printed. |
 
 The page keeps the token in memory only, never in browser storage, and forgets it on **Disconnect**.

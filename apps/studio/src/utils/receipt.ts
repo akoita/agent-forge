@@ -13,6 +13,9 @@ const list = (raw: Raw, key: string): Raw[] =>
     ? (raw[key] as unknown[]).filter((item): item is Raw => !!item && typeof item === "object")
     : [];
 
+/** What the list of files leaves out, as in the core's own Markdown (`receipt.py`). */
+export const COMMAND_FILES_NOTE = "Files changed by a command are not listed.";
+
 /** Read the receipt from a `session/prompt` result's `_meta.agentForge.receipt`. */
 export function parseReceipt(
   meta:
@@ -92,6 +95,13 @@ export function formatReceiptCost(usd: number): string {
   return usd >= 1 ? `$${usd.toFixed(2)}` : `$${usd.toFixed(usd >= 0.01 ? 3 : 4)}`;
 }
 
+/** What the Super-Agent's own turn cost, without its threads. */
+export function superTurnCost(receipt: TurnReceipt): string {
+  // A model without a known price has no cost to show, so say what it used instead.
+  const spent = receipt.costUsd > 0 ? formatReceiptCost(receipt.costUsd) : plural(receipt.tokens.total, "token");
+  return `This reply: ${spent} · ${formatDuration(receipt.durationSeconds * 1000)}`;
+}
+
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
@@ -131,9 +141,10 @@ export function receiptMarkdown(receipt: TurnReceipt): string {
       lines.push(`| ${code(f.path)} | +${f.added} | −${f.removed} |`);
     }
   } else {
-    lines.push("No file changes.");
+    lines.push("No file was edited with the file tools.");
   }
   if (receipt.commands.length) {
+    lines.push("", COMMAND_FILES_NOTE);
     lines.push("", "## Commands run", "");
     for (const c of receipt.commands) {
       const status = c.exitCode === 0 ? "passed" : `exit ${c.exitCode}`;

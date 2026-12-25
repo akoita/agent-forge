@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import subprocess
 import tempfile
@@ -13,7 +14,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalGate
+from agent_forge.agent.budget import stop_on_cancel
+from agent_forge.agent.check_integrity import CHECK_TAMPERED_REASON, describe_protected_paths
 from agent_forge.agent.core import react_loop
+from agent_forge.agent.cut_turn import begin_turn, end_turn
+from agent_forge.agent.frozen_spec import write_frozen_files
 from agent_forge.agent.models import AgentConfig, RunState
 from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.agent.session import DevSession, SessionStore
@@ -31,15 +36,26 @@ from agent_forge.orchestration.super_agent import (
     Ticket,
     TicketKind,
 )
-from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
+from agent_forge.orchestration.super_agent_guards import (
+    GuardError,
+    changed_files,
+    original_tests,
+    restore_originals,
+    tamper_summary,
+)
+from agent_forge.orchestration.super_spec import TicketSpec, judge
+from agent_forge.sandbox.base import ExecResult, SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
 from agent_forge.sandbox.network_policy import EXACT_HOSTS_MODE, describe_egress
 from agent_forge.sandbox.output_stream import TIMEOUT_EXIT_CODE, exec_keeping_output
 from agent_forge.tools.base import ToolRegistry
-from agent_forge.tools.report_problem import problems_from_run
+from agent_forge.tools.report_problem import has_environment_problem, problems_from_run
 from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, RequestHostAccessTool
 
 if TYPE_CHECKING:
+    from agent_forge.agent.frozen_spec import SpecOutcome
+    from agent_forge.agent.original_tests import OriginalTests
+    from agent_forge.config import VerifySettings
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.events import EventBus
     from agent_forge.orchestration.worktree import IntegrationResult
@@ -78,7 +94,11 @@ _WORKER_SCOPE = (
     "never push branches or open PRs. Leave your changes uncommitted: the "
     "harness commits them on this ticket's branch when you finish, so do not "
     "run git add or git commit, and do not report a missing commit as a problem. "
-    "Read-only git commands such as git status and git diff work."
+    "Read-only git commands such as git status and git diff work. "
+    "End with a short report for someone who reviews the change and has not seen this "
+    "conversation: what changed, why, how you checked it and what you skipped. Cover all "
+    "the work on this ticket, not only this run. State only what you did and saw. The "
+    "report becomes the pull request's description."
 )
 
 _READ_ONLY_SCOPE = (
@@ -159,6 +179,8 @@ class TicketExecutionContext:
     approval_gate: ApprovalGate
     prior_verification_feedback: str = ""
     conflict_context: ConflictContext | None = None
+    spec_text: str = ""
+    """The approved spec the ticket belongs to, in words for the worker (#837)."""
 
 
 @dataclass(frozen=True)
@@ -233,6 +255,10 @@ PART_UNCHECKED_SUMMARY = (
 )
 
 
+ORIGINAL_TESTS_KEY = "original_tests"
+"""Ticket metadata: what the originals of the tests a passing change edited say (#920)."""
+
+
 @dataclass(frozen=True)
 class TicketVerificationResult:
     """Independent verification outcome on a clean detached candidate checkout."""
@@ -244,6 +270,10 @@ class TicketVerificationResult:
     stdout: str = ""
     stderr: str = ""
     reason: str = ""
+    spec: SpecOutcome | None = None
+    """How the change did against the approved spec, when the input has one."""
+    original_tests: OriginalTests | None = None
+    """What the originals of the tests this change edited say; ``None`` when not compared."""
 
 
 @dataclass(frozen=True)
@@ -349,6 +379,8 @@ def _format_ticket_prompt(ctx: TicketExecutionContext) -> str:
     if ctx.ticket.scope_globs:
         lines.append("Owned scope globs: " + ", ".join(ctx.ticket.scope_globs))
     lines.extend(["", "Goal:", ctx.ticket.goal])
+    if ctx.spec_text:
+        lines.extend(["", ctx.spec_text.strip()])
     follow_ups = [
         str(note).strip()
         for note in ctx.ticket.metadata.get(FOLLOW_UPS_KEY) or []
@@ -453,6 +485,11 @@ class SubagentTicketWorker:
             child_tools.register(host_access, replace=True)
         child_sb_cfg = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
         prompt = _format_ticket_prompt(ctx)
+        if not is_read_only and not is_investigation:
+            prompt += describe_protected_paths(
+                self._parent_config.protected_paths,
+                allowed=self._parent_config.allow_check_changes,
+            )
         scope_text = _worker_scope(
             is_read_only=is_read_only,
             is_investigation=is_investigation,
@@ -506,21 +543,30 @@ class SubagentTicketWorker:
         run = session.prepare_next_run(prompt, config=child_cfg, run_id=run_id)
         sandbox = self._sandbox_factory(child_sb_cfg)
         llm = self._llm_factory()
+        if self._session_store is not None:
+            # Killed mid-run, the thread still shows the steps it finished (#901).
+            begin_turn(session, prompt, run_id=run_id)
+            with contextlib.suppress(OSError):
+                self._session_store.save(session)
         started = False
         try:
             await sandbox.start(str(ctx.worktree_path), child_sb_cfg)
             started = True
             self._active_sandboxes.add(sandbox)
-            await self._react_loop_fn(
-                run,
-                llm,
-                child_tools,
-                sandbox,
-                event_bus=self._event_bus,
-                emit_lifecycle=False,
-                approval_gate=ApprovalGate(mode="auto") if is_read_only else ctx.approval_gate,
-                base_revision=ctx.base_revision,
-                raise_on_cancel=True,
+            await stop_on_cancel(
+                lambda token: self._react_loop_fn(
+                    run,
+                    llm,
+                    child_tools,
+                    sandbox,
+                    event_bus=self._event_bus,
+                    emit_lifecycle=False,
+                    approval_gate=ApprovalGate(mode="auto") if is_read_only else ctx.approval_gate,
+                    base_revision=ctx.base_revision,
+                    cancellation_token=token,
+                    raise_on_cancel=True,
+                ),
+                "The thread was stopped",
             )
             session.record_turn(prompt=prompt, run=run)
             success = run.state == RunState.COMPLETED
@@ -560,6 +606,7 @@ class SubagentTicketWorker:
         try:
             if not session.turns:
                 session.record_turn(prompt=prompt, run=run)
+            end_turn(session)
             self._session_store.save(session)
         except Exception:  # noqa: BLE001 — a lost transcript must not fail the ticket
             return
@@ -592,6 +639,225 @@ async def _run_check(sandbox: Sandbox, command: str, limit: int) -> TicketVerifi
     )
 
 
+async def _checkout_revision(
+    repo_root: Path, revision: str, destination: Path
+) -> TicketVerificationResult | None:
+    """Clone *repo_root* at *revision* into *destination*; return a result when git fails."""
+    clone_proc = await asyncio.to_thread(
+        _git_sync,
+        destination.parent,
+        "clone",
+        "--no-local",
+        "--no-checkout",
+        "--template=",
+        "--",
+        str(repo_root),
+        str(destination),
+    )
+    if clone_proc.returncode != 0:
+        return TicketVerificationResult(
+            passed=False,
+            summary="Failed to clone repository for independent verification.",
+            stderr=clone_proc.stderr.decode(errors="replace").strip(),
+            reason="verification_error",
+        )
+    checkout_proc = await asyncio.to_thread(
+        _git_sync, destination, "checkout", "--detach", revision
+    )
+    if checkout_proc.returncode != 0:
+        return TicketVerificationResult(
+            passed=False,
+            summary=f"Failed to check out base revision {revision}.",
+            stderr=checkout_proc.stderr.decode(errors="replace").strip(),
+            reason="verification_error",
+        )
+    return None
+
+
+async def _apply_candidate(checkout: Path, patch: str) -> TicketVerificationResult | None:
+    """Apply *patch* in *checkout*; return a result when it does not apply."""
+    if not patch.strip():
+        return None
+    apply_proc = await asyncio.to_thread(
+        _git_sync,
+        checkout,
+        "apply",
+        "-",
+        input_bytes=patch.encode(errors="surrogateescape"),
+    )
+    if apply_proc.returncode == 0:
+        return None
+    return TicketVerificationResult(
+        passed=False,
+        summary="Candidate patch failed to apply cleanly on independent checkout.",
+        stderr=apply_proc.stderr.decode(errors="replace").strip(),
+        reason="verification_error",
+    )
+
+
+async def _check_in_sandbox(
+    checkout: Path,
+    command: str,
+    config: SandboxConfig,
+    factory: Callable[[SandboxConfig], Sandbox],
+    active_sandboxes: set[Sandbox] | None,
+) -> TicketVerificationResult:
+    """Run the check *command* on *checkout* in a sandbox of its own."""
+    sandbox = factory(config)
+    started = False
+    if active_sandboxes is not None:
+        active_sandboxes.add(sandbox)
+    try:
+        await sandbox.start(str(checkout), config)
+        started = True
+        return await _run_check(sandbox, command, config.timeout_seconds)
+    finally:
+        try:
+            if started:
+                await sandbox.stop()
+        finally:
+            if active_sandboxes is not None:
+                active_sandboxes.discard(sandbox)
+
+
+async def _check_spec(
+    spec: TicketSpec,
+    prepared: Path,
+    repo_root: Path,
+    base_revision: str,
+    run: Callable[[Path, str], Awaitable[TicketVerificationResult]],
+) -> TicketVerificationResult:
+    """Judge the change in *prepared* by the approved spec's checks (#837)."""
+    timed_out: list[str] = []
+
+    async def _base() -> Path:
+        base = prepared.parent / "base"
+        failure = await _checkout_revision(repo_root, base_revision, base)
+        if failure is not None:
+            raise RuntimeError(failure.summary)
+        write_frozen_files(spec.spec, base)
+        return base
+
+    async def _run(checkout: Path, command: str) -> ExecResult:
+        done = await run(checkout, command)
+        if done.reason == CHECK_TIMED_OUT_REASON:
+            timed_out.append(command)
+        return ExecResult(done.exit_code or 0, done.stdout, done.stderr)
+
+    verdict = await judge(spec, prepared, _base, _run)
+    passed = [str(item["id"]) for item in verdict.outcome.checks if item["exit_code"] == 0]
+    label = f"{spec.spec.title} ({spec.spec.digest[:12]})"
+    if not verdict.failed:
+        return TicketVerificationResult(
+            passed=True,
+            summary=f"Spec {label}: checks passed: {', '.join(passed) or 'none due yet'}",
+            exit_code=0,
+            reason="verified",
+            spec=verdict.outcome,
+        )
+    failed = verdict.failed
+    # A check stopped at its limit says nothing, unless another one really failed.
+    unknown = all(item.check.command in timed_out for item in failed)
+    return TicketVerificationResult(
+        passed=False,
+        summary=(
+            f"Spec {label}: checks {'not finished' if unknown else 'failed'}: "
+            + ", ".join(item.check.id for item in failed)
+        ),
+        command=failed[0].check.command,
+        exit_code=failed[0].exit_code,
+        stderr="".join(item.output for item in failed),
+        reason=CHECK_TIMED_OUT_REASON if unknown else "check_failed",
+        spec=verdict.outcome,
+    )
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    """A change to check, and where its check runs."""
+
+    repo_root: Path
+    base_revision: str
+    patch: str
+    spec: TicketSpec | None
+    command: str
+    limit: int
+    """Seconds the check may take."""
+    run: Callable[[Path, str, int], Awaitable[TicketVerificationResult]]
+    """Runs a command on a checkout for at most some seconds."""
+
+
+def _protected_change(
+    candidate: _Candidate, checkout: Path, rules: VerifySettings | None
+) -> tuple[dict[str, str], TicketVerificationResult | None]:
+    """Return what the candidate changes, and a failed result when the user protects it."""
+    if rules is None:
+        return {}, None
+    try:
+        changed = changed_files(checkout, candidate.base_revision, candidate.patch)
+    except (GuardError, OSError, subprocess.TimeoutExpired) as exc:
+        return {}, TicketVerificationResult(
+            passed=False,
+            summary="Could not list the files the change touches.",
+            stderr=str(exc),
+            reason="verification_error",
+        )
+    why = tamper_summary(changed, rules)
+    if not why:
+        return changed, None
+    return changed, TicketVerificationResult(
+        passed=False, summary=why, reason=CHECK_TAMPERED_REASON
+    )
+
+
+async def _check_command(
+    candidate: _Candidate, checkout: Path, changed: dict[str, str], rules: VerifySettings | None
+) -> TicketVerificationResult:
+    """Run the candidate's check command, then the user's comparison when it passes."""
+    if not candidate.command:
+        return TicketVerificationResult(
+            passed=False, summary=NO_VERIFIER_SUMMARY, reason="no_verifier"
+        )
+    deadline = time.monotonic() + candidate.limit
+    own = await candidate.run(checkout, candidate.command, candidate.limit)
+    if not own.passed or rules is None:
+        return own
+    return await _with_original_tests(own, candidate, changed, rules, checkout.parent, deadline)
+
+
+async def _with_original_tests(
+    passed: TicketVerificationResult,
+    candidate: _Candidate,
+    changed: dict[str, str],
+    rules: VerifySettings,
+    folder: Path,
+    deadline: float,
+) -> TicketVerificationResult:
+    """Add to a passing result what the originals of the edited tests say."""
+
+    async def _run_with_originals(files: list[str], limit: int) -> ExecResult:
+        # A new checkout each time: build output of the edited tests must not be reused.
+        with tempfile.TemporaryDirectory(dir=folder) as again:
+            fresh = Path(again) / "checkout"
+            failure = await _checkout_revision(
+                candidate.repo_root, candidate.base_revision, fresh
+            ) or await _apply_candidate(fresh, candidate.patch)
+            if failure is not None:
+                raise GuardError(failure.summary)
+            await asyncio.to_thread(restore_originals, fresh, candidate.base_revision, files)
+            if candidate.spec is not None:
+                # An approved check file wins over the original, as in the first check.
+                write_frozen_files(candidate.spec.spec, fresh)
+            done = await candidate.run(fresh, candidate.command, limit)
+            return ExecResult(done.exit_code or 0, done.stdout, done.stderr)
+
+    compared = await original_tests(changed, rules, _run_with_originals, deadline=deadline)
+    if compared is None:
+        return passed
+    summary = f"{passed.summary}. Original tests: {compared.summary()}"
+    return replace(passed, summary=summary, original_tests=compared)
+
+
 async def verify_patch_independently(
     *,
     repo_root: Path,
@@ -606,11 +872,18 @@ async def verify_patch_independently(
     allow_empty: bool = False,
     thread_network: str = "off",
     granted_hosts: Sequence[str] = (),
+    spec: TicketSpec | None = None,
+    rules: VerifySettings | None = None,
 ) -> TicketVerificationResult:
     """Apply *patch* to a clean detached checkout at *base_revision* and verify independently.
 
     With ``allow_empty=True`` an empty *patch* verifies *base_revision* unchanged.
     The dispatcher uses this to detect a ticket that earlier work already satisfied.
+    With *spec*, its approved check files replace the patch's, its checks run
+    first, and *verifier_fn* or *verify_command* then has to pass as well.
+    *rules* are the user's ``[verify]`` settings: a change to a protected file
+    fails before any check runs, and a change that passes *verify_command* can
+    be checked again with the tests it edits as they were before.
     """
     if not patch.strip() and not allow_empty:
         return TicketVerificationResult(
@@ -618,90 +891,46 @@ async def verify_patch_independently(
             summary="Worker produced no repository diff to verify.",
             reason="empty_patch",
         )
+    cleaned_cmd = verify_command.strip()
+    sandbox_cfg = _isolated_sandbox_config(sandbox_config, thread_network, granted_hosts)
 
-    tmp_dir = tempfile.TemporaryDirectory(prefix="af-super-verify-")
-    verifier_dir = Path(tmp_dir.name) / "checkout"
-    sandbox: Sandbox | None = None
-    started = False
-    try:
-        clone_proc = await asyncio.to_thread(
-            _git_sync,
-            Path(tmp_dir.name),
-            "clone",
-            "--no-local",
-            "--no-checkout",
-            "--template=",
-            "--",
-            str(repo_root),
-            str(verifier_dir),
+    async def _run(
+        checkout: Path, command: str, limit: int = sandbox_cfg.timeout_seconds
+    ) -> TicketVerificationResult:
+        factory = sandbox_factory or create_sandbox
+        config = replace(sandbox_cfg, timeout_seconds=limit)
+        return await _check_in_sandbox(checkout, command, config, factory, active_sandboxes)
+
+    limit = sandbox_cfg.timeout_seconds
+    candidate = _Candidate(repo_root, base_revision, patch, spec, cleaned_cmd, limit, _run)
+
+    with tempfile.TemporaryDirectory(prefix="af-super-verify-") as tmp_dir:
+        verifier_dir = Path(tmp_dir) / "checkout"
+        failure = await _checkout_revision(repo_root, base_revision, verifier_dir)
+        if failure is not None:
+            return failure
+        failure = await _apply_candidate(verifier_dir, patch)
+        if failure is not None:
+            return failure
+        changed, failure = await asyncio.to_thread(
+            _protected_change, candidate, verifier_dir, rules
         )
-        if clone_proc.returncode != 0:
-            detail = clone_proc.stderr.decode(errors="replace").strip()
-            return TicketVerificationResult(
-                passed=False,
-                summary="Failed to clone repository for independent verification.",
-                stderr=detail,
-                reason="verification_error",
-            )
+        if failure is not None:
+            return failure
 
-        checkout_proc = await asyncio.to_thread(
-            _git_sync, verifier_dir, "checkout", "--detach", base_revision
-        )
-        if checkout_proc.returncode != 0:
-            detail = checkout_proc.stderr.decode(errors="replace").strip()
-            return TicketVerificationResult(
-                passed=False,
-                summary=f"Failed to check out base revision {base_revision}.",
-                stderr=detail,
-                reason="verification_error",
-            )
-
-        apply_proc = (
-            await asyncio.to_thread(
-                _git_sync,
-                verifier_dir,
-                "apply",
-                "-",
-                input_bytes=patch.encode(errors="surrogateescape"),
-            )
-            if patch.strip()
-            else None
-        )
-        if apply_proc is not None and apply_proc.returncode != 0:
-            detail = apply_proc.stderr.decode(errors="replace").strip()
-            return TicketVerificationResult(
-                passed=False,
-                summary="Candidate patch failed to apply cleanly on independent checkout.",
-                stderr=detail,
-                reason="verification_error",
-            )
-
+        judged: TicketVerificationResult | None = None
+        if spec is not None:
+            write_frozen_files(spec.spec, verifier_dir)
+            judged = await _check_spec(spec, verifier_dir, repo_root, base_revision, _run)
+            if not judged.passed or (spec.required and not (verifier_fn or cleaned_cmd)):
+                return judged
         if verifier_fn is not None:
-            return await verifier_fn(ticket, verifier_dir, patch, base_revision)
-
-        cleaned_cmd = verify_command.strip()
-        if not cleaned_cmd:
-            return TicketVerificationResult(
-                passed=False,
-                summary=NO_VERIFIER_SUMMARY,
-                reason="no_verifier",
-            )
-
-        ver_sb_cfg = _isolated_sandbox_config(sandbox_config, thread_network, granted_hosts)
-        sandbox = (sandbox_factory or create_sandbox)(ver_sb_cfg)
-        if active_sandboxes is not None:
-            active_sandboxes.add(sandbox)
-        await sandbox.start(str(verifier_dir), ver_sb_cfg)
-        started = True
-        return await _run_check(sandbox, cleaned_cmd, ver_sb_cfg.timeout_seconds)
-    finally:
-        try:
-            if sandbox is not None and started:
-                await sandbox.stop()
-        finally:
-            if sandbox is not None and active_sandboxes is not None:
-                active_sandboxes.discard(sandbox)
-            tmp_dir.cleanup()
+            own = await verifier_fn(ticket, verifier_dir, patch, base_revision)
+        else:
+            own = await _check_command(candidate, verifier_dir, changed, rules)
+        if judged is None:
+            return own
+        return replace(own, summary=f"{judged.summary}. {own.summary}", spec=judged.spec)
 
 
 def _duration(seconds: int) -> str:
@@ -734,6 +963,20 @@ def _failure_detail(verification: TicketVerificationResult) -> str:
     """Summary plus the end of the check output, which usually names what failed."""
     tail = check_output_tail(verification)
     return f"{verification.summary}\n\n{tail}" if tail else verification.summary
+
+
+def _retry_skip_note(worker_result: WorkerExecutionResult) -> str:
+    """Why a failed check is not retried, or ``""`` when a retry may help.
+
+    A retry runs in the same environment, so when the worker reported that the
+    environment is broken it would fail the same way at full cost (#755).
+    """
+    if has_environment_problem(worker_result.metadata.get(REPORTED_PROBLEMS_KEY) or []):
+        return (
+            " Not retried: the worker reported a problem with its environment,"
+            " which a retry would hit again."
+        )
+    return ""
 
 
 def _review_bundle_summary(ready_tickets: Sequence[Ticket]) -> str:

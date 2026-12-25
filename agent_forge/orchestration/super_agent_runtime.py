@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.runner import build_agent_config, build_sandbox_config
 from agent_forge.llm.credentials import missing_key_message, resolve_api_key
-from agent_forge.llm.factory import create_provider
+from agent_forge.llm.factory import create_provider, provider_kwargs_from_settings
 from agent_forge.llm.qualification import is_api_key_required
 from agent_forge.orchestration.events import EventBus
 from agent_forge.orchestration.super_agent import AttentionBudget
@@ -103,17 +103,15 @@ def build_super_dispatcher(
     if build_worker:
         provider_name = provider_override or cfg.agent.default_provider
         api_key = resolve_worker_api_key(cfg, provider_name)
-        prov_cfg = cfg.providers.get(provider_name)
-        base_url = prov_cfg.base_url if prov_cfg is not None else ""
+        # All of the provider's settings, not only its address: without them a thread
+        # used another API or ignored OpenRouter's data-collection choice.
+        llm_kwargs = provider_kwargs_from_settings(provider_name, cfg.providers.get(provider_name))
         agent_cfg = build_agent_config(cfg, provider_name, repo_path=repo_str)
         sb_cfg = build_sandbox_config(cfg, repo_path=repo_str)
-        extra_kwargs: dict[str, Any] = {}
-        if base_url:
-            extra_kwargs["base_url"] = base_url
         worker_fn = SubagentTicketWorker(
             parent_config=agent_cfg,
             sandbox_config=sb_cfg,
-            llm_factory=lambda: create_provider(provider_name, api_key=api_key, **extra_kwargs),
+            llm_factory=lambda: create_provider(provider_name, api_key=api_key, **llm_kwargs),
             sandbox_factory=create_sandbox,
             parent_tools=create_default_registry(),
             event_bus=event_bus,
@@ -131,7 +129,12 @@ def build_super_dispatcher(
         window_seconds=sa.interrupt_window_seconds,
         max_interrupts_per_window=sa.max_interrupts_per_window,
     )
+    from pathlib import Path
+
+    from agent_forge.orchestration.lanes import lane_policy_for
+
     dispatcher = SuperAgentDispatcher(
+        lanes=lane_policy_for(Path(repo_str).resolve(), enabled=sa.risk_lanes),
         repo_path=repo_str,
         ledger=ledger,
         worker_fn=worker_fn,
@@ -146,6 +149,7 @@ def build_super_dispatcher(
         auto_integrate=sa.auto_integrate if auto_integrate is None else auto_integrate,
         verify_command=verify_command if verify_command is not None else sa.verify_command,
         sandbox_config=build_sandbox_config(cfg, repo_path=repo_str) if build_worker else None,
+        verify_rules=cfg.verify,
         worktree_root=sa.worktree_root or None,
         worktree_branch_prefix=sa.worktree_branch_prefix,
         thread_network=sa.thread_network,

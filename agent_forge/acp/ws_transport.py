@@ -44,8 +44,10 @@ from agent_forge.acp.studio_open_projects import OpenProjects, register_shown_ro
 from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.ws_connections import register_connection_routes
 from agent_forge.acp.ws_extensions import register_extension_routes
+from agent_forge.acp.ws_merged import register_merged_changes_route
 from agent_forge.acp.ws_super_routes import (
     _register_folder_routes,
+    _register_kept_work_routes,
     _register_swarm_action_routes,
     _register_swarm_routes,
     _register_thread_action_routes,
@@ -913,6 +915,12 @@ def _register_workspace_git_routes(
         auth.authenticate_http(request)
         return await workspace.require().git_status()
 
+    @app.post("/workspace/git/check")
+    async def workspace_git_check(request: Request) -> dict[str, Any]:
+        """Ask the remote for newer commits; the answer has the shape of the status."""
+        auth.authenticate_http(request, require_csrf=True)
+        return await workspace.require().check_remote()
+
     @app.get("/workspace/git/diff")
     async def workspace_git_diff(
         request: Request,
@@ -936,7 +944,7 @@ def _serialize_memory_snapshot(store: RepoMemoryStore) -> dict[str, Any]:
         }
         for item in store.load_entries()
     ]
-    raw = store.path.read_text(encoding="utf-8") if store.path.is_file() else ""
+    raw = store.raw_text()
     return {"path": store.relative_path, "entries": entries, "raw": raw}
 
 
@@ -1263,6 +1271,7 @@ def create_acp_ws_app(
         version=__version__,
         docs_url=None,
         redoc_url=None,
+        openapi_url=None,  # the list of routes is not for callers who are not signed in
         lifespan=_lifespan,
     )
     app.state.acp_auth = auth
@@ -1302,6 +1311,7 @@ def create_acp_ws_app(
     app.state.swarm_service = swarm_service
     _register_thread_routes(app, auth, workspace, thread_service)
     _register_thread_action_routes(app, auth, workspace, thread_service)
+    _register_kept_work_routes(app, auth, workspace, thread_service)
     _register_thread_message_routes(app, auth, workspace, thread_service)
     _register_thread_inbox_routes(app, auth, workspace, thread_service)
     _register_thread_batch_routes(app, auth, workspace, thread_service)
@@ -1323,6 +1333,7 @@ def create_acp_ws_app(
     register_layout_routes(app, auth, layouts, lambda: workspace.project_root)
     register_extension_routes(app, auth, lambda: workspace.root, config_loader or load_config)
     register_connection_routes(app, auth, lambda: workspace.root)
+    register_merged_changes_route(app, auth, lambda: workspace.root)
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
     acp_servers: set[ACPServer] = set()

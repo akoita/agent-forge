@@ -36,6 +36,13 @@ describe("inline approvals", () => {
     expect(card).toHaveFocus();
   });
 
+  it("shows invisible characters, so a command cannot hide part of itself", () => {
+    const rawInput = { command: "rm -rf src \u202e# sl" };
+    const request = { ...shellRequest, toolCall: { ...shellRequest.toolCall, rawInput } };
+    render(<ApprovalDialog request={request} onRespond={vi.fn()} />);
+    expect(screen.getByRole("dialog")).toHaveTextContent("$ rm -rf src \\u202e# sl");
+  });
+
   it.each([
     ["{Enter}", "allow_once"],
     ["y", "allow_once"],

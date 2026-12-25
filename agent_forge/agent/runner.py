@@ -141,6 +141,8 @@ def _verify_fields(cfg: Any) -> dict[str, Any]:
     return {
         "protected_paths": list(settings.protected_paths),
         "allow_check_changes": settings.allow_check_changes,
+        "compare_original_tests": settings.compare_original_tests,
+        "test_paths": list(settings.test_paths),
     }
 
 
@@ -1077,7 +1079,7 @@ async def run_agent_task(
             sandbox,
             verify=verify,
             base_revision=verification.base_revision if verification is not None else "",
-            verify_command=verification.command if verification is not None else None,
+            verify_command=verification.own_command if verification is not None else None,
             event_bus=event_bus,
             emit_lifecycle=emit_lifecycle,
             cancellation_token=cancellation_token,

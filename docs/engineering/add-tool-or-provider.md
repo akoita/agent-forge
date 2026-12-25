@@ -12,8 +12,9 @@ Read [AGENTS.md](../../AGENTS.md) (§ 4 Domain-agnostic core and § 5 Architectu
 
 1. Implement a `Tool` subclass in `agent_forge/tools/<tool_name>.py` with `name`, `description`, JSON Schema `parameters`, and async `execute(arguments, sandbox) -> ToolResult`.
 2. Enforce `/workspace` path containment or route destructive side effects through `ApprovalGate` (`agent_forge/agent/approvals.py`).
-3. Register the tool in `create_default_registry()` in `agent_forge/tools/__init__.py` (and exclude it in `build_read_only_registry()` if it mutates state).
-4. Add unit tests in `tests/unit/test_<tool_name>.py` using a mock or fixture sandbox, plus integration coverage in `tests/integration/` if container behavior matters.
+3. Stop cancels a running call at once. Set `stop_grace_seconds` when a half-done call is worse than a short wait, such as a file write ([ADR-070](../adr/070-stop-ends-the-running-command.md)).
+4. Register the tool in `create_default_registry()` in `agent_forge/tools/__init__.py` (and exclude it in `build_read_only_registry()` if it mutates state).
+5. Add unit tests in `tests/unit/test_<tool_name>.py` using a mock or fixture sandbox, plus integration coverage in `tests/integration/` if container behavior matters.
 
 ### Option B: Add an `LLMProvider` adapter
 

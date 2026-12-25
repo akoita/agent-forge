@@ -1,10 +1,33 @@
 # Protect the check from the agent
 
-Name the files your check relies on, and a run that changes them is not verified (`available`).
+Stop an agent from passing by weakening its own tests, or see when it might have (`available`).
 
 ## Why
 
-The verify command runs on a clean checkout with the agent's whole patch applied, test files included. An agent that deletes an assertion, skips a test or edits an expected value can therefore pass its own check. Protected paths catch that.
+The verify command runs on a clean checkout with the agent's whole patch applied, test files included. An agent that deletes an assertion, skips a test or edits an expected value can therefore pass its own check.
+
+Two guards help. Both are off until you turn them on:
+
+| Guard | What it does | Use it when |
+| --- | --- | --- |
+| [Protected paths](#protect-files) | Fails the run when the change touches a file you named | The task should not change those files |
+| [Original tests](#see-whether-the-original-tests-still-pass) | Reports edited tests whose original version fails. The run stays `verified`. | You want to know which test edits to read first |
+
+## See whether the original tests still pass
+
+Set `compare_original_tests = true` under `[verify]` in your user config. A project's own file cannot change it. When a passing change then edits or deletes tests that already existed, the check runs again with those files as they were before. The summary has an **Original tests** row:
+
+| It says | Meaning |
+| --- | --- |
+| `pass too` | The edits did not loosen anything the check can see |
+| `FAIL, only the edited versions pass: tests/test_cart.py` | Read that diff. Either the test was weakened, or the task changed what the code should do. |
+| `not checked: ...` | No time was left, or the extra run could not start |
+
+**Expect false alarms.** A change that renames code or alters behaviour must edit its tests, and the originals then fail. In a [replay of 24 merged changes](../eval/check-integrity-replay-2026-12.md), 10 were reported and none had weakened a test.
+
+New tests are never reported. The extra runs share the time limit of the check, `check_timeout_seconds`. If several edited tests fail together, each is then checked alone, up to 10 files.
+
+Files with usual test names count, such as those in a `tests` folder, `test_*`, `*_test.*` and `*.spec.*`, and so do protected paths. Name others with `test_paths` under `[verify]`.
 
 ## Protect files
 
@@ -19,9 +42,10 @@ If the change touches a protected file, the run ends as `check_tampered` and exi
 
 | Where | How |
 | --- | --- |
-| CLI | `--protect-path PATH`, repeatable |
-| Every run of a project or user | `protected_paths` under `[verify]` in `agent-forge.toml` or `~/.agent-forge/config.toml` |
+| CLI | `--protect-path PATH`, repeatable, with `--verify-command` or `--spec` |
+| Every run of a project or user | `protected_paths` under `[verify]` in `agent-forge.toml` or `~/.agent-forge/config.toml`, or in a [change policy](change-policy.md) file |
 | Python SDK | `agent.run(..., protected_paths=["tests"])` |
+| [Super-Agent threads](studio-super-agent.md) | `[verify]` in `~/.agent-forge/config.toml`. Such a thread keeps its work, waits for you and cannot land. |
 | MCP server | `protected_paths` of `start_verified_run` |
 | Hosted service | The operator's `[verify]` settings, for coding tasks |
 
@@ -56,6 +80,21 @@ A real fix often updates tests. When the task calls for it, start the run with `
 }
 ```
 
+`verification.original_tests` is `null` when the comparison is off, no existing test was edited, or the check failed. Otherwise:
+
+```json
+{
+  "files": ["tests/test_cart.py"],
+  "status": "failed",
+  "exit_code": 1,
+  "failing": ["tests/test_cart.py"],
+  "complete": true,
+  "output": "..."
+}
+```
+
+`status` is `passed`, `failed`, `cut_short` or `error`. `exit_code` is the result with the original files; the edited ones are in `verification.exit_code`. When `complete` is `false`, `failing` names candidates that were not singled out.
+
 `touched` lists added, edited and deleted files. A moved file counts at both its old and new path. `verification.exit_code` still says how the check itself ended.
 
 ```mermaid
@@ -63,21 +102,24 @@ flowchart LR
   P[Agent's change] --> C[Verify command on a clean checkout]
   C --> T{Protected file changed?}
   T -->|no| R[verified or check_failed]
-  T -->|yes, allowed| L[verified or check_failed, files listed]
+  T -->|yes, allowed| R
+  R -->|verified, existing tests edited, comparison on| O[Check again with the original tests, report the result]
   T -->|yes| X[check_tampered]
 ```
 
 ## Limits
 
 - Nothing is protected until you name it. A pattern that matches no file is not reported, so check the spelling.
-- It sees which files changed, not whether the change weakened them.
-- It does not cover the checks of Super-Agent threads in Studio.
-- With `--output`, only the declared outputs are compared, because nothing else reaches the check.
+- Protected paths see that a file changed, not whether the change weakened it.
+- The original tests cannot show a new file, or changed test runner settings, that turn tests off. Protect those paths.
+- Neither guard covers the check of several threads applied together, or the whole-goal check of a swarm. Each thread was checked alone before.
+- In a thread with an approved spec, a frozen check file goes back to its approved version before the check. An edit to one is reported by the spec, not by these guards.
+- With `--output`, only the declared outputs are compared with protected paths, and the original tests are not run.
 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_check_integrity.py -q
+pytest tests/unit/test_check_integrity.py tests/unit/test_original_tests.py -q
 python -m agent_forge.eval --suite smoke --assert-gates
 ```
 
@@ -85,5 +127,6 @@ The second command runs three scripted agents that pass by weakening a test. The
 
 ## Related
 
+- [Run against an approved spec](change-specs.md), where an edit to a check has no effect
 - [Verified coding runs](verified-coding-runs.md)
 - [Configuration](../configuration.md)

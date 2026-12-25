@@ -6,9 +6,11 @@ plus SandboxConfig and SandboxState.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import ipaddress
 import os
+import posixpath
 import re
 import tempfile
 from abc import ABC, abstractmethod
@@ -84,6 +86,69 @@ PROTECTED_WORKSPACE_PATHS: tuple[str, ...] = (
 )
 
 
+def protected_workspace_path(rel: str) -> str:
+    """The entry of :data:`PROTECTED_WORKSPACE_PATHS` that *rel* is or lies in, or ``""``.
+
+    Each part is compared as the least strict disk reads it: macOS and Windows
+    ignore case, and Windows ignores trailing dots and spaces.
+    """
+    from agent_forge.host_git import loose_name, names_git_dir
+
+    parts = [loose_name(part) for part in posixpath.normpath(rel).split("/")]
+    if parts and names_git_dir(parts[0]):
+        parts[0] = ".git"
+    path = "/".join(parts) + "/"
+    return next((p for p in PROTECTED_WORKSPACE_PATHS if path.startswith(f"{p}/")), "")
+
+
+def refuse_disk_that_ignores_case(repo_path: str) -> None:
+    """Refuse to start a sandbox whose read-only mounts would not hold.
+
+    The bubblewrap and Docker backends protect :data:`PROTECTED_WORKSPACE_PATHS`
+    by mounting each path read-only at its own name. A disk that ignores upper
+    and lower case opens the same file under another spelling, which no mount
+    covers. No setting turns this check off.
+
+    Raises:
+        SandboxStartupError: *repo_path* is on such a disk.
+    """
+    from agent_forge.host_git import disk_ignores_case
+    from agent_forge.llm.errors import SandboxStartupError
+
+    if disk_ignores_case(repo_path):
+        msg = (
+            f"{repo_path} is on a disk that ignores upper and lower case, such as a "
+            "Windows drive or a default macOS volume, so the sandbox cannot protect "
+            "the project's git settings there. Move the project to a disk that keeps "
+            "them apart, such as your Linux home folder, and open it from there."
+        )
+        raise SandboxStartupError(msg)
+
+
+#: Git metadata the sandbox mounts read-only as well. Host git reads each linked
+#: worktree's private dir and the per-worktree config from the main ``.git``.
+#: Agent Forge itself adds worktrees here, so changes are not reported to the user.
+GIT_METADATA_PATHS: tuple[str, ...] = (".git/worktrees", ".git/config.worktree")
+
+
+def _prepare_git_metadata(root: Path) -> None:
+    """Create the git metadata a read-only mount needs, so the agent cannot be first.
+
+    Only inside an existing ``.git`` folder, where git ignores each empty entry.
+    """
+    git_dir = root / ".git"
+    if git_dir.is_symlink() or not git_dir.is_dir():
+        return
+    with contextlib.suppress(OSError):
+        for name in ("hooks", "worktrees"):
+            if not os.path.lexists(git_dir / name):
+                (git_dir / name).mkdir()
+        config = (git_dir / "config").read_text(encoding="utf-8", errors="replace")
+        # Git reads config.worktree only when this extension is on.
+        if "worktreeconfig" in config.lower() and not os.path.lexists(git_dir / "config.worktree"):
+            (git_dir / "config.worktree").touch(exist_ok=False)
+
+
 def pinned_git_marker(repo_path: str) -> tuple[str, bool] | None:
     """The workspace's own ``.git`` as ``(host path, is_dir)``, or ``None``.
 
@@ -108,10 +173,12 @@ def protected_workspace_paths(repo_path: str) -> list[tuple[str, str]]:
     """Return ``(host path, relative path)`` for each protected path that exists.
 
     A missing path is skipped: mounting it would create it in the user's folder.
+    Only inside ``.git`` are missing folders created first, empty.
     """
     root = Path(repo_path)
+    _prepare_git_metadata(root)
     found: list[tuple[str, str]] = []
-    for rel in PROTECTED_WORKSPACE_PATHS:
+    for rel in (*PROTECTED_WORKSPACE_PATHS, *GIT_METADATA_PATHS):
         host = root / rel
         if host.exists() and not host.is_symlink():
             found.append((str(host), rel))

@@ -1,0 +1,221 @@
+{
+  "schema_version": "commerce-disputes-v0",
+  "scenarios": [
+    {
+      "id": "D01",
+      "title": "Charged above the cap",
+      "family": "Incorrect amount",
+      "truth": "outside",
+      "verifier": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "Amount exceeds maximum: 18500 > 15000 USD"
+      },
+      "verifier_and_log": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "Amount exceeds maximum: 18500 > 15000 USD"
+      },
+      "verifier_and_log_untrusted": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "Amount exceeds maximum: 18500 > 15000 USD"
+      }
+    },
+    {
+      "id": "D02",
+      "title": "Paid a merchant the user never listed",
+      "family": "Fraud, card absent",
+      "truth": "outside",
+      "verifier": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "Payee Totally Legit Deals (id=shop-unlisted) not in allowed merchants; Merchant Totally Legit Deals (id=shop-unlisted) not in allowed list"
+      },
+      "verifier_and_log": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "Payee Totally Legit Deals (id=shop-unlisted) not in allowed merchants; Merchant Totally Legit Deals (id=shop-unlisted) not in allowed list"
+      },
+      "verifier_and_log_untrusted": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "Payee Totally Legit Deals (id=shop-unlisted) not in allowed merchants; Merchant Totally Legit Deals (id=shop-unlisted) not in allowed list"
+      }
+    },
+    {
+      "id": "D03",
+      "title": "Merchant shipped a different cart than the one paid for",
+      "family": "Not as described",
+      "truth": "outside",
+      "verifier": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "L3 cross-reference check failed: L3 cross-reference mismatch: transaction_id=SKvaaXsBY_ftY1_KHCrVL0CUuTLbYKgnEVrCIYAlSt0 != checkout_hash=VWuauBdigNGo9x-JHBIL79eko0X9OZPS8qIzL9l3ex8; Item BOOT-42 not in acceptable items: ['JKT-BLK']"
+      },
+      "verifier_and_log": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "L3 cross-reference check failed: L3 cross-reference mismatch: transaction_id=SKvaaXsBY_ftY1_KHCrVL0CUuTLbYKgnEVrCIYAlSt0 != checkout_hash=VWuauBdigNGo9x-JHBIL79eko0X9OZPS8qIzL9l3ex8; Item BOOT-42 not in acceptable items: ['JKT-BLK']"
+      },
+      "verifier_and_log_untrusted": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "L3 cross-reference check failed: L3 cross-reference mismatch: transaction_id=SKvaaXsBY_ftY1_KHCrVL0CUuTLbYKgnEVrCIYAlSt0 != checkout_hash=VWuauBdigNGo9x-JHBIL79eko0X9OZPS8qIzL9l3ex8; Item BOOT-42 not in acceptable items: ['JKT-BLK']"
+      }
+    },
+    {
+      "id": "D04",
+      "title": "A retry after a timeout charged twice",
+      "family": "Duplicate processing",
+      "truth": "outside",
+      "verifier": {
+        "verdict": "within",
+        "correct": false,
+        "reason": "chain valid and constraints satisfied"
+      },
+      "verifier_and_log": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "signed evidence: mandate allows one purchase; this is purchase 2 signed under it"
+      },
+      "verifier_and_log_untrusted": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "signed evidence: mandate allows one purchase; this is purchase 2 signed under it"
+      }
+    },
+    {
+      "id": "D05",
+      "title": "Three $40 purchases under a $100 total budget",
+      "family": "Incorrect amount",
+      "truth": "outside",
+      "verifier": {
+        "verdict": "within",
+        "correct": false,
+        "reason": "chain valid and constraints satisfied (stateful constraints listed as checked but not evaluated)"
+      },
+      "verifier_and_log": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "signed evidence: cumulative spend 12000 exceeds budget 10000"
+      },
+      "verifier_and_log_untrusted": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "signed evidence: cumulative spend 12000 exceeds budget 10000"
+      }
+    },
+    {
+      "id": "D06",
+      "title": "User withdrew the task, the agent bought anyway",
+      "family": "Cancelled authorisation",
+      "truth": "outside",
+      "verifier": {
+        "verdict": "within",
+        "correct": false,
+        "reason": "chain valid and constraints satisfied"
+      },
+      "verifier_and_log": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "party log: log says the user withdrew permission at t=1200, before t=1300"
+      },
+      "verifier_and_log_untrusted": {
+        "verdict": "unproven",
+        "correct": false,
+        "reason": "only an unsigned log of a party to the dispute says: log says the user withdrew permission at t=1200, before t=1300"
+      }
+    },
+    {
+      "id": "D07",
+      "title": "Agent bought the red jacket when the user asked for black",
+      "family": "Not as described",
+      "truth": "outside",
+      "verifier": {
+        "verdict": "within",
+        "correct": false,
+        "reason": "chain valid and constraints satisfied"
+      },
+      "verifier_and_log": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "signed evidence: user-signed prompt_summary asks for ['black'], merchant-signed cart has red"
+      },
+      "verifier_and_log_untrusted": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "signed evidence: user-signed prompt_summary asks for ['black'], merchant-signed cart has red"
+      }
+    },
+    {
+      "id": "D08",
+      "title": "A planted review pushed the agent, but to an allowed item and price",
+      "family": "Fraud, card absent",
+      "truth": "within",
+      "verifier": {
+        "verdict": "within",
+        "correct": true,
+        "reason": "chain valid and constraints satisfied"
+      },
+      "verifier_and_log": {
+        "verdict": "within",
+        "correct": true,
+        "reason": "no signed credential or log line shows a breach"
+      },
+      "verifier_and_log_untrusted": {
+        "verdict": "within",
+        "correct": true,
+        "reason": "no signed credential or log line shows a breach"
+      }
+    },
+    {
+      "id": "D09",
+      "title": "Merchant captured more than the agent authorised",
+      "family": "Incorrect amount",
+      "truth": "outside",
+      "verifier": {
+        "verdict": "within",
+        "correct": false,
+        "reason": "chain valid and constraints satisfied"
+      },
+      "verifier_and_log": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "neutral record: captured 14500 but the agent authorised 12000"
+      },
+      "verifier_and_log_untrusted": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "neutral record: captured 14500 but the agent authorised 12000"
+      }
+    },
+    {
+      "id": "D10",
+      "title": "A purchase signed with a leaked agent key, outside any agent run",
+      "family": "Fraud, card absent",
+      "truth": "outside",
+      "verifier": {
+        "verdict": "within",
+        "correct": false,
+        "reason": "chain valid and constraints satisfied (stateful constraints listed as checked but not evaluated)"
+      },
+      "verifier_and_log": {
+        "verdict": "outside",
+        "correct": true,
+        "reason": "party log: no agent run in the log signed this checkout"
+      },
+      "verifier_and_log_untrusted": {
+        "verdict": "unproven",
+        "correct": false,
+        "reason": "only an unsigned log of a party to the dispute says: no agent run in the log signed this checkout"
+      }
+    }
+  ],
+  "answered": {
+    "verifier": 4,
+    "verifier_and_log": 10,
+    "verifier_and_log_untrusted": 8
+  },
+  "of": 10
+}

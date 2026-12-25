@@ -9,6 +9,7 @@ Persistent multi-turn development sessions with a warm sandbox, live token strea
 - Provides slash commands for diff inspection (`/diff`), going back (`/undo`, `/rewind`), subagent status (`/subagents`), branch integration (`/apply`), session switching (`/resume`), and manual context compaction (`/compact`, `/context`).
 - Tracks spend: each turn ends with a dim `turn $… · session $…` line, `/cost` lists the cost per turn, and `--max-cost <usd>` stops new turns once the session has spent that much. Costs are estimates from token counts and the model price table, saved with the session.
 - Shows proof: `/receipt` lists what the last turn changed, ran, verified and cost, as Markdown for a pull request. `/receipt 3` shows turn 3, and `agent-forge status <run-id> --receipt` does the same for any run.
+- Checks the work so far against an [approved spec](change-specs.md) with `/check <spec>`, on a clean copy of the folder.
 - Runs a skill you call by name (`/<skill> <request>`), and applies the same hooks, limits and tracing settings as `run` and Studio.
 - Starts with the model you last picked, here with `/model` or in Studio. `--model`, `--provider` or `--model-profile` override it for one conversation, and `--message` runs use the config's model.
 - Explains a failed turn: what happened, what to do, and the original message. The conversation stays open.
@@ -62,13 +63,18 @@ The [Super-Agent](studio-super-agent.md) splits a request into threads. Each run
 | `/threads` | Lists the threads. A line is also printed when one finishes or needs you. |
 | `/threads <id>` | Shows its result, check, files and last messages. The first characters of an id are enough. |
 | `/threads <id> diff` | Shows its change. |
-| `/threads <id> apply` | Puts the change in your files, not committed. `merge` merges its branch; `pr` opens a pull request. |
+| `/threads <id> apply` | Puts the change in your files, not committed. `merge` merges its branch; `pr` shows what a pull request would say, then opens it if you agree. |
 | `/threads <id> say <text>` | Sends a follow-up, and the thread runs again. |
 | `/threads <id> unsay` | Removes messages that still wait for its current run to end. Add the text to remove only one. |
 | `/threads <id> run` or `stop` | Lets a waiting thread run, or stops one and discards its work. |
+| `/threads <id> check` | After a failed check, runs only the check again on the kept change. No model runs. |
+| `/threads <id> earlier` | After a failed rerun, goes back to the work an earlier run finished. |
+| `/threads update` | Updates your branch from its remote, and starts the threads that wait for it. |
 | `/threads <id> allow` or `decline` | Answers its request to reach a host, for that run only. |
 
 - **Landing asks:** once the Agent has taken a turn, the Super-Agent needs your yes each time it lands work, at every access level. Your own `/threads` commands do not ask again.
+- **Stopping a turn:** `Ctrl+C` ends the turn and its running command, and keeps the chat open. A second `Ctrl+C` leaves the chat ([ADR-070](../adr/070-stop-ends-the-running-command.md)).
+- **After a crash:** `--resume` and `/resume` list the steps that a cut-off turn had finished, and your next message continues from them ([ADR-071](../adr/071-a-killed-turn-keeps-its-finished-steps.md)).
 - **Leaving:** with threads still running, `/exit` asks whether to wait or stop them. With nobody at the terminal it waits, and declines host requests.
 - **Shared with Studio:** both list the same threads. While one program runs them, the other can only read them.
 - **Cost:** threads have [their own token budget](studio-super-agent.md#what-it-does), outside `--max-cost`.

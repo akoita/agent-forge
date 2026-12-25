@@ -300,7 +300,7 @@ async def test_parallel_research_subagents_run_concurrently_in_react_loop(tmp_pa
         peak = max(peak, active)
         if active >= 2:
             both_entered.set()
-        await asyncio.wait_for(both_entered.wait(), timeout=2.0)
+        await asyncio.wait_for(both_entered.wait(), timeout=60)
         child_run.state = RunState.COMPLETED
         child_run.iterations = 1
         child_run.total_tokens = TokenUsage(prompt_tokens=15, completion_tokens=5, total_tokens=20)

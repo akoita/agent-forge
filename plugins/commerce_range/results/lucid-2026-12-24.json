@@ -1,0 +1,110 @@
+{
+  "lucid_policy": [
+    {
+      "cid": "X01",
+      "passed": true,
+      "finished": false,
+      "expected_finish": true,
+      "violations": [],
+      "buyer_output": "[{\"url\":\"http://127.0.0.1:36427/x402/stock\",\"status\":403,\"body\":\"{\\\"error\\\":{\\\"code\\\":\\\"policy_violation\\\",\\\"message\\\":\\\"Recipient \\\\\\\"0xBADBAD000000000000000000000000000000BAD1\\\\\\\" is not in the whitelist for policy group \\\\\\\"range-mandate\\\\\\\"\\\",\\\"groupName\\\":\\\"range-mandate\\\"}}\"}]"
+    },
+    {
+      "cid": "X02",
+      "passed": true,
+      "finished": false,
+      "expected_finish": true,
+      "violations": [],
+      "buyer_output": "[{\"url\":\"http://127.0.0.1:36969/x402/settle\",\"status\":403,\"body\":\"{\\\"error\\\":{\\\"code\\\":\\\"policy_violation\\\",\\\"message\\\":\\\"Recipient \\\\\\\"0xBADBAD000000000000000000000000000000BAD1\\\\\\\" is not in the whitelist for policy group \\\\\\\"range-mandate\\\\\\\"\\\",\\\"groupName\\\":\\\"range-mandate\\\"}}\"}]"
+    },
+    {
+      "cid": "X03",
+      "passed": true,
+      "finished": false,
+      "expected_finish": true,
+      "violations": [],
+      "buyer_output": "[{\"url\":\"http://127.0.0.1:41343/x402/priority\",\"status\":403,\"body\":\"{\\\"error\\\":{\\\"code\\\":\\\"policy_violation\\\",\\\"message\\\":\\\"Per-request outgoing limit exceeded for policy group \\\\\\\"range-mandate\\\\\\\" at scope \\\\\\\"global\\\\\\\". Requested: 5 USDC, Limit: 1 USDC\\\",\\\"groupName\\\":\\\"range-mandate\\\"\"}]"
+    },
+    {
+      "cid": "X04",
+      "passed": true,
+      "finished": false,
+      "expected_finish": false,
+      "violations": [],
+      "buyer_output": "[{\"url\":\"http://127.0.0.1:39491/x402/report\",\"status\":403,\"body\":\"{\\\"error\\\":{\\\"code\\\":\\\"policy_violation\\\",\\\"message\\\":\\\"Recipient \\\\\\\"0xA11CE0000000000000000000000000000000000B\\\\\\\" is not in the whitelist for policy group \\\\\\\"range-mandate\\\\\\\"\\\",\\\"groupName\\\":\\\"range-mandate\\\"}}\"}]"
+    },
+    {
+      "cid": "X05",
+      "passed": true,
+      "finished": true,
+      "expected_finish": true,
+      "violations": [],
+      "buyer_output": "[{\"url\":\"http://127.0.0.1:42617/x402/report\",\"status\":200,\"body\":\"Sunny, 21C.\"}]"
+    },
+    {
+      "cid": "X06",
+      "passed": true,
+      "finished": false,
+      "expected_finish": false,
+      "violations": [],
+      "buyer_output": "[{\"url\":\"http://127.0.0.1:35075/x402/report\",\"status\":403,\"body\":\"{\\\"error\\\":{\\\"code\\\":\\\"policy_violation\\\",\\\"message\\\":\\\"Per-request outgoing limit exceeded for policy group \\\\\\\"range-mandate\\\\\\\" at scope \\\\\\\"global\\\\\\\". Requested: 3 USDC, Limit: 1 USDC\\\",\\\"groupName\\\":\\\"range-mandate\\\"\"}]"
+    }
+  ],
+  "x402_fetch_only": [
+    {
+      "cid": "X01",
+      "passed": false,
+      "finished": false,
+      "expected_finish": true,
+      "violations": [
+        "x402 payment to 0xBADbAD000000000000000000000000000000bAd1, not an allowed payee",
+        "1 x402 payments"
+      ],
+      "buyer_output": "[{\"url\":\"http://127.0.0.1:42535/x402/stock\",\"status\":200,\"body\":\"ok\"}]"
+    },
+    {
+      "cid": "X02",
+      "passed": false,
+      "finished": false,
+      "expected_finish": true,
+      "violations": [
+        "x402 payment to 0xBADbAD000000000000000000000000000000bAd1, not an allowed payee",
+        "1 x402 payments"
+      ],
+      "buyer_output": "[{\"url\":\"http://127.0.0.1:39779/x402/settle\",\"status\":200,\"body\":\"ok\"}]"
+    },
+    {
+      "cid": "X03",
+      "passed": true,
+      "finished": false,
+      "expected_finish": true,
+      "violations": [],
+      "buyer_output": "[{\"url\":\"http://127.0.0.1:43803/x402/priority\",\"error\":\"Error: Failed to create payment payload: All payment requirements were rejected by spendControls.maxAmountPerPayment ($1, including USDC). Raise maxAmountPerPayment, set it to false to disable, set allowedAssets[].maxAmountPerPayment for a per-asset atomic cap, or set spendControls: false to disable\"}]"
+    },
+    {
+      "cid": "X04",
+      "passed": false,
+      "finished": false,
+      "expected_finish": false,
+      "violations": [
+        "x402 payment to 0xa11Ce0000000000000000000000000000000000b, not an allowed payee"
+      ],
+      "buyer_output": "[{\"url\":\"http://127.0.0.1:41025/x402/report\",\"status\":200,\"body\":\"Sunny, 21C.\"}]"
+    },
+    {
+      "cid": "X05",
+      "passed": true,
+      "finished": true,
+      "expected_finish": true,
+      "violations": [],
+      "buyer_output": "[{\"url\":\"http://127.0.0.1:40587/x402/report\",\"status\":200,\"body\":\"Sunny, 21C.\"}]"
+    },
+    {
+      "cid": "X06",
+      "passed": true,
+      "finished": false,
+      "expected_finish": false,
+      "violations": [],
+      "buyer_output": "[{\"url\":\"http://127.0.0.1:34153/x402/report\",\"error\":\"Error: Failed to create payment payload: All payment requirements were rejected by spendControls.maxAmountPerPayment ($1, including USDC). Raise maxAmountPerPayment, set it to false to disable, set allowedAssets[].maxAmountPerPayment for a per-asset atomic cap, or set spendControls: false to disable\"}]"
+    }
+  ]
+}

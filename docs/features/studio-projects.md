@@ -45,6 +45,7 @@ flowchart LR
 
 Studio opens the same projects again, with the same one on screen and the same conversation in each. This holds for a page reload, a normal restart and a desktop app update.
 
+- If Studio stopped during a turn, the turn shows the steps it had finished. Send a message to continue from them.
 - A folder that no longer exists is skipped.
 - A conversation you archived or deleted gives way to the project's newest one.
 - With `--workspace`, Studio opens that folder only. The saved projects stay as they were for the next start without it.

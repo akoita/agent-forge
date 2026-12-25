@@ -32,6 +32,7 @@ import platform
 import secrets
 import shlex
 import shutil
+import signal
 import subprocess
 import tempfile
 from dataclasses import replace
@@ -40,8 +41,14 @@ from typing import TYPE_CHECKING, Final
 
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
-from agent_forge.sandbox.backend_mixins import LiveEgressMixin, SessionDelegateMixin
+from agent_forge.sandbox import live_workspaces
+from agent_forge.sandbox.backend_mixins import (
+    LiveEgressMixin,
+    LiveRecordMixin,
+    SessionDelegateMixin,
+)
 from agent_forge.sandbox.base import (
+    GIT_METADATA_PATHS,
     PROTECTED_WORKSPACE_PATHS,
     WORKSPACE_CLEAN_ENV,
     ExecResult,
@@ -60,17 +67,20 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
+from agent_forge.sandbox.host_cache_view import link_tool_folders
 from agent_forge.sandbox.limits import parse_memory
 from agent_forge.sandbox.memory_watchdog import (
     SAMPLE_INTERVAL_SECONDS,
     MemorySampler,
     MemoryTrip,
     default_sampler,
+    process_tree,
     watch_memory,
 )
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.output_stream import current_sink
 from agent_forge.sandbox.ports import PortStream, TcpPortStream, pump
+from agent_forge.sandbox.private_files import private_files_in
 from agent_forge.sandbox.seatbelt_profile import SANDBOX_EXEC, SeatbeltPolicy, sandbox_exec_argv
 from agent_forge.sandbox.sessions import LocalPtySessionManager, SessionLimits, SessionSnapshot
 
@@ -92,7 +102,7 @@ _NO_WATCHDOG_DESCRIPTION: Final[str] = (
 _SYSTEM_TOOLCHAIN_DIRS: Final[tuple[str, ...]] = ("/opt/homebrew", "/usr/local", "/nix")
 
 
-class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
+class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandbox):
     """``sandbox-exec`` sandbox for macOS, with the agent on the real project path."""
 
     def __init__(self, *, sampler: MemorySampler | None = None) -> None:
@@ -147,8 +157,12 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         # The agent works on the real path: macOS cannot remount it at /workspace.
         self._config = replace(cfg, backend="seatbelt", workspace_path=repo)
         self._repo_path = repo
+        self._live_token = live_workspaces.register(repo)
         self._temp_dir = str(Path(tempfile.mkdtemp(prefix="agent-forge-sb-")).resolve())
         try:
+            if cfg.mount_host_toolchains:
+                # Commands get this folder as $HOME, where launchers look up versions.
+                await asyncio.to_thread(link_tool_folders, Path(self._temp_dir))
             if cfg.setup_command.strip():
                 await self._run_setup(cfg)
             policy = self._startup_policy(cfg, repo)
@@ -159,6 +173,7 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             await self._stop_port_relays()
             await self._stop_egress_proxy()
             self._cleanup_temp()
+            self._forget_live()
             self._repo_path = None
             self._state = SandboxState.STOPPED
             raise
@@ -312,6 +327,7 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         await self._stop_port_relays()
         await self._stop_egress_proxy()
         self._cleanup_temp()
+        self._forget_live()
         self._repo_path = None
         self._state = SandboxState.STOPPED
         logger.info("sandbox_stopped", backend="seatbelt")
@@ -333,18 +349,20 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         repo = Path(self._repo_path)
         protected = [str(repo / rel) for rel in PROTECTED_WORKSPACE_PATHS if (repo / rel).exists()]
         if (repo / ".git").is_dir():
-            # Protect hooks and config even before they exist, so none can be planted.
-            for rel in (".git/hooks", ".git/config"):
+            # Protect git's own files even before they exist, so none can be planted.
+            for rel in (".git/hooks", ".git/config", *GIT_METADATA_PATHS):
                 if str(repo / rel) not in protected:
                     protected.append(str(repo / rel))
         marker = pinned_git_marker(self._repo_path)
         proxy = self._egress_proxy
+        read_paths = self._read_paths()
         return SeatbeltPolicy(
             workspace=self._repo_path,
             temp_dir=self._temp_dir,
             protected=tuple(protected),
             pinned=(marker[0],) if marker is not None else (),
-            read_paths=tuple(self._read_paths()),
+            read_paths=tuple(read_paths),
+            hidden=tuple(str(path) for path in private_files_in(read_paths)),
             proxy_port=proxy.bound_port if proxy is not None else None,
             allow_loopback_listen=self._config.allow_local_servers,
             listen_ports=tuple(
@@ -415,14 +433,10 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
                 timeout=timeout_seconds,
             )
         except TimeoutError:
-            _kill_group(process)
-            with contextlib.suppress(TimeoutError, OSError, ValueError):
-                await asyncio.wait_for(process.communicate(), timeout=5.0)
+            await self._end_process(process)
             return ExecResult(124, "", f"Command timed out after {timeout_seconds}s")
         except asyncio.CancelledError:
-            _kill_group(process)
-            with contextlib.suppress(BaseException):
-                await process.communicate()
+            await self._end_process(process)
             raise
         finally:
             self._active_processes.discard(process)
@@ -433,6 +447,17 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             stderr = f"{stderr.rstrip()}\n{trip.message()}".lstrip()
             return ExecResult(exit_code=137, stdout=stdout, stderr=stderr)
         return ExecResult(exit_code=process.returncode or 0, stdout=stdout, stderr=stderr)
+
+    async def _end_process(self, process: asyncio.subprocess.Process) -> None:
+        """Kill *process* with its descendants, and wait briefly for it to exit."""
+        # Read the tree first: killed parents no longer lead to their children.
+        tree = process_tree(self._sampler, process.pid) if self._sampler is not None else []
+        _kill_group(process)
+        for pid in tree:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
+        with contextlib.suppress(TimeoutError, OSError, ValueError):
+            await asyncio.wait_for(process.communicate(), timeout=5.0)
 
     def _watch(self, pid: int) -> asyncio.Task[MemoryTrip] | None:
         """Start the memory watchdog for a command whose group leader is *pid*."""

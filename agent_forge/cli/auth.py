@@ -90,10 +90,10 @@ def auth_login(
 @click.argument("service")
 def auth_logout(service: str) -> None:
     """Remove stored credentials for SERVICE."""
-    from agent_forge.auth import CredentialStore
+    from agent_forge.auth import sign_out
 
     try:
-        removed = CredentialStore().delete(service)
+        removed = sign_out(service)
     except ValueError as exc:
         err_console.print(f"[red]{exc}[/red]")
         sys.exit(1)

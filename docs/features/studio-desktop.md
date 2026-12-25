@@ -10,6 +10,7 @@ Open Studio in its own window instead of a browser tab. The app starts Studio fo
 - **File → New Window** opens a second window on the same Studio. Starting the app twice does the same.
 - On Windows and Linux, Studio's top bar is also the title bar, in Studio's own theme. Tap **Alt** for the menu, which has **Help** too. macOS keeps its usual bars.
 - Opens links, pull requests and previews in your normal browser.
+- Right-click text or a field for **Cut**, **Copy** and **Paste**. In the code editor, choose **Paste**, then the **Paste** button that opens at the pointer: the page cannot read your clipboard by itself.
 - Offers each new version in the top bar and [installs it on one click](#update-it).
 - When Studio cannot start, shows the reason, with **Try Again** and **Open Settings File**.
 

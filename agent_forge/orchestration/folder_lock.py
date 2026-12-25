@@ -95,6 +95,15 @@ def holding_folder(ledger_dir: str | Path) -> Iterator[None]:
         hold.release()
 
 
+def is_held(ledger_dir: str | Path) -> bool:
+    """Whether any living program holds the folder, this one included."""
+    path = Path(ledger_dir).resolve() / _LOCK_NAME
+    with _guard:
+        if path in _held:
+            return True
+    return held_elsewhere(ledger_dir)
+
+
 def held_elsewhere(ledger_dir: str | Path) -> bool:
     """Whether another program runs this folder's threads now."""
     path = Path(ledger_dir).resolve() / _LOCK_NAME

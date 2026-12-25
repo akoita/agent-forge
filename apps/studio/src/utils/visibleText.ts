@@ -1,6 +1,6 @@
 /**
  * Show invisible and control characters, so text cannot hide or move other text.
- * The terminal does the same (`printable` in `cli/connections.py`).
+ * The terminal does the same (`visible_text.py`).
  */
 export function visibleText(text: string): string {
   return text.replace(/[\p{Cc}\p{Cf}]/gu, (char) =>

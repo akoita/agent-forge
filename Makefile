@@ -35,8 +35,12 @@ test:                      ## Run all tests (excludes integration + e2e)
 
 COVERAGE_FLOOR ?= 86
 
-test-unit:                 ## Run unit tests with the coverage floor
-	python -m pytest tests/unit tests/cloud $(wildcard plugins/*/tests) -v --cov=agent_forge --cov=agent_forge_cloud --cov-report=term:skip-covered --cov-fail-under=$(COVERAGE_FLOOR)
+# Seconds one unit test may run. A test that hangs then fails with its stack
+# and the run goes on, so a hang cannot block CI or a release.
+TEST_TIMEOUT ?= 300
+
+test-unit:                 ## Run unit tests with the coverage floor and a time limit per test
+	python -m pytest tests/unit tests/cloud $(wildcard plugins/*/tests) -v --timeout=$(TEST_TIMEOUT) --cov=agent_forge --cov=agent_forge_cloud --cov-report=term:skip-covered --cov-fail-under=$(COVERAGE_FLOOR)
 
 test-integration:          ## Run integration tests (requires Docker)
 	pytest tests/integration -v

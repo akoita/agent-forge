@@ -24,6 +24,7 @@ import { NetworkStatusLine } from "./NetworkStatusLine";
 import { ProofTrail } from "./ProofTrail";
 import { RunMeter, meterMatters } from "./RunMeter";
 import { TurnReceiptCard } from "./TurnReceiptCard";
+import { superTurnCost } from "../utils/receipt";
 import { ForkMenu, RewindMenu } from "./RewindMenu";
 import { ErrorCard } from "./ErrorCard";
 import { ModelHealthNotice } from "./ModelHealthNotice";
@@ -652,8 +653,14 @@ export function AgentPanel({
                 );
               }
               if (entry.kind === "receipt") {
-                // Threads carry their own proof on their cards.
-                if (roleOf.get(entry.id) === "supervisor") return null;
+                if (roleOf.get(entry.id) === "supervisor") {
+                  // Threads carry their own proof and cost; this is what the chat itself used.
+                  return (
+                    <p key={entry.id} className="timeline-item super-turn-cost" title="Without its threads, which show their own cost">
+                      {superTurnCost(entry.receipt)}
+                    </p>
+                  );
+                }
                 return (
                   <div key={entry.id} className="timeline-item" data-receipt-turn={turnOf.get(entry.id)}>
                     <TurnReceiptCard
