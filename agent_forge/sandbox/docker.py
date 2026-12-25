@@ -40,6 +40,7 @@ from agent_forge.sandbox.base import (
     linked_worktree_git_dir,
     parse_published_ports,
     pinned_git_marker,
+    pinned_parents,
     protected_workspace_paths,
     refuse_disk_that_ignores_case,
     sanitize_sandbox_env,
@@ -1170,7 +1171,9 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         pinned = pinned_git_marker(repo_path)
         if pinned is not None:
             inside.append((pinned[0], ".git", not pinned[1]))
-        inside.extend((host, rel, True) for host, rel in protected_workspace_paths(repo_path))
+        protected = protected_workspace_paths(repo_path)
+        inside.extend((host, name, False) for host, name in pinned_parents(repo_path, protected))
+        inside.extend((host, rel, True) for host, rel in protected)
         self._note_read_only(rel for _, rel, read_only in inside if read_only)
         binds.extend(
             Bind(host, f"{cfg.workspace_path}/{rel}", read_only, walk=os.path.join(root, rel))

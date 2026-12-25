@@ -1101,7 +1101,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             model=run_model,
             # Read when each thread is checked: a command saved mid-run applies (petstore).
             verify_command=lambda: self._current(root).verify_command,
-            network=self.network(root),
+            network=rt.started_with(self.network(root)),
             parent_input_id=input_id,
             event_sink=lambda event: self._on_event(ticket_id, event),
             host_approver=self.host_approver(ticket_id),

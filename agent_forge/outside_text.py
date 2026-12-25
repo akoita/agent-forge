@@ -36,6 +36,12 @@ def has_outside_text(dev: DevSession) -> bool:
     return bool(dev.metadata.get(METADATA_KEY))
 
 
+def carrying_mark(metadata: dict[str, Any]) -> dict[str, Any]:
+    """*metadata* of new work, marked when the run that asked for it read outside text."""
+    marked = {METADATA_KEY: True} if outside_text_was_read() else {}
+    return {**metadata, **marked}
+
+
 def note_tool_result(run: AgentRun, tool: object, sandbox: Any, result: Any = None) -> None:
     """Mark *run* when the call it just made brought in outside text."""
     from_outside = getattr(tool, "reads_outside_text", False) is True

@@ -33,7 +33,7 @@ from agent_forge.eval.corpus import (
     BenchmarkTask,
     resolve_tasks,
 )
-from agent_forge.host_programs import clean_path, program_path
+from agent_forge.host_programs import clean_path, program_path, sandbox_can_write
 from agent_forge.llm.base import LLMProvider, TokenUsage
 from agent_forge.llm.capabilities import ProviderCapabilities, query_provider_capabilities
 from agent_forge.llm.factory import create_provider
@@ -650,6 +650,7 @@ async def _run_single_attempt(
             journal = RunJournal(run.id, path=traj_path, fsync=False)
         raw_llm = _create_benchmark_provider(config, profile, api_key, base_url)
         llm = _RecordingLLM(raw_llm)
+        sandbox_can_write(repo_path)
         sandbox = create_sandbox(sandbox_config)
         try:
             with VerificationWorkspace(
