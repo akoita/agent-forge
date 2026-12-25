@@ -23,7 +23,7 @@ from agent_forge.host_git import (
     new_linked_repositories,
     safe_git_argv,
 )
-from agent_forge.orchestration import WorktreeError, WorktreeManager, WorktreeState
+from agent_forge.orchestration import WorktreeError, WorktreeManager, WorktreeState, worktree
 from agent_forge.sandbox.base import protected_workspace_paths
 from agent_forge.super_agent import shadow_repo
 from agent_forge.super_agent.checkout_git import _commit_sync, _status_sync, _unstage_sync
@@ -159,6 +159,12 @@ def test_a_file_in_the_work_tree_cannot_turn_the_look_back_on(tmp_path: Path) ->
 
 
 @pytest.fixture
+def stuck(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A repository the work made cannot be turned into plain files."""
+    monkeypatch.setattr(worktree, "_remove_inner_git", lambda _root, _name: False)
+
+
+@pytest.fixture
 def traced(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Trace every git the code starts, however it starts it, into one file."""
     log = tmp_path / "git-trace.log"
@@ -207,6 +213,7 @@ async def test_a_worktree_run_starts_nothing_inside_a_linked_repository(
 
     # An ordinary project with a linked repository still lands, and the link stays.
     assert lease.state == WorktreeState.COMMITTED
+    assert lease.flattened == []
     assert _git(repo, "ls-tree", lease.branch, "linked") == _git(repo, "ls-tree", "main", "linked")
     _nothing_started_inside(traced, "status", "add", "commit")
 
@@ -225,6 +232,7 @@ def test_other_host_readers_start_nothing_inside_a_linked_repository(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("stuck")
 async def test_a_repository_made_during_the_run_stops_the_commit(tmp_path: Path) -> None:
     repo = _repo(tmp_path / "repo")
     manager = WorktreeManager(repo, worktrees_root=tmp_path / "wts")
@@ -358,6 +366,7 @@ def test_an_independent_check_starts_nothing_inside(tmp_path: Path, traced: Path
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("stuck")
 async def test_after_a_refusal_the_work_can_be_committed_again(tmp_path: Path) -> None:
     repo = _repo(tmp_path / "repo")
     manager = WorktreeManager(repo, worktrees_root=tmp_path / "wts")
@@ -426,6 +435,7 @@ async def test_the_push_tool_leaves_the_users_hooks_on(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("stuck")
 async def test_the_refusal_shows_a_folder_name_on_one_line(tmp_path: Path) -> None:
     repo = _repo(tmp_path / "repo")
     manager = WorktreeManager(repo, worktrees_root=tmp_path / "wts")

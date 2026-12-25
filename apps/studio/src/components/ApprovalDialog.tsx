@@ -1,7 +1,9 @@
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ALLOW_PATTERN_OPTION, type PermissionOption, type PermissionRequest } from "../types/acp";
+import { heldContent } from "../utils/receipt";
 import { visibleText } from "../utils/visibleText";
+import { HeldContent } from "./HeldContent";
 
 interface ApprovalDialogProps {
   request: PermissionRequest;
@@ -144,6 +146,29 @@ function ConnectionChangeBody({ request }: { request: PermissionRequest }) {
   );
 }
 
+/** `KEEP_NEW_FILES` in `agent/approvals.py`: files a command left, held outside the project. */
+const KEEP_FILES_TOOL = "keep_new_files";
+const KEEP_FILES_LABELS: Record<string, string> = { allow_once: "Keep in the project", reject_once: "Leave them out" };
+
+/** The new files with their content, before the command that made them. */
+function KeepFilesBody({ request }: { request: PermissionRequest }) {
+  const { rawInput } = request.toolCall;
+  const createdBy = visibleText(String(field(rawInput, "created_by") ?? ""));
+  return (
+    <div className="approval-network">
+      <div className="approval-network-title">Keep these new files in the project?</div>
+      <p className="approval-network-reason">{visibleText(request.policy?.reason ?? "")}</p>
+      <HeldContent files={heldContent(rawInput)} />
+      {createdBy ? (
+        <details className="approval-details">
+          <summary>The command that made them</summary>
+          <pre className="approval-input approval-command">{createdBy}</pre>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 const CONNECTION_LABELS: Record<string, string> = { allow_once: "Send", reject_once: "Don't send" };
 const PROGRAM_LABELS: Record<string, string> = { allow_once: "Run", reject_once: "Don't run" };
 
@@ -178,9 +203,10 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
   const policy = request.policy;
   const isNetwork = request.toolCall.title === NETWORK_TOOL;
   const isConnection = policy?.category === CONNECTION_CATEGORY;
+  const isKeepFiles = request.toolCall.title === KEEP_FILES_TOOL;
   const isProgram = isConnection && request.toolCall.title.startsWith("cli__");
   const connectionLabels = isProgram ? PROGRAM_LABELS : CONNECTION_LABELS;
-  const labels = isNetwork ? NETWORK_LABELS : isConnection ? connectionLabels : {};
+  const labels = isNetwork ? NETWORK_LABELS : isConnection ? connectionLabels : isKeepFiles ? KEEP_FILES_LABELS : {};
   const labelFor = (option: PermissionOption): string => labels[option.optionId] ?? labels[option.kind] ?? option.name;
   const [editing, setEditing] = useState(false);
   const [pattern, setPattern] = useState(policy?.suggestedPattern ?? "");
@@ -266,7 +292,7 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
           <TriangleAlert className="approval-badge-icon" size={16} aria-hidden="true" />
           {isNetwork ? "Network access" : isProgram ? "Connected tool" : isConnection ? "Connected service" : "Approval needed"}
         </span>
-        {isNetwork || isConnection ? null : <span className="approval-tool">{request.toolCall.title}</span>}
+        {isNetwork || isConnection || isKeepFiles ? null : <span className="approval-tool">{request.toolCall.title}</span>}
         {queueLength > 1 ? (
           <span className="approval-queue" aria-label={`1 of ${queueLength} approvals`}>
             1 of {queueLength}
@@ -278,6 +304,8 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
         <NetworkRequestBody request={request} />
       ) : isConnection ? (
         <ConnectionChangeBody request={request} />
+      ) : isKeepFiles ? (
+        <KeepFilesBody request={request} />
       ) : (
         <ActionPreview request={request} />
       )}
@@ -306,7 +334,7 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
           </details>
         ) : policy ? (
           <>
-            <div>{visibleText(policy.reason)}</div>
+            {isKeepFiles ? null : <div>{visibleText(policy.reason)}</div>}
             <div className="approval-rule">
               <span className="approval-rule-label">Rule</span> <code>{policy.rule || policy.category}</code>
               {policy.mode ? <span className="approval-rule-mode"> · approval mode {policy.mode}</span> : null}

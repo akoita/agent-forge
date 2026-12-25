@@ -52,6 +52,7 @@ JournalEntryKind = Literal[
     "attempt_result",
     "hook_decision",
     "change_allowed_for_run",
+    "protected_files",
 ]
 
 
@@ -567,6 +568,9 @@ def reconcile_run_from_journal(
 
     entries, _ = load_journal_entries(journal_path, allow_truncated_tail=True)
     _reconcile_messages(run, entries)
+    # The mark is never cleared, so one marked result is enough, even before a reset.
+    if any(e.kind == "action_result" and e.data.get("outside_text") is True for e in entries):
+        run.outside_text = True
     by_key, ordered_keys, ordered_call_ids = _reconcile_actions(run, entries)
     _reconcile_tokens_and_state(run, entries)
     return by_key, ordered_keys, ordered_call_ids

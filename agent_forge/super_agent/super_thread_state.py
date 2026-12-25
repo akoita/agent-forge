@@ -26,6 +26,7 @@ from agent_forge.orchestration.super_agent_work import (
     is_unverified,
 )
 from agent_forge.orchestration.worktree import WorktreeManager
+from agent_forge.private_text import without_secrets
 
 if TYPE_CHECKING:
     import asyncio
@@ -78,6 +79,8 @@ _STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
 _QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState.ADMITTED})
 #: States that a thread passes through while its run is on, or about to start.
 _LIVE_STATES = _QUEUED_STATES | {TicketState.DISPATCHED, TicketState.VERIFYING}
+#: States a live thread leaves by itself: a ready one may still merge on its own.
+_UNSETTLED_STATES = _LIVE_STATES | {TicketState.READY_FOR_REVIEW}
 _NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
 #: Ticket metadata: the Super-Agent chat that started the thread (#741).
 CHAT_ID_KEY = "chat_id"
@@ -259,6 +262,8 @@ class _ThreadRuntime:
         self.host_refused = False
 
     def add(self, kind: Literal["step", "state", "error", "blocked"], text: str) -> None:
+        if kind in ("error", "blocked"):
+            text = without_secrets(text)
         last = self.activity[-1] if self.activity else None
         if kind != "step" and last is not None and last.kind == kind and last.text == text:
             # The same note again, such as a repeated blocked merge: refresh it, do not stack it.

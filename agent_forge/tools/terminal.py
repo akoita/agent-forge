@@ -111,6 +111,8 @@ def _format_snapshot(
 class ShellStartTool(Tool):
     """Start a resumable PTY or background terminal session inside the sandbox."""
 
+    shows_command_output = True
+
     @property
     def name(self) -> str:
         return "shell_start"
@@ -210,6 +212,8 @@ class ShellStartTool(Tool):
 class ShellPollTool(Tool):
     """Poll a running or exited terminal session for paginated output."""
 
+    shows_command_output = True
+
     @property
     def name(self) -> str:
         return "shell_poll"
@@ -298,6 +302,8 @@ class ShellPollTool(Tool):
 
 class ShellWriteTool(Tool):
     """Send stdin / keystrokes to an active interactive terminal session."""
+
+    shows_command_output = True
 
     @property
     def name(self) -> str:
@@ -389,6 +395,8 @@ class ShellWriteTool(Tool):
 
 class ShellCancelTool(Tool):
     """Terminate an active terminal session and clean up its process group."""
+
+    shows_command_output = True
 
     @property
     def name(self) -> str:

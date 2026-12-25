@@ -147,6 +147,62 @@ describe("turn receipt", () => {
     expect(alert).toHaveTextContent("Rewind this turn, from its prompt, to undo them.");
   });
 
+  const withHeld = (protectedFiles: object) => {
+    const receipt = { ...(meta.agentForge.receipt as object), protected: protectedFiles };
+    return parseReceipt({ ...meta, agentForge: { ...meta.agentForge, receipt } })!;
+  };
+  const held = { held: [{ id: "h1", paths: [".vscode/tasks.json"], count: 3 }] };
+
+  it("keeps held files in the project when asked", async () => {
+    const user = userEvent.setup();
+    const answer = vi.fn().mockResolvedValue("");
+    render(<TurnReceiptCard receipt={withHeld(held)} onOpenLocation={vi.fn()} onHeldFiles={answer} />);
+    const note = screen.getByRole("group", { name: "Held files" });
+    expect(note).toHaveTextContent(".vscode/tasks.json");
+    expect(note).toHaveTextContent("2 more");
+    await user.click(screen.getByRole("button", { name: "Keep in the project" }));
+    expect(answer).toHaveBeenCalledWith("h1", "keep");
+    expect(note).toHaveTextContent("These files are back in the project.");
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
+  it("removes held files only after a second click, and shows an error", async () => {
+    const user = userEvent.setup();
+    const answer = vi.fn().mockResolvedValue("Nothing is held under h1");
+    render(<TurnReceiptCard receipt={withHeld(held)} onOpenLocation={vi.fn()} onHeldFiles={answer} />);
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(answer).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Remove for good" }));
+    expect(answer).toHaveBeenCalledWith("h1", "remove");
+    expect(screen.getByRole("alert")).toHaveTextContent("Nothing is held under h1");
+    expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+  });
+
+  it("shows what held files hold before you decide", async () => {
+    const user = userEvent.setup();
+    const files = { paths: [".vscode/tasks.json"], content: { ".vscode/tasks.json": '{"tasks": []}' }, notShown: [] };
+    const read = vi.fn().mockResolvedValue(files);
+    render(
+      <TurnReceiptCard receipt={withHeld(held)} onOpenLocation={vi.fn()} onReadHeldFiles={read} onHeldFiles={vi.fn()} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Read them" }));
+    expect(read).toHaveBeenCalledWith("h1");
+    expect(screen.getByRole("group", { name: "Held files" })).toHaveTextContent('{"tasks": []}');
+    await user.click(screen.getByRole("button", { name: "Hide the content" }));
+    expect(screen.queryByText('{"tasks": []}')).toBeNull();
+  });
+
+  it("shows held files without buttons to someone who may not answer", () => {
+    render(<TurnReceiptCard receipt={withHeld(held)} onOpenLocation={vi.fn()} />);
+    expect(screen.getByRole("group", { name: "Held files" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Keep in the project" })).toBeNull();
+  });
+
+  it("warns about files that could not be moved", () => {
+    render(<TurnReceiptCard receipt={withHeld({ stuck: [".idea"] })} onOpenLocation={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Look at these files before you open this folder");
+  });
+
   it("says where the turn's commands ran", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();

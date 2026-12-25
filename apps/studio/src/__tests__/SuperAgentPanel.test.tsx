@@ -680,6 +680,18 @@ describe("SuperAgentPanel", () => {
     expect(onMakeGitRepository).toHaveBeenCalled();
   });
 
+  it("says that the history of repositories inside the folder is not copied", () => {
+    const names = ["api", "web", "libs/a", "libs/b"];
+    const plain = { git: false, remote: "", branch: "" };
+    renderPanel({ folder: { ...plain, repositories: names, repositories_count: 4 } });
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "Copied without their git history: api, web, libs/a and 1 more.",
+    );
+    cleanup();
+    renderPanel({ folder: { ...plain, repositories: [], repositories_count: 0 } });
+    expect(screen.getByRole("note")).not.toHaveTextContent("git history");
+  });
+
   it("offers Pull once a thread's pull request merged on GitHub", async () => {
     const user = userEvent.setup();
     const merged = thread({

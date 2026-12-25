@@ -8,6 +8,8 @@ import type {
   AvailableCommand,
   PromptContext,
   DiffToolCallContent,
+  HeldFilesAction,
+  HeldFilesContent,
   ModelHealth,
   NetworkStatus,
   PermissionRequest,
@@ -184,6 +186,9 @@ export interface AgentPanelProps {
   /** Run one turn on the keyless scripted model. */
   onDryRun?: () => void;
   /** Go back to before a turn (1-based); absent when the bridge has no checkpoints. */
+  /** Keep or remove files held outside the project; resolves to an error, or "". */
+  onReadHeldFiles?: (id: string) => Promise<HeldFilesContent>;
+  onHeldFiles?: (id: string, action: HeldFilesAction) => Promise<string>;
   onRewindTurn?: (turn: number, scope: RewindScope) => void;
   /** Start a new session from a turn; absent when the bridge cannot fork. */
   onForkTurn?: (turn: number, code: boolean) => void;
@@ -308,6 +313,8 @@ export function AgentPanel({
   onRecheckModel = () => {},
   onDryRun,
   onRewindTurn,
+  onReadHeldFiles,
+  onHeldFiles,
   onForkTurn,
   turnRole = "agent",
   onTurnRoleChange,
@@ -690,6 +697,8 @@ export function AgentPanel({
                       receipt={entry.receipt}
                       onOpenLocation={onOpenLocation}
                       canRewind={Boolean(onRewindTurn && turnOf.get(entry.id))}
+                      onReadHeldFiles={onReadHeldFiles}
+                      onHeldFiles={onHeldFiles}
                     />
                   </div>
                 );

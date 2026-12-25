@@ -1,4 +1,4 @@
-"""Writes into .git, .vscode and .idea ask, and the turn reports what changed there."""
+"""Writes into .git, .vscode and .idea ask, and existing ones are mounted read-only."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from agent_forge.agent.approvals import (
     protected_workspace_dir,
 )
 from agent_forge.agent.permission_levels import decide_by_level
-from agent_forge.sandbox.base import changed_protected_paths, snapshot_protected_paths
 from agent_forge.tools.sandbox_permission import is_session_grantable
 
 if TYPE_CHECKING:
@@ -65,21 +64,6 @@ def test_no_level_allows_it_by_rule_and_it_is_never_remembered() -> None:
     for level in ("review", "boundary", "auto"):
         assert decide_by_level(level, PROTECTED_WRITE_CATEGORY, None, reversible=True) is None
     assert not is_session_grantable(PROTECTED_WRITE_CATEGORY)
-
-
-def test_snapshot_reports_created_and_changed_files(tmp_path: Path) -> None:
-    (tmp_path / ".git" / "hooks").mkdir(parents=True)
-    (tmp_path / ".git" / "config").write_text("[core]\n")
-    before = snapshot_protected_paths(str(tmp_path))
-
-    (tmp_path / ".vscode").mkdir()
-    (tmp_path / ".vscode" / "tasks.json").write_text("{}")
-    (tmp_path / ".git" / "config").write_text("[core]\n\thooksPath = .githooks\n")
-    (tmp_path / "app.py").write_text("print(1)\n")
-
-    after = snapshot_protected_paths(str(tmp_path))
-    assert changed_protected_paths(before, after) == [".git/config", ".vscode/tasks.json"]
-    assert snapshot_protected_paths(None) == {}
 
 
 def test_git_metadata_exists_before_a_sandbox_mounts_it(tmp_path: Path) -> None:

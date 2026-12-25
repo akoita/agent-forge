@@ -93,6 +93,8 @@ class SearchToolsTool(Tool):
 class ExecuteCodeTool(Tool):
     """Run short Python orchestration scripts in the sandbox using host-bridged tools."""
 
+    shows_command_output = True
+
     def __init__(self, bridge: HostToolBridge) -> None:
         self._bridge = bridge
 

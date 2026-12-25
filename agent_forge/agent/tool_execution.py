@@ -33,6 +33,7 @@ from agent_forge.observability import (
     get_logger,
 )
 from agent_forge.orchestration.events import EventBus, EventType
+from agent_forge.outside_text import judging_after, note_tool_result
 from agent_forge.sandbox import output_stream
 from agent_forge.sandbox.base import mask_secrets
 
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
     from agent_forge.agent.budget import (
         CancellationToken,
     )
+    from agent_forge.agent.new_protected_files import ProtectedFilesGuard
     from agent_forge.sandbox.base import Sandbox
     from agent_forge.tools.base import ToolRegistry, ToolResult
 from agent_forge.agent.loop_journal import (
@@ -126,6 +128,7 @@ async def _execute_parallel_read_only_batch(
     event_bus: EventBus | None,
     on_checkpoint: Callable[[AgentRun], Awaitable[None]] | None,
     cancellation_token: CancellationToken | None = None,
+    guard: ProtectedFilesGuard | None = None,
 ) -> None:
     coros: list[Awaitable[ToolResult]] = []
     start_time = datetime.now(UTC)
@@ -158,7 +161,18 @@ async def _execute_parallel_read_only_batch(
             )
         )
 
-    results = await asyncio.gather(*coros)
+    if guard is not None:
+        for _, tool_call, _ in pending:
+            guard.before(tool_call.name)
+    with judging_after(run.outside_text):
+        results = await asyncio.gather(*coros)
+    for (_, tool_call, _), result in zip(pending, results, strict=True):
+        note_tool_result(run, tools.get(tool_call.name), sandbox, result)
+    if guard is not None:
+        # The calls overlapped, so one comparison covers them all.
+        results[-1] = await guard.after(
+            pending[-1][1].name, dict(pending[-1][1].arguments), results[-1]
+        )
     for (_, tool_call, idempotency_key), result in zip(pending, results, strict=True):
         await _record_tool_outcome(
             run,
@@ -192,6 +206,7 @@ async def _execute_tool_batch(
     on_checkpoint: Callable[[AgentRun], Awaitable[None]] | None,
     cancellation_token: CancellationToken | None,
     allow_parallel_tools: bool = False,
+    guard: ProtectedFilesGuard | None = None,
 ) -> bool:
     if await _check_cooperative_cancel(
         run,
@@ -226,6 +241,7 @@ async def _execute_tool_batch(
             event_bus=event_bus,
             on_checkpoint=on_checkpoint,
             cancellation_token=cancellation_token,
+            guard=guard,
         )
         return False
 
@@ -275,6 +291,7 @@ async def _execute_tool_batch(
             approval_gate=approval_gate,
             completed_results_by_key=completed_results_by_key,
             cancellation_token=cancellation_token,
+            guard=guard,
         )
         if tool_call.id:
             completed_call_ids.add(tool_call.id)
@@ -295,6 +312,7 @@ async def _resume_pending_tool_calls(
     approval_gate: ApprovalGate | None,
     on_checkpoint: Callable[[AgentRun], Awaitable[None]] | None,
     cancellation_token: CancellationToken | None,
+    guard: ProtectedFilesGuard | None = None,
 ) -> bool:
     last_assistant = next(
         (m for m in reversed(run.messages) if m.role == Role.ASSISTANT),
@@ -322,6 +340,7 @@ async def _resume_pending_tool_calls(
         approval_gate=approval_gate,
         on_checkpoint=on_checkpoint,
         cancellation_token=cancellation_token,
+        guard=guard,
     )
 
 
@@ -366,6 +385,8 @@ async def _record_tool_outcome(
             "side_effecting": side_effecting,
             "reused": reused,
             "duration_ms": duration_ms,
+            # Written with the result, so a run cut off here keeps the mark.
+            "outside_text": run.outside_text,
             "result": {
                 "output": result.output,
                 "error": result.error,
@@ -524,6 +545,9 @@ async def _check_approval(
         return None
 
     active_gate = approval_gate
+    if active_gate is None and run.outside_text:
+        # Nobody was set up to ask, so what needs a person is refused.
+        active_gate = _ApprovalGate(mode="auto")
     if active_gate is None:
         tool_mode = getattr(tool, "approval_mode", "inherit")
         if isinstance(tool_mode, str) and tool_mode.strip().lower() in ("prompt", "deny"):
@@ -531,11 +555,12 @@ async def _check_approval(
         else:
             return arguments
 
-    request, decision = await active_gate.evaluate(
-        tool_call.name,
-        arguments,
-        tool=tool,
-    )
+    with judging_after(run.outside_text):
+        request, decision = await active_gate.evaluate(
+            tool_call.name,
+            arguments,
+            tool=tool,
+        )
     if request is None or decision is None:
         return arguments
 
@@ -676,6 +701,7 @@ async def _execute_tool_call(
     approval_gate: ApprovalGate | None = None,
     completed_results_by_key: dict[str, ToolResult] | None = None,
     cancellation_token: CancellationToken | None = None,
+    guard: ProtectedFilesGuard | None = None,
 ) -> None:
     """Execute a single tool call, journal before and after, and record the outcome."""
     from agent_forge.tools.base import ToolResult
@@ -764,7 +790,14 @@ async def _execute_tool_call(
             thought_signature=tool_call.thought_signature,
         )
 
-    result = await _execute_with_retry(tool, exec_call, sandbox, run, event_bus, cancellation_token)
+    if guard is not None:
+        guard.before(exec_call.name)
+    # A subagent started by this call takes the mark with it.
+    with judging_after(run.outside_text):
+        result = await _execute_with_retry(
+            tool, exec_call, sandbox, run, event_bus, cancellation_token
+        )
+    note_tool_result(run, tool, sandbox, result)
     if not was_stopped(result):
         result = await _apply_post_tool_hooks(run, exec_call, result, journal)
         result = await maybe_attach_post_edit_diagnostics(
@@ -773,6 +806,10 @@ async def _execute_tool_call(
             dict(tool_call.arguments),
             result,
             sandbox,
+        )
+    if guard is not None:
+        result = await guard.after(
+            tool_call.name, dict(exec_call.arguments), result, ask=not was_stopped(result)
         )
     await _record_tool_outcome(
         run,

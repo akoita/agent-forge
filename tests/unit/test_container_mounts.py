@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import stat
 import subprocess
 import threading
@@ -114,6 +115,46 @@ class TestJudge:
             inodes=(7, 8, 9, 10),
         )
         assert judge(swapped, _BINDS, "/workspace", _HOST).wrong == ("/workspace/.vscode",)
+
+    @pytest.mark.parametrize(
+        ("shown", "inode", "host_known", "wrong", "unknown"),
+        [
+            ("/tmp/made/0/.git", 104, True, False, False),
+            ("/tmp/made/0/.git", 104, False, False, False),
+            ("/home/u/app/api/.git", 555, True, True, False),
+            ("/home/u/app/api/.git", 555, False, False, True),
+        ],
+    )
+    def test_a_folder_from_outside_shown_inside(
+        self, shown: str, inode: int, host_known: bool, wrong: bool, unknown: bool
+    ) -> None:
+        place = "/workspace/api/.git"
+        source = "/tmp/made/0/.git"
+        binds = [*_BINDS, Bind(source, place, read_only=False, walk=source, foreign=True)]
+        output = _output() if host_known else _output(inodes=(7, 8, 9, 10))
+        output += f"M 14 1 8:1 {shown} {place} rw - ext4 /dev/sda1 rw\nS 4 41ed 2049 {inode}\n"
+        verdict = judge(output, binds, "/workspace", {**_HOST, place: Identity(_DIR, 2049, 104)})
+        assert (place in verdict.wrong, place in verdict.unknown_inside) == (wrong, unknown)
+
+    def test_a_source_that_became_a_link_is_wrong(self, tmp_path: Path) -> None:
+        elsewhere, made = tmp_path / "elsewhere", tmp_path / "made"
+        elsewhere.mkdir()
+        made.symlink_to(elsewhere)
+        place = "/workspace/api/.git"
+        bind = Bind(str(made), place, read_only=False, walk=str(made), foreign=True)
+        there = elsewhere.stat()
+        output = _output() + (
+            f"M 14 1 8:1 {elsewhere} {place} rw - ext4 /dev/sda1 rw\n"
+            f"S 4 41ed {there.st_dev} {there.st_ino}\n"
+        )
+        host = {**_HOST, **container_mounts.host_identities([bind])}
+        assert judge(output, [*_BINDS, bind], "/workspace", host).wrong == (place,)
+
+    def test_an_ordinary_bind_inside_is_still_held_to_the_workspace(self) -> None:
+        place = "/workspace/api"
+        binds = [*_BINDS, Bind("/x/api", place, read_only=False, walk="/x/api")]
+        output = _output(inodes=(7, 8, 9, 10)) + f"M 14 1 8:1 /x/api {place} rw - ext4 /d rw\n"
+        assert judge(output, binds, "/workspace", _HOST).wrong == (place,)
 
     def test_inodes_decide_when_every_bind_is_its_own_device(self) -> None:
         # What gVisor shows: one device and the path "/" for each bind.
@@ -369,6 +410,19 @@ def _client_with(container: MagicMock, *, system: str = "Ubuntu 24.04") -> Magic
     client.containers.list.return_value = []
     client.api.base_url = "http+docker://localhost"
     client.info.return_value = {"OperatingSystem": system, "NCPU": 8}
+    answer = container.exec_run.return_value
+
+    def _with_user_database(*_args: object, **_kwargs: object) -> MagicMock:
+        """Add the generated user database, mounted as requested, to the printed table."""
+        printed = answer.output[0].decode()
+        if not printed.startswith("M "):
+            return answer
+        mounts = client.containers.run.call_args.kwargs["mounts"]
+        (source,) = [m["Source"] for m in mounts if m["Target"] == "/etc/passwd"]
+        line = f"M 99 1 8:1 {os.path.realpath(source)} /etc/passwd ro - ext4 d ro\n"
+        return MagicMock(exit_code=0, output=((line + printed).encode(), b""))
+
+    container.exec_run.side_effect = _with_user_database
     return client
 
 
@@ -411,6 +465,24 @@ class TestDockerStart:
         container.stop.assert_called_once()
         assert sandbox._container is None
         assert live_workspaces.live_paths(None) == []
+
+    @pytest.mark.asyncio
+    async def test_a_user_database_that_is_not_the_one_written_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        repo = tmp_path.resolve()
+        container = _container_answering("")
+        client = _client_with(container)
+        other = "M 9 1 8:1 /elsewhere /etc/passwd ro - ext4 d ro\n"
+        container.exec_run.side_effect = None
+        container.exec_run.return_value = MagicMock(
+            exit_code=0, output=(_table_for(repo, other).encode(), b"")
+        )
+        with patch("agent_forge.sandbox.docker.docker") as mock_docker:
+            mock_docker.from_env.return_value = client
+            with pytest.raises(MountsRefusedError, match="/etc/passwd"):
+                await DockerSandbox().start(str(repo))
+        container.stop.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_the_probe_and_the_keep_alive_avoid_what_the_project_wrote(
@@ -557,8 +629,8 @@ class TestDockerStart:
             release.wait(timeout=10)
             return MagicMock(output=(b"", b""))
 
-        container.exec_run.side_effect = slow_probe
         client = _client_with(container)
+        container.exec_run.side_effect = slow_probe
         with patch("agent_forge.sandbox.docker.docker") as mock_docker:
             mock_docker.from_env.return_value = client
             sandbox = DockerSandbox()

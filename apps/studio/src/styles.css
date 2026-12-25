@@ -3818,6 +3818,12 @@ code.processes-main {
   line-height: 1.45;
 }
 
+.turn-receipt-held-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 .turn-receipt-protected ul {
   margin: 4px 0;
   padding-left: 18px;
@@ -7214,12 +7220,29 @@ a.super-btn {
   background: var(--bg-root);
 }
 
+/* File content reads as code, and leaves room for the answers below it. */
+.held-content {
+  max-height: 32vh;
+}
+
+.held-content dt,
+.approval-fields.held-content .is-long dd {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.held-content dt {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
 .approval-why-quiet {
   color: var(--text-muted);
 }
 
 .approval-details summary {
   cursor: pointer;
+  font-size: var(--font-size-sm);
   width: fit-content;
 }
 
