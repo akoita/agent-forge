@@ -15,7 +15,7 @@ Text from outside the project, such as a web page or a tool's answer, can carry 
 3. **Once set, a request that sends something out goes to a person:** a push, a pull request, a change in a connected service, or a wider sandbox network. No access level, remembered answer or `auto` mode allows it. With nobody to ask, it is refused.
 4. **Everything else is judged as before.** Deletes inside the project are covered by checkpoints.
 5. **No model judges the content.** The mark depends only on where text came from.
-6. **The mark goes between a chat and its threads.** A thread that a marked run starts or messages is marked, and so is one continued from it. A chat that reads a marked thread through the thread tools is marked. A running thread counts as marked when it can reach hosts, through the network setting or hosts the user allowed.
+6. **The mark goes between a chat and its threads.** A thread that a marked run starts or messages is marked, and so is one continued from it. A thread that a swarm starts after a marked member, such as a fix or a checking thread, is marked. A chat that reads a marked thread through the thread tools is marked. A running thread counts as marked when it can reach hosts, through the network setting or hosts the user allowed.
 
 ## Consequences
 
@@ -23,5 +23,4 @@ Text from outside the project, such as a web page or a tool's answer, can carry 
 - The Super-Agent's landing rules read the same mark. More things set it now, so landing asks in more cases, including in the turn that read the text.
 - It covers requests, not traffic. While a network is already open, any program can use it.
 - A push is recognised in a command line, not inside a script's own code.
-- A thread that a swarm starts from its members' reports does not carry their mark yet.
 - Remembered answers for web and MCP tools are unchanged.

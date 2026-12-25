@@ -41,6 +41,12 @@ def thread_read_outside(ticket: Ticket, store: SessionStore | None) -> bool:
     return False
 
 
+def carried_from(tickets: Iterable[Ticket], store: SessionStore) -> dict[str, bool]:
+    """Metadata that marks a thread built on what *tickets* reported."""
+    marked = any(thread_read_outside(ticket, store) for ticket in tickets)
+    return {METADATA_KEY: True} if marked else {}
+
+
 def report_read_outside(
     report: str,
     ledger: TicketLedger,
