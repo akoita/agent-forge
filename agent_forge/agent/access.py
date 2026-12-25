@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from agent_forge.agent.approvals import (
+    UNREADABLE_COMMAND_CATEGORY,
     ApprovalGate,
     ApprovalRequest,
     asks_after_outside_text,
@@ -108,7 +109,10 @@ def can_remember(category: str) -> bool:
 
 
 def _already_allowed(request: ApprovalRequest, categories: set[str], patterns: list[str]) -> bool:
-    if request.category in categories:
+    # No earlier answer covers a command nobody can read.
+    if UNREADABLE_COMMAND_CATEGORY in request.categories:
+        return False
+    if request.categories <= categories:
         return True
     command = shell_command(request)
     return bool(command) and any(command_matches_pattern(command, item) for item in patterns)
@@ -124,7 +128,7 @@ def _asking_first(
         return confirm
 
     async def _confirm(request: ApprovalRequest) -> bool:
-        if always_ask(request.category):
+        if any(map(always_ask, request.categories)):
             return (await ask(request)).approved
         return await confirm(request)
 
@@ -179,10 +183,14 @@ def access_gate(
         )
 
     async def _confirm(request: ApprovalRequest) -> bool:
-        grant = decide_by_level(level(), request.category, work_dir, reversible=reversible)
-        if grant is not None:
+        # A call that does several things runs only when the level allows each.
+        grants = [
+            decide_by_level(level(), category, work_dir, reversible=reversible)
+            for category in (request.category, *request.also_categories)
+        ]
+        if grants[0] is not None and all(grants):
             if on_grant is not None:
-                on_grant(request, grant)
+                on_grant(request, grants[0])
             note_allowed_without_asking()
             return True
         if _already_allowed(request, categories, patterns):
@@ -217,7 +225,7 @@ def _after_outside_text(
     """Once outside text was read, no level and no earlier answer sends data out."""
 
     async def _judge(request: ApprovalRequest) -> bool:
-        if outside_text_was_read() and asks_after_outside_text(request.category):
+        if outside_text_was_read() and any(map(asks_after_outside_text, request.categories)):
             return (await ask(request)).approved
         return await confirm(request)
 
