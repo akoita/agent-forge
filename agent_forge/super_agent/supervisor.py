@@ -9,6 +9,7 @@ edits files, and never answers another thread's approval (RFC-006).
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -181,7 +182,7 @@ class _ThreadTool(Tool):
         self._always_ask = always_ask
         # Asked on every call: the answer changes when a turn reads outside text.
         self._confirm_landing = confirm_landing or (lambda: False)
-        #: Whether an output holds the words of a thread that read outside text.
+        #: Whether a call's text holds the words of a thread that read outside text.
         self.holds_outside_text: Callable[[str], bool] = lambda _output: False
 
     @property
@@ -227,12 +228,20 @@ class _ThreadTool(Tool):
 
     async def execute(self, arguments: dict[str, Any], sandbox: Sandbox) -> ToolResult:  # noqa: ARG002
         """Run the action and turn thread errors into tool errors."""
+        output, error = "", None
         try:
             output = await self._action(arguments)
         except (ThreadError, CheckoutGitError) as exc:
-            return ToolResult(output="", error=str(exc), exit_code=1)
-        marked = await asyncio.to_thread(self.holds_outside_text, output)
-        return ToolResult(output=output, metadata={METADATA_KEY: True} if marked else {})
+            error = str(exc)
+        # A result or error need not name its thread, so the arguments are read too.
+        report = "\n".join([output, error or "", json.dumps(arguments, default=str)])
+        marked = await asyncio.to_thread(self.holds_outside_text, report)
+        return ToolResult(
+            output=output,
+            error=error,
+            exit_code=0 if error is None else 1,
+            metadata={METADATA_KEY: True} if marked else {},
+        )
 
 
 def _str_arg(arguments: dict[str, Any], key: str) -> str:
@@ -1305,6 +1314,7 @@ def _mark_thread_reports(registry: ToolRegistry, service: ThreadService, workspa
             service.ledger(workspace),
             SessionStore(),
             network=service.network(workspace),
+            online=service.online_threads(),
         )
 
     for definition in registry.list_definitions():

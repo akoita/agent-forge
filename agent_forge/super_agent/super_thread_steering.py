@@ -306,6 +306,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
         metadata: dict[str, Any] = {
             "retry_of": ticket.ticket_id,
             **carried_check(ticket.metadata),
+            **self._carried_mark(ticket),
         }
         if cut_off:
             instructions = f"{ticket.goal}\n\n{self._continue_note(ticket)}"

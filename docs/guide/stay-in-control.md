@@ -37,7 +37,7 @@ What this does not cover:
 - A push started from inside a script's own code is not seen as one.
 - Sites and MCP tools you already allowed keep working without a new question, and they can also send text out.
 - While the internet is already open, a program the agent runs can still use it.
-- A swarm proposed in such a chat does not pass this to the threads you start from its card.
+- A thread that a swarm starts from its members' reports does not carry their mark yet.
 
 ## Answer a request
 

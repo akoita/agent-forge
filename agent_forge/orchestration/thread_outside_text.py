@@ -8,7 +8,7 @@ from agent_forge.observability import get_logger
 from agent_forge.outside_text import METADATA_KEY, has_outside_text
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Collection, Iterable
 
     from agent_forge.agent.session import SessionStore
     from agent_forge.orchestration.super_agent import Ticket, TicketLedger, TicketState
@@ -42,15 +42,21 @@ def thread_read_outside(ticket: Ticket, store: SessionStore | None) -> bool:
 
 
 def report_read_outside(
-    report: str, ledger: TicketLedger, store: SessionStore, *, network: str
+    report: str,
+    ledger: TicketLedger,
+    store: SessionStore,
+    *,
+    network: str,
+    online: Collection[str] = (),
 ) -> bool:
     """Whether *report*, the output of a thread tool, can hold a marked thread's words.
 
-    A thread still running has saved no mark yet, so with a network it counts.
+    A thread still running has saved no mark yet, so it counts when it can reach
+    hosts: with *network* on for the folder, or as one of the *online* threads.
     """
     for ticket in _named(report, ledger):
         running: TicketState | str = ticket.state
-        if network != "off" and str(running) in _RUNNING:
+        if str(running) in _RUNNING and (network != "off" or ticket.ticket_id in online):
             return True
         if thread_read_outside(ticket, store):
             return True
