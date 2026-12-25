@@ -23,11 +23,13 @@ import docker
 from docker.errors import APIError, ImageNotFound, NotFound
 from docker.types import Mount
 
+from agent_forge.host_programs import sandbox_can_write
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
 from agent_forge.sandbox import container_mounts, live_workspaces
 from agent_forge.sandbox.backend_mixins import LiveRecordMixin, SessionDelegateMixin
 from agent_forge.sandbox.base import (
+    CACHE_TEMP_DIR,
     GVISOR_RUNTIME,
     ExecResult,
     Sandbox,
@@ -333,6 +335,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             msg = "Sandbox is already running"
             raise RuntimeError(msg)
 
+        sandbox_can_write(repo_path)
         refuse_disk_that_ignores_case(repo_path)
         cfg = config or SandboxConfig()
         self._config = cfg
@@ -1262,6 +1265,11 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             else (cfg.network_enabled and cfg.writable_cache_mounts)
         )
         apply_sandbox_cache_env(environment, use_cache=effective_cache)
+        if effective_cache:
+            # /tmp is small and its files cannot be run. Build tools compile into the
+            # temporary folder and run the result, so it sits next to the caches,
+            # where both already hold.
+            environment.setdefault("TMPDIR", CACHE_TEMP_DIR)
         if self._egress_proxy is not None and self._egress_proxy.bound_port is not None:
             environment.update(build_proxy_env_vars(self._egress_proxy.proxy_url))
         return environment
@@ -1280,6 +1288,9 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         }
         if mount_cache_tmpfs and net_enabled and cfg.writable_cache_mounts:
             tmpfs["/cache"] = self._tmpfs_options(size="1g", executable=True)
+            # TMPDIR must exist before the first command, and nothing can create a
+            # folder in a tmpfs before the container starts.
+            tmpfs[CACHE_TEMP_DIR] = self._tmpfs_options(size="1g", executable=True)
         return tmpfs
 
     def _tmpfs_options(self, *, size: str, executable: bool) -> str:

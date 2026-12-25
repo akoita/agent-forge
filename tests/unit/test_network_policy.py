@@ -212,7 +212,7 @@ class TestBackends:
         (tmp_path / "requirements.txt").write_text("requests\n", encoding="utf-8")
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             for mode, expected in (("registries", "registries"), ("open", "open")):
                 sandbox = BwrapSandbox()
@@ -233,7 +233,7 @@ class TestBackends:
     async def test_bwrap_legacy_network_becomes_proxied_open(self, tmp_path: Path) -> None:
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             sandbox = BwrapSandbox()
             await sandbox.start(str(tmp_path), SandboxConfig(backend="bwrap", network_enabled=True))

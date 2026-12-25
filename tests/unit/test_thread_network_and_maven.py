@@ -197,7 +197,7 @@ async def test_bwrap_offers_only_the_maven_artifact_cache_read_only(
     monkeypatch.setattr("pathlib.Path.home", classmethod(lambda _cls: fake_home))
     with (
         patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-        patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+        patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
     ):
         sandbox = BwrapSandbox()
         await sandbox.start(str(repo), SandboxConfig(backend="bwrap", network_mode="off"))

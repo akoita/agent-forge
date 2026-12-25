@@ -51,6 +51,26 @@ agent-forge merged
 
 [What counts](review-and-undo.md#see-what-you-kept) is the same as in Studio.
 
+To see what a month cost and how often threads asked you for something:
+
+```bash
+agent-forge factory-report
+```
+
+[What each number means](review-and-undo.md#see-what-a-month-cost).
+
+## Check a release against its plan
+
+Before a release, you can write down what will show that it did its job, in a [Release record](../features/software-factory.md). After the release, let Agent Forge read those signals on the published package:
+
+```bash
+agent-forge release-review docs/product/release-0.26.0.md --gather --write
+```
+
+Expected result: one line per signal with `Meets`, `Misses`, `Not enough evidence` or `Pending`, then a proposal: keep, adjust, roll back, or wait. You decide, and write the decision in the record.
+
+If a command must download from a site that is not a package registry, add `--allow-host` with that site's name. [How signals are written and judged](../features/release-review.md).
+
 ## Let it finish a task alone
 
 `run` does one task on a copy, then runs your check. Your files do not change until you apply the result.
@@ -64,7 +84,7 @@ agent-forge run --repo . \
 
 In the summary, **Verification** says `verified` when the check passed. The last line gives the `git apply` command that puts the change in your files.
 
-An agent can also pass by weakening a test. To rule that out, add `--protect-path tests` with the name of your tests folder. If the agent changes a file there, **Verification** says `check_tampered` and lists it. When the task really needs new tests, add `--allow-check-changes` and review the listed files yourself. Agent Forge can also tell you which edited tests fail in their original version ([more](../features/check-integrity.md)).
+An agent can also pass by weakening a test. To rule that out, add `--protect-path tests` with the name of your tests folder. If the agent changes a file there, **Verification** says `check_tampered` and lists it. When the task really needs new tests, add `--allow-check-changes` and review the listed files yourself. Agent Forge can also tell you which edited tests fail in their original version. It lists apart, as `cannot judge`, the ones that only fail because the change moved or removed the code they use ([more](../features/check-integrity.md)). A row **Look before you trust** lists new files that carry a name your check command uses, for you to open before you trust the result.
 
 Use the check that fits your project, such as `npm test`. To use `run` in a script or CI, see [headless automation](../features/headless-automation.md).
 
@@ -104,7 +124,7 @@ This writes `out/run.json.intoto.jsonl` next to the report. Anyone with your pub
 agent-forge verify-evidence out/run.json.intoto.jsonl --key ~/.agent-forge/evidence.pub
 ```
 
-It prints `VERIFIED` when the signature and the patch match. To sign every run, or to check in CI without Python, see [signed run evidence](../features/signed-evidence.md).
+It prints `VERIFIED` when the signature and the patch match. To add your signed approval and link the report with its spec, see [evidence chain](../features/evidence-chain.md). To sign every run, or to check in CI without Python, see [signed run evidence](../features/signed-evidence.md).
 
 ## Take work from GitHub issues
 

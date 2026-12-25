@@ -37,11 +37,17 @@ def is_session_grantable(category: str) -> bool:
         CONNECTION_CHANGE_CATEGORY,
         LANDING_CATEGORY,
         PROTECTED_WRITE_CATEGORY,
+        UNREADABLE_INPUT_CATEGORY,
     )
 
-    if category in (PROTECTED_WRITE_CATEGORY, LANDING_CATEGORY, CONNECTION_CHANGE_CATEGORY):
+    if category in (
+        PROTECTED_WRITE_CATEGORY,
+        LANDING_CATEGORY,
+        CONNECTION_CHANGE_CATEGORY,
+        UNREADABLE_INPUT_CATEGORY,
+    ):
         # Each write to hooks or editor settings, each landing, and each change in a
-        # connected service needs its own answer.
+        # connected service needs its own answer, and so does input nobody can read.
         return False
     return category == network_category("registries") or not category.startswith(_CATEGORY_PREFIX)
 

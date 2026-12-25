@@ -146,5 +146,5 @@ python scripts/gen_evidence_vectors.py   # regenerate the shared test vectors
 
 - A signature proves who signed the report, not that the agent and the check ran as it says. Sign on a machine you trust to run them.
 - A valid signature on a failed check is valid evidence of a failure. Require a passed check where that matters.
-- Approvals and the frozen spec are not linked yet ([#851](https://github.com/akoita/agent-forge/issues/851)).
+- To link a report with its spec, approvals and records, build an [evidence chain](evidence-chain.md).
 - Studio and the hosted service do not sign yet.

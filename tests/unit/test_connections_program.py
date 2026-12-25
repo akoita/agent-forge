@@ -136,3 +136,16 @@ def test_the_cli_connects_one_and_changes_its_reads(tracker: Path, repo: Path) -
         check_allowed_changes(["tracker:run"])
     missing = _cli("add", "x", "--program", "no-such-tool-here", "--yes")
     assert "no program called" in missing.output
+
+
+async def test_a_program_inside_a_project_opened_since_is_not_started(
+    tracker: Path, repo: Path
+) -> None:
+    from agent_forge import host_programs
+
+    read = (await _attached(tracker, repo)).get("cli__tracker__read")
+    host_programs.sandbox_can_write(tracker.parent.parent)
+
+    result = await read.execute({"args": ["issue", "list"]}, None)  # type: ignore[arg-type]
+
+    assert "found only inside the project" in str(result.error)

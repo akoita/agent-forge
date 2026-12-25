@@ -54,7 +54,7 @@ class TestKillAfterTimeout:
 
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
             patch(
                 "agent_forge.sandbox.bwrap.asyncio.create_subprocess_exec",
                 new_callable=AsyncMock,

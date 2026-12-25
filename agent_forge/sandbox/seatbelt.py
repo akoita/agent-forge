@@ -39,6 +39,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from agent_forge.host_programs import sandbox_can_write, sandbox_path
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
 from agent_forge.sandbox import live_workspaces
@@ -146,6 +147,7 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sa
         if self._state == SandboxState.RUNNING:
             msg = "Sandbox is already running"
             raise RuntimeError(msg)
+        sandbox_can_write(repo_path)
         if platform.system() != "Darwin" or not Path(SANDBOX_EXEC).exists():
             msg = "The Seatbelt sandbox needs macOS with /usr/bin/sandbox-exec."
             raise SandboxStartupError(msg)
@@ -394,7 +396,7 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sa
     def _env(self) -> dict[str, str]:
         assert self._temp_dir is not None  # noqa: S101
         env = {
-            "PATH": os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin"),
+            "PATH": sandbox_path("/usr/bin:/bin:/usr/sbin:/sbin"),
             "HOME": self._temp_dir,
             "TMPDIR": self._temp_dir,
             "XDG_CACHE_HOME": f"{self._temp_dir}/.cache",

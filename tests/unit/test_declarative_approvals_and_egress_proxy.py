@@ -539,7 +539,7 @@ class TestProxyConfigCliDockerBwrapAndVerification:
 
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             bs = BwrapSandbox()
             with pytest.raises(SandboxStartupError, match="localhost"):

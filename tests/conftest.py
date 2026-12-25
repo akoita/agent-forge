@@ -13,6 +13,8 @@ from agent_forge.llm.base import LLMResponse, TokenUsage
 from agent_forge.tools import create_default_registry
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from agent_forge.llm.base import LLMProvider
     from agent_forge.tools.base import ToolRegistry
 
@@ -139,3 +141,13 @@ def _docker_mounts_accepted(
 @pytest.fixture
 def real_mount_check() -> None:
     """Keep the Docker sandbox's mount check in this test."""
+
+
+@pytest.fixture(autouse=True)
+def _no_recorded_project_folders() -> Iterator[None]:
+    """Each test starts with no folder recorded as writable by a sandbox, and its own PATH."""
+    from agent_forge import host_programs
+
+    host_programs.forget_writable_folders()
+    yield
+    host_programs.forget_writable_folders()

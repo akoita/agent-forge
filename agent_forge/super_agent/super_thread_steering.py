@@ -22,6 +22,7 @@ from agent_forge.orchestration.super_agent_kept import kept_work, usable_kept_wo
 from agent_forge.orchestration.super_agent_store import (
     close_settled_inbox_items,
 )
+from agent_forge.orchestration.super_spec import carried_spec
 from agent_forge.super_agent.cut_threads import (
     CUT_OFF_KEY,
     PARTIAL_COMMIT_KEY,
@@ -307,6 +308,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
             model=model if provider else None,
             source="retry",
             metadata=metadata,
+            spec=carried_spec(self._load(root), ticket),
         )
         self._retried.add(ticket.ticket_id)
         self._rt(ticket.ticket_id).add(
@@ -346,6 +348,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
             scope=list(ticket.scope_globs),
             source="follow_up",
             metadata=start,
+            spec=carried_spec(self._load(root), ticket),
         )
         self._rt(ticket.ticket_id).add("state", f"Continued in thread {follow['id']}")
         return {**follow, "outcome": "new_thread", "continues": ticket.ticket_id}

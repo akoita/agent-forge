@@ -185,6 +185,22 @@ body,
   font-size: var(--font-size-xs);
 }
 
+.git-card-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: var(--font-size-xs);
+}
+
+.git-card-facts dt {
+  color: var(--text-muted);
+}
+
+.git-card-facts dd {
+  margin: 0;
+}
+
 .git-card-merged time {
   flex: none;
   width: 84px;
@@ -6767,6 +6783,51 @@ button.swarm-lane-title:focus-visible {
 
 .folder-skipped {
   color: var(--text-muted);
+}
+
+/* The approved spec a thread is held to (#971). */
+.thread-spec {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.thread-spec-line {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.thread-spec-line > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.thread-spec strong,
+.thread-spec code {
+  color: var(--text-main);
+}
+
+.thread-spec code {
+  font-size: 12px;
+}
+
+.thread-spec-warn {
+  color: var(--warning-text, var(--text-main));
+}
+
+.thread-spec-hand > summary {
+  cursor: pointer;
+}
+
+.thread-spec-hand ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
 }
 
 /* A problem the worker reported, such as a check it could not run (#733). */

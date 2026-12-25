@@ -14,10 +14,11 @@ from __future__ import annotations
 import functools
 import os
 import re
-import shutil
 import subprocess
 from dataclasses import dataclass
 from typing import Final
+
+from agent_forge.host_programs import find_program, program_path
 
 PIDS_LIMIT: Final = 256
 """Process cap per command, matching the Docker backend's ``pids_limit``."""
@@ -59,7 +60,7 @@ def parse_memory(value: str) -> int:
 
 @functools.cache
 def _systemd_scope_works() -> bool:
-    systemd_run = shutil.which("systemd-run")
+    systemd_run = find_program("systemd-run")
     if systemd_run is None:
         return False
     try:
@@ -82,7 +83,7 @@ def _systemd_run_expands_environment() -> bool:
     in its command line by default, so the sandbox command would change before
     bash sees it (#947). Versions without the option never expand.
     """
-    systemd_run = shutil.which("systemd-run")
+    systemd_run = find_program("systemd-run")
     if systemd_run is None:
         return False
     try:
@@ -144,7 +145,7 @@ def limit_prefix(*, cpu_limit: float, memory_limit: str) -> list[str]:
     """Argv prefix that starts a command under this sandbox's limits."""
     memory = parse_memory(memory_limit)
     if _systemd_scope_works():
-        systemd_run = shutil.which("systemd-run") or "systemd-run"
+        systemd_run = program_path("systemd-run")
         quota = max(1, round(cpu_limit * 100))
         return [
             systemd_run,
@@ -163,7 +164,7 @@ def limit_prefix(*, cpu_limit: float, memory_limit: str) -> list[str]:
             f"CPUQuota={quota}%",
             "--",
         ]
-    prlimit = shutil.which("prlimit")
+    prlimit = find_program("prlimit")
     if prlimit is None:
         return []
     args = [prlimit, "--core=0", f"--data={memory}"]

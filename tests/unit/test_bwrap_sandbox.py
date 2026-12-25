@@ -20,7 +20,7 @@ class TestBwrapSandboxLifecycle:
     async def test_start_requires_linux(self) -> None:
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Darwin"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             sandbox = BwrapSandbox()
             with pytest.raises(SandboxStartupError, match="only available on Linux"):
@@ -30,7 +30,7 @@ class TestBwrapSandboxLifecycle:
     async def test_start_requires_bwrap_binary(self) -> None:
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value=None),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value=None),
         ):
             sandbox = BwrapSandbox()
             with pytest.raises(SandboxStartupError, match="requires the 'bwrap' executable"):
@@ -41,7 +41,7 @@ class TestBwrapSandboxLifecycle:
         """There the read-only mounts do not hold, so nothing may run."""
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
             patch("agent_forge.host_git.disk_ignores_case", return_value=True),
         ):
             sandbox = BwrapSandbox()
@@ -55,7 +55,7 @@ class TestBwrapSandboxLifecycle:
     async def test_start_sets_running_state(self) -> None:
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             sandbox = BwrapSandbox()
             await sandbox.start("/tmp/repo")
@@ -66,7 +66,7 @@ class TestBwrapSandboxLifecycle:
     async def test_stop_sets_stopped_state(self) -> None:
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             sandbox = BwrapSandbox()
             await sandbox.start("/tmp/repo")
@@ -84,7 +84,7 @@ class TestBwrapSandboxExec:
 
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
             patch(
                 "agent_forge.sandbox.bwrap.asyncio.create_subprocess_exec",
                 new_callable=AsyncMock,
@@ -122,7 +122,7 @@ class TestBwrapSandboxExec:
 
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
             patch(
                 "agent_forge.sandbox.bwrap.asyncio.create_subprocess_exec",
                 new_callable=AsyncMock,
@@ -162,7 +162,7 @@ class TestBwrapSandboxExec:
 
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
             patch(
                 "agent_forge.sandbox.bwrap.asyncio.create_subprocess_exec",
                 new_callable=AsyncMock,
@@ -193,7 +193,7 @@ class TestBwrapSandboxExec:
 
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
             patch(
                 "agent_forge.sandbox.bwrap.asyncio.create_subprocess_exec",
                 new_callable=AsyncMock,
@@ -211,7 +211,7 @@ class TestBwrapSandboxExec:
     async def test_read_file_not_found(self, tmp_path: Path) -> None:
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             sandbox = BwrapSandbox()
             await sandbox.start(str(tmp_path))

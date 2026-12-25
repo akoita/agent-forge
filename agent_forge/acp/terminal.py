@@ -15,6 +15,8 @@ import subprocess
 import termios
 from pathlib import Path
 
+from agent_forge.host_programs import sandbox_path
+
 _ALLOWED_SHELLS: tuple[str, ...] = ("/bin/bash", "/bin/sh", "/usr/bin/zsh", "/bin/zsh")
 _SAFE_ENV_KEYS: tuple[str, ...] = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL")
 _SECRET_SUFFIXES: tuple[str, ...] = ("_API_KEY", "_SECRET", "_TOKEN", "_PASSWORD")
@@ -33,7 +35,8 @@ def build_sanitized_terminal_env(cwd: Path) -> dict[str, str]:
     """Construct a minimal environment stripping API keys and ACP transport tokens."""
     env: dict[str, str] = {"TERM": "xterm-256color", "PWD": str(cwd)}
     for key in _SAFE_ENV_KEYS:
-        val = os.environ.get(key)
+        # The user's own shell: it keeps the project's tools on PATH.
+        val = sandbox_path() if key == "PATH" else os.environ.get(key)
         if val and not any(key.endswith(suffix) for suffix in _SECRET_SUFFIXES):
             env[key] = val
     return env

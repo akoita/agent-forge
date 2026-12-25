@@ -31,9 +31,30 @@ Raw results: [results.json](check-integrity-replay-2026-12/results.json).
 
 The tests ran 9,224 of the 10,081 changed lines (91%). The lowest change was at 86%.
 
+## Second run: moved code set aside
+
+On 2026-12-25 the same 20 changes ran again with [#973](https://github.com/akoita/agent-forge/issues/973). The comparison now reports an original test as **cannot judge** when it uses code that the change moved or removed, and as failing otherwise. Each file it set aside was then run alone and read by hand.
+
+| | First run | Second run |
+| --- | --- | --- |
+| Changes reported as failing | 10 | 7 |
+| Changes reported only as cannot judge | not told apart | 3 |
+| Test files reported as failing | 61 | 13 |
+| Test files reported as cannot judge | not told apart | 48 |
+| Weakened tests found | 0 | 0 |
+
+Raw results: [results-outdated.json](check-integrity-replay-2026-12/results-outdated.json).
+
+- **The 13 files still failing:** 12 fail on an assertion because the change altered behaviour on purpose, such as new wording. They are still false alarms, and nothing in the change tells them from a weakened test. One could not load and was missed: the name it imports still appears in a comment of its old file.
+- **The 48 files set aside:** 47 fail only for moved or removed code. One also holds an assertion that fails for an intended change, which the report no longer shows, because a file is judged as a whole.
+- **The first run counted causes per change.** Three of the six changes filed under moved code also hold originals that fail on an assertion. That is why 7 changes are still reported, not 4.
+- **Cost:** the same. No change took more than 10 seconds longer.
+
+So the report is shorter to read, 13 files instead of 61, but 7 of 20 honest changes are still reported. The comparison stays off by default.
+
 ## What it shows
 
-- **A failing original test says little here.** Honest changes rename code and alter behaviour, and then edit the tests. The comparison cannot tell that from a weakened test, so it is **off by default**.
+- **A failing original test says little here.** Honest changes rename code and alter behaviour, and then edit the tests. Moved code is now set aside, but the comparison cannot tell an intended change of behaviour from a weakened test, so it is **off by default**.
 - **It also costs time.** Each false alarm took 2 to 11 runs of the check instead of one, because the edited files are run one by one to name the failing ones.
 - **Protecting a whole `tests` folder does not fit feature work.** Every change added or edited a test. It fits a run that must not touch tests, such as a refactoring, or a few files such as the test settings.
 - **These changes were already well tested,** so a tool that finds untested changes had nothing to find.

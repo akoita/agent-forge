@@ -290,3 +290,10 @@ def test_out_of_date_bundled_image_offers_the_build() -> None:
     assert info.title == "The sandbox image is out of date"
     assert info.image == "agent-forge-sandbox:go"
     assert info.actions[0] == "build_image"
+
+
+def test_strip_cli_advice_keeps_a_message_that_only_quotes_a_command() -> None:
+    message = "Could not install the tools: git ls-remote --tags --refs failed: exit code 128"
+
+    assert strip_cli_advice(message) == message
+    assert describe_error(message).detail == message

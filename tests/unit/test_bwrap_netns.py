@@ -45,7 +45,7 @@ def test_holder_argv_isolates_and_binds_only_needed_devices(
 
 
 def test_nsenter_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(bwrap_netns.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(bwrap_netns, "find_program", lambda name: f"/bin/{name}")
     assert nsenter_path() == "/bin/nsenter"
 
 

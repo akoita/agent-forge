@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_forge import config as _config_mod
+from agent_forge.host_programs import program_path
 
 CREDENTIALS_FILENAME = "credentials.json"
 _SERVICE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -313,8 +314,8 @@ def github_cli_token() -> str:
         RuntimeError: The GitHub CLI is missing or not signed in.
     """
     try:
-        proc = subprocess.run(
-            ["gh", "auth", "token", "--hostname", "github.com"],  # noqa: S607
+        proc = subprocess.run(  # noqa: S603
+            [program_path("gh"), "auth", "token", "--hostname", "github.com"],
             capture_output=True,
             text=True,
             timeout=10,
