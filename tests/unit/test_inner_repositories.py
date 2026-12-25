@@ -159,16 +159,32 @@ def _raw_git(*args: object, **kwargs: object) -> bytes:
     return run_git(*args, **kwargs)  # type: ignore[arg-type]
 
 
-def test_too_many_repositories_stop_with_a_message(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", ["MAX_INNER_REPOSITORIES", "MAX_INNER_FILES", "MAX_INNER_BYTES"])
+async def test_too_much_inside_fails_the_check_but_not_a_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str
 ) -> None:
-    monkeypatch.setattr(inner_repositories, "MAX_INNER_REPOSITORIES", 1)
+    monkeypatch.setattr(inner_repositories, limit, 1)
     repo = _repo(tmp_path / "repo", {"app.txt": "one\n"})
     with VerificationWorkspace(str(repo), "true") as workspace:
+        _write(workspace.workspace, {"app.txt": "two\n"})
         _repo(workspace.workspace / "one", {"x": "x\n"})
         _repo(workspace.workspace / "two", {"x": "x\n"})
-        with pytest.raises(ValueError, match=r"more than 1 git repositories.*`one`, `two`"):
-            workspace.capture_patch()
+        saved = workspace.capture_patch()
+        result = await workspace.verify(
+            SandboxConfig(), None, sandbox_factory=lambda _: _LooksAtFiles("app.txt", [])
+        )
+
+    assert "+two" in saved
+    assert "one/x" not in saved
+    assert not result.passed
+    assert "in `one`, `two`, that are too large to record" in result.stderr
+
+
+def test_a_folder_name_cannot_add_markdown() -> None:
+    note = inner_repositories.left_out_note(["a` [x](https://e.example) `b\nc"])
+    assert "`a' [x](https://e.example) 'b?c`" in note
+    assert note.count("`") == 2
 
 
 @pytest.mark.asyncio

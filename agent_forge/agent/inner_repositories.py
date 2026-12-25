@@ -8,6 +8,7 @@ with it as its repository.
 
 from __future__ import annotations
 
+import contextlib
 import os
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -17,7 +18,24 @@ if TYPE_CHECKING:
 MAX_INNER_REPOSITORIES: Final = 200
 """Most repositories whose files are recorded in one change."""
 
+MAX_INNER_FILES: Final = 10_000
+MAX_INNER_BYTES: Final = 50 * 1024 * 1024
+"""Most files and bytes of such repositories in one change."""
+
 _MAX_NAMED: Final = 5
+
+
+class InnerRepositoriesTooLargeError(ValueError):
+    """The repositories inside the workspace hold more than one change can record."""
+
+    def __init__(self, folders: list[str]) -> None:
+        """Name *folders* and say what to do."""
+        super().__init__(
+            f"The work holds git repositories inside the project, in {name_folders(folders)}, "
+            f"that are too large to record: more than {MAX_INNER_REPOSITORIES} repositories, "
+            f"{MAX_INNER_FILES} files or {MAX_INNER_BYTES // 1024**2} MB. Delete what the change "
+            "does not need, or add it to the project's ignore file."
+        )
 
 
 class RunGit(Protocol):
@@ -70,50 +88,57 @@ def stage_inner_files(
         empty_index: A path where no file exists, so that every file is listed.
 
     Raises:
-        ValueError: Git refused a file, or there are too many repositories.
+        InnerRepositoriesTooLargeError: They hold too much. Nothing was staged.
+        ValueError: Git refused a file.
     """
     waiting = list(folders)
+    paths: list[str] = []
     done = 0
     while waiting:
         if done + len(waiting) > MAX_INNER_REPOSITORIES:
-            msg = (
-                f"The work holds more than {MAX_INNER_REPOSITORIES} git repositories inside the "
-                f"project, for example in {name_folders(folders)}. Their files cannot all be "
-                "recorded. Delete the ones the change does not need."
-            )
-            raise ValueError(msg)
+            raise InnerRepositoriesTooLargeError(folders)
         folder = waiting.pop()
         done += 1
         files, deeper = _untracked(
             run_git, recorder, work_tree / folder, {"GIT_INDEX_FILE": str(empty_index)}
         )
         waiting += [f"{folder}/{name}" for name in deeper]
-        _stage(run_git, recorder, work_tree, [f"{folder}/{name}" for name in files])
+        paths += [f"{folder}/{name}" for name in files]
+    kept = _not_ignored(run_git, recorder, work_tree, paths)
+    if len(kept) > MAX_INNER_FILES or _total_bytes(work_tree, kept) > MAX_INNER_BYTES:
+        raise InnerRepositoriesTooLargeError(folders)
+    _stage(run_git, recorder, work_tree, kept)
 
 
-def _stage(run_git: RunGit, recorder: Path, work_tree: Path, paths: list[str]) -> None:
+def _total_bytes(work_tree: Path, paths: list[str]) -> int:
+    total = 0
+    for path in paths:
+        # A file deleted since it was listed counts for nothing.
+        with contextlib.suppress(OSError):
+            total += os.lstat(work_tree / path).st_size
+    return total
+
+
+def _not_ignored(run_git: RunGit, recorder: Path, work_tree: Path, paths: list[str]) -> list[str]:
+    """*paths* without those the project's own ignore files leave out."""
     if not paths:
-        return
+        return []
     options = ("--git-dir", str(recorder / ".git"), "--work-tree", str(work_tree))
-    # The project's own ignore files count too. Exit code 1 means it ignores none.
+    # Exit code 1 means that it ignores none.
     ignored = set(
         run_git(
             recorder, *options, "check-ignore", "-z", "--stdin", patch=_joined(paths), ok=(0, 1)
         ).split(b"\0")
     )
-    kept = [path for path in paths if os.fsencode(path) not in ignored]
-    # A path behind a link is refused, so nothing outside the workspace is read.
+    return [path for path in paths if os.fsencode(path) not in ignored]
+
+
+def _stage(run_git: RunGit, recorder: Path, work_tree: Path, paths: list[str]) -> None:
+    options = ("--git-dir", str(recorder / ".git"), "--work-tree", str(work_tree))
+    # A path behind a link is refused.
     # --remove: a file deleted since it was listed is no error.
-    run_git(
-        recorder,
-        *options,
-        "update-index",
-        "--add",
-        "--remove",
-        "-z",
-        "--stdin",
-        patch=_joined(kept),
-    )
+    add = ("update-index", "--add", "--remove", "-z", "--stdin")
+    run_git(recorder, *options, *add, patch=_joined(paths))
 
 
 def _joined(paths: list[str]) -> bytes:
@@ -122,9 +147,9 @@ def _joined(paths: list[str]) -> bytes:
 
 def name_folders(folders: list[str]) -> str:
     """*folders* for a message: the first few names, and how many are left."""
-    # An agent may have chosen the names.
+    # An agent may have chosen the names, and the message can end up in Markdown.
     shown = [
-        "".join(ch if ch.isprintable() else "?" for ch in name)[:120]
+        "".join(ch if ch.isprintable() else "?" for ch in name).replace("`", "'")[:120]
         for name in folders[:_MAX_NAMED]
     ]
     more = f" and {len(folders) - _MAX_NAMED} more" if len(folders) > _MAX_NAMED else ""

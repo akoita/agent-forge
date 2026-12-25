@@ -42,6 +42,7 @@ from agent_forge.agent.frozen_spec import (
     write_frozen_files,
 )
 from agent_forge.agent.inner_repositories import (
+    InnerRepositoriesTooLargeError,
     inner_repositories,
     left_out_note,
     stage_inner_files,
@@ -54,6 +55,7 @@ from agent_forge.agent.original_tests import (
 )
 from agent_forge.agent.removed_code import RemovedCode, removed_code_in
 from agent_forge.host_git import isolated_git_env, safe_git_argv
+from agent_forge.observability import get_logger
 from agent_forge.sandbox.devcontainer import describe_skipped_setup
 from agent_forge.sandbox.factory import create_sandbox
 
@@ -62,6 +64,8 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
+
+logger = get_logger("agent")
 
 # Tool and test caches excluded from a captured patch when untracked.
 _UNTRACKED_CACHE_PATTERNS = (
@@ -426,14 +430,17 @@ class VerificationWorkspace:
             self._temporary.cleanup()
 
     def _capture_patch(self) -> bytes:
-        return self._capture_change()[0]
+        return self._capture_change(partial=True)[0]
 
-    def _capture_change(self) -> tuple[bytes, dict[str, str]]:
+    def _capture_change(self, *, partial: bool = False) -> tuple[bytes, dict[str, str]]:
         """Return the candidate's patch and the git status letter of each path in it.
 
         The files of a repository made inside the candidate are part of the patch.
         In the person's own folder such a repository may be there on purpose, so it
         is left out and the result names it.
+
+        With *partial*, repositories that are too large are left out as well: the
+        agent may still delete them. Otherwise they are an error.
         """
         git_dir = str(self._verifier / ".git")
         # Untracked caches that running tests leave behind are never part of
@@ -461,7 +468,12 @@ class VerificationWorkspace:
         try:
             if inner and not self._in_place:
                 empty_index = self._verifier.parent / "empty-index"
-                stage_inner_files(_git, self._verifier, self.workspace, inner, empty_index)
+                try:
+                    stage_inner_files(_git, self._verifier, self.workspace, inner, empty_index)
+                except InnerRepositoriesTooLargeError as exc:
+                    if not partial:
+                        raise
+                    logger.warning("checkpoint_without_inner_repositories", detail=str(exc))
             patch = _git(
                 self._verifier,
                 "diff",
@@ -493,7 +505,7 @@ class VerificationWorkspace:
             _git(self._verifier, "read-tree", self.base_revision)
 
     def capture_patch(self) -> str:
-        """Capture the candidate workspace diff against the pinned base revision."""
+        """Capture the diff against the pinned base revision, while the work may go on."""
         return self._capture_patch().decode(errors="surrogateescape")
 
     def _write_extra_verifier_files(self, checkout: Path) -> None:
