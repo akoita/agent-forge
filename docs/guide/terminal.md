@@ -51,6 +51,14 @@ agent-forge merged
 
 [What counts](review-and-undo.md#see-what-you-kept) is the same as in Studio.
 
+To see what a month cost and how often threads asked you for something:
+
+```bash
+agent-forge factory-report
+```
+
+[What each number means](review-and-undo.md#see-what-a-month-cost).
+
 ## Let it finish a task alone
 
 `run` does one task on a copy, then runs your check. Your files do not change until you apply the result.
@@ -104,7 +112,7 @@ This writes `out/run.json.intoto.jsonl` next to the report. Anyone with your pub
 agent-forge verify-evidence out/run.json.intoto.jsonl --key ~/.agent-forge/evidence.pub
 ```
 
-It prints `VERIFIED` when the signature and the patch match. To sign every run, or to check in CI without Python, see [signed run evidence](../features/signed-evidence.md).
+It prints `VERIFIED` when the signature and the patch match. To add your signed approval and link the report with its spec, see [evidence chain](../features/evidence-chain.md). To sign every run, or to check in CI without Python, see [signed run evidence](../features/signed-evidence.md).
 
 ## Take work from GitHub issues
 

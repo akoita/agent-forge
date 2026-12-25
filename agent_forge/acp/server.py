@@ -10,7 +10,7 @@ import uuid
 from contextlib import redirect_stdout
 from dataclasses import replace
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from agent_forge.acp.model_check import CHECK_MODEL_METHOD, ModelCheckCache, check_model
 from agent_forge.acp.protocol import (
@@ -39,6 +39,7 @@ from agent_forge.acp.protocol import (
     map_run_state_to_stop_reason,
     map_stream_event_to_acp_updates,
 )
+from agent_forge.acp.server_approvals import SharedApprovalsMixin
 from agent_forge.acp.server_conversations import (
     ARCHIVE_METHOD,
     DELETE_METHOD,
@@ -46,8 +47,15 @@ from agent_forge.acp.server_conversations import (
     ConversationsMixin,
 )
 from agent_forge.acp.server_naming import SessionNamingMixin
+from agent_forge.acp.server_people import PeopleMixin
 from agent_forge.acp.server_session_tools import SessionToolsMixin
 from agent_forge.acp.server_sessions import SessionLifecycleMixin
+from agent_forge.acp.server_shared import (
+    BUSY_ERROR,
+    NOT_DRIVER_ERROR,
+    TAKE_OVER_METHOD,
+    SharedSessionsMixin,
+)
 from agent_forge.acp.server_state import (
     ALLOW_PATTERN_OPTION,
     STOPPED_BY_USER,
@@ -128,6 +136,7 @@ from agent_forge.orchestration.event_stream import (
     sanitize_event_data,
 )
 from agent_forge.orchestration.events import Event, EventBus, EventType
+from agent_forge.orchestration.session_hub import SessionHub
 from agent_forge.sandbox.base import changed_protected_paths, snapshot_protected_paths
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
 from agent_forge.super_agent.super_swarms import SwarmService
@@ -157,6 +166,32 @@ if TYPE_CHECKING:
 #: Report a session's sandbox network, or turn it off (RFC-008).
 NETWORK_METHOD = "_agentforge/network"
 
+#: What an invited person's role must allow for each method (RFC-018). A method
+#: that is not listed needs ``admin``, so a new method starts closed to guests.
+_METHOD_ACTIONS: dict[str, str] = {
+    "initialize": "view",
+    "authenticate": "view",
+    "session/load": "view",
+    "session/list": "view",
+    CHECK_MODEL_METHOD: "drive",  # it spends the owner's provider key
+    LIST_METHOD: "view",
+    DIFF_METHOD: "view",
+    STAGED_METHOD: "view",
+    ATTRIBUTION_METHOD: "view",
+    RECEIPTS_METHOD: "view",
+    PLAN_GET_METHOD: "view",
+    "session/cancel": "stop",
+    "session/prompt": "drive",
+    TAKE_OVER_METHOD: "drive",
+    REWIND_METHOD: "drive",
+    ACCEPT_METHOD: "drive",
+    REJECT_METHOD: "drive",
+    CLEAR_ATTRIBUTION_METHOD: "drive",
+    RENAME_METHOD: "drive",
+    PLAN_EDIT_METHOD: "drive",
+    PLAN_COMMENT_METHOD: "drive",
+}
+
 logger = get_logger("acp")
 
 __all__ = [
@@ -171,8 +206,18 @@ __all__ = [
 ]
 
 
-class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, SessionNamingMixin):
+class ACPServer(
+    SharedSessionsMixin,
+    SharedApprovalsMixin,
+    PeopleMixin,
+    SessionLifecycleMixin,
+    SessionToolsMixin,
+    ConversationsMixin,
+    SessionNamingMixin,
+):
     """JSON-RPC 2.0 ACP agent server bridged to Agent Forge runs and approvals."""
+
+    _method_actions: ClassVar[dict[str, str]] = _METHOD_ACTIONS
 
     def __init__(
         self,
@@ -209,7 +254,11 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         self._auth_methods = [dict(item) for item in (auth_methods or [])]
         self._enable_client_fs_read = enable_client_fs_read
         self._run_executor = run_executor or self._default_run_executor
-        self._sessions: dict[str, ACPSession] = {}
+        # A private hub serves one connection; the Studio bridge shares one (RFC-018).
+        self._hub = SessionHub()
+        self._owns_hub = True
+        self._connection_id = uuid.uuid4().hex
+        self._sessions: dict[str, ACPSession] = self._hub.states
         self._model_checks = ModelCheckCache()
         self._checkpoints = SessionCheckpoints(
             lambda payload: self._send_json(payload), enabled=checkpoints_enabled
@@ -507,7 +556,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
 
         provider = session.provider or self._default_session_provider()
         model = session.model or self._default_session_model()
-        approval_mode = session.acting_approval_mode or self._approval_mode
+        approval_mode = self._turn_mode(session)
         execution_mode = session.execution_mode or cfg.agent.execution_mode
         built: AgentConfig = build_agent_config(
             cfg,
@@ -582,6 +631,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             # What the access level allowed without asking during this turn.
             meta["autoGrants"] = list(session.auto_grants)
             session.auto_grants.clear()
+        self._report_approvals(session, meta)
         protected = changed_protected_paths(
             session.protected_snapshot, snapshot_protected_paths(session.work_dir)
         )
@@ -632,15 +682,6 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         )
         return receipt if receipt["tool_calls"] else None
 
-    async def _send_json(self, message: dict[str, Any]) -> None:
-        writer = self._writer
-        if writer is None:
-            return
-        encoded = (json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8")
-        async with self._write_lock:
-            writer.write(encoded)
-            await writer.drain()
-
     async def _request_client(
         self,
         method: str,
@@ -649,18 +690,23 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         session: ACPSession,
         timeout: float,
     ) -> dict[str, Any]:
+        if self._writer is None:
+            # The connection that would answer is gone: refuse now, not after the timeout.
+            return {"outcome": {"outcome": "cancelled"}}
         self._next_outbound_id += 1
         req_id = self._next_outbound_id
         loop = asyncio.get_running_loop()
         future: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._pending_client_requests[req_id] = future
         session.pending_permission_ids.add(req_id)
+        session.pending_answers.add(future)
         try:
             await self._send_json(make_request(req_id, method, params))
             return await asyncio.wait_for(future, timeout=timeout)
         finally:
             self._pending_client_requests.pop(req_id, None)
             session.pending_permission_ids.discard(req_id)
+            session.pending_answers.discard(future)
 
     def _resolve_client_response(self, msg: dict[str, Any]) -> None:
         raw_id = msg.get("id")
@@ -686,17 +732,16 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         info = params.get("clientInfo")
         self._client_info = dict(info) if isinstance(info, dict) else {}
         version = _clamp_protocol_version(params.get("protocolVersion"))
-        await self._send_json(
-            make_response(
-                req_id,
-                {
-                    "protocolVersion": version,
-                    "agentCapabilities": build_agent_capabilities(),
-                    "agentInfo": dict(AGENT_INFO),
-                    "authMethods": [dict(item) for item in self._auth_methods],
-                },
-            )
-        )
+        result: dict[str, Any] = {
+            "protocolVersion": version,
+            "agentCapabilities": build_agent_capabilities(),
+            "agentInfo": dict(AGENT_INFO),
+            "authMethods": [dict(item) for item in self._auth_methods],
+        }
+        if not self._allows("admin"):
+            # An invited person's client learns who it acts for, so it can adapt.
+            result["_meta"] = {"agentForge": {"person": self._identity()}}
+        await self._send_json(make_response(req_id, result))
 
     async def _handle_authenticate(
         self,
@@ -718,7 +763,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         await self._send_json(make_response(req_id, {}))
 
     def _make_permission_gate(self, session: ACPSession) -> ApprovalGate:
-        mode = session.acting_approval_mode or self._approval_mode
+        mode = self._turn_mode(session)
         # Read now: an answer that comes late still counts for the role that asked.
         allowed = session.acting_categories
         patterns = (
@@ -751,10 +796,10 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                 "_meta": {"agentForge": {"policy": policy}},
             }
             try:
-                resp = await self._request_client(
-                    "session/request_permission",
+                resp = await self._ask_people(
                     params,
                     session=session,
+                    request=request,
                     timeout=self._permission_timeout_seconds,
                 )
             except (TimeoutError, asyncio.CancelledError):
@@ -767,13 +812,14 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
 
         return access_gate(
             _ask,
-            level=lambda: session.permission_level,
+            level=lambda: self._turn_level(session),
             work_dir=session.work_dir,
             reversible=self._checkpoints.store_for(session.work_dir) is not None,
             categories=allowed,
             patterns=patterns,
             mode=mode,
             read_only=session.read_only,
+            always_ask=self._needs_two,
             on_grant=_granted,
             on_remember=lambda: self._persist_acp_session(session),
         )
@@ -970,6 +1016,10 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         stripped = prompt_text.strip()
         if stripped != "/super" and not stripped.startswith("/super "):
             return False
+        if not self._allows("admin"):
+            await self._send_agent_text(session.session_id, "Only the owner can use /super here.")
+            await self._send_json(make_response(req_id, {"stopReason": "end_turn"}))
+            return True
         arg_text = stripped[len("/super") :].strip()
         parts = arg_text.split(None, 1)
         verb = parts[0].lower() if parts else "status"
@@ -1021,7 +1071,9 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         # Saved before the run, so a turn cut by a crash or kill comes back with its
         # prompt and finished steps instead of vanishing (#464, #901).
         begin_turn(session.dev_session, prompt_text, role=session.acting_role)
+        await self._announce_turn_start(session, prompt_text)
         await self._save_starting_turn(session, prompt_text)
+        turn_end: dict[str, Any] = {"state": "ended", "stopReason": "end_turn"}
         try:
             await self._checkpoints.before_turn(
                 session.session_id, session.work_dir, session.turn_number, prompt_text
@@ -1080,19 +1132,12 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                 run.id,
                 end_meta.get("agentForge", {}).get("receipt"),
             )
-            await self._send_json(
-                make_response(
-                    req_id,
-                    {
-                        "stopReason": map_run_state_to_stop_reason(run.state),
-                        "_meta": {
-                            "runId": run.id,
-                            "runState": run.state.value,
-                            **end_meta,
-                        },
-                    },
-                )
-            )
+            result = {
+                "stopReason": map_run_state_to_stop_reason(run.state),
+                "_meta": {"runId": run.id, "runState": run.state.value, **end_meta},
+            }
+            turn_end.update(result)
+            await self._send_json(make_response(req_id, result))
         except Exception as exc:
             info = describe_error(str(exc), error_type=type(exc).__name__)
             if info.code == "unknown":
@@ -1110,6 +1155,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                 logger.debug("acp_prompt_failed_traceback", exc_info=exc)
             session.dev_session.metadata["last_outcome"] = "failed"
             keep_turn_error(session.dev_session, info.to_meta(), turns_before=turns_before)
+            turn_end.update(stopReason="refusal", _meta={"agentForge": {"error": info.to_meta()}})
             # The session list shows the failure; saving must not hide the error reply.
             with contextlib.suppress(Exception):
                 self._persist_acp_session(session)
@@ -1133,6 +1179,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             session.turn_images = []
             session.turn_dry_run = False
             session.turn_role = ""
+            await self._announce_turn(session.session_id, turn_end)
 
     async def _handle_session_prompt(
         self,
@@ -1146,9 +1193,24 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                 make_error(req_id, JSONRPC_INVALID_PARAMS, f"Unknown sessionId: {session_id!r}")
             )
             return
+        if not await self._may_prompt(session_id):
+            await self._send_json(
+                make_error(
+                    req_id,
+                    JSONRPC_INVALID_REQUEST,
+                    "Someone else is driving this session. Take over to send a message.",
+                    data={"agentForge": {"error": {"code": NOT_DRIVER_ERROR}}},
+                )
+            )
+            return
         if session.active_run_task is not None and not session.active_run_task.done():
             await self._send_json(
-                make_error(req_id, JSONRPC_INVALID_REQUEST, "Session already has an active turn")
+                make_error(
+                    req_id,
+                    JSONRPC_INVALID_REQUEST,
+                    "Session already has an active turn",
+                    data={"agentForge": {"error": {"code": BUSY_ERROR}}},
+                )
             )
             return
         try:
@@ -1169,7 +1231,11 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         except ValueError as exc:
             await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
             return
+        if role == SUPERVISOR_ROLE and await self._refused("", req_id):
+            # A Super-Agent turn starts background threads: the owner's to run.
+            return
         session.turn_images = images
+        session.turn_person = getattr(self._answerer(), "id", "")
         session.turn_role = role
         meta = params.get("_meta")
         agent_meta = meta.get("agentForge") if isinstance(meta, dict) else None
@@ -1209,12 +1275,17 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
 
     async def _dispatch_message(self, msg: dict[str, Any]) -> None:
         if "method" not in msg:
-            self._resolve_client_response(msg)
+            self._resolve_client_response(self._checked_answer(msg))
             return
         method = str(msg.get("method", ""))
         req_id = msg.get("id")
         raw_params = msg.get("params")
         params = raw_params if isinstance(raw_params, dict) else {}
+        if await self._refused(method, req_id) or await self._outside_guest_reach(req_id, params):
+            return
+        if method == "session/load" and not self._allows("admin"):
+            # Only the owner chooses the folder and the tools a session uses.
+            params = {k: v for k, v in params.items() if k not in ("cwd", "mcpServers")}
 
         handlers: dict[str, Callable[[int | str | None, dict[str, Any]], Awaitable[None]]] = {
             "initialize": self._handle_initialize,
@@ -1238,6 +1309,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             RENAME_METHOD: self._handle_session_rename,
             FORK_METHOD: self._handle_session_fork,
             MERGE_METHOD: self._handle_session_merge,
+            TAKE_OVER_METHOD: self._handle_take_over,
             RECEIPTS_METHOD: self._handle_session_receipts,
             ARCHIVE_METHOD: self._handle_session_archive,
             DELETE_METHOD: self._handle_session_delete,
@@ -1265,18 +1337,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         return sum(task is not None and not task.done() for task in tasks)
 
     async def _shutdown_sessions(self) -> None:
-        active_tasks: list[asyncio.Task[None]] = []
-        for session in self._sessions.values():
-            if session.cancellation_token is not None:
-                session.cancellation_token.cancel("ACP server shutting down")
-            for req_id in list(session.pending_permission_ids):
-                fut = self._pending_client_requests.get(req_id)
-                if fut is not None and not fut.done():
-                    fut.set_result({"outcome": {"outcome": "cancelled"}})
-            if session.active_run_task is not None and not session.active_run_task.done():
-                active_tasks.append(session.active_run_task)
-        if active_tasks:
-            await asyncio.gather(*active_tasks, return_exceptions=True)
+        await self._leave_sessions()
         await self._titler.close()
         if self._owns_sandbox_pool:
             await self._sandbox_pool.close_all()

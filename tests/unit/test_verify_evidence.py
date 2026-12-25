@@ -16,7 +16,10 @@ pytest.importorskip("cryptography")
 from agent_forge.cli import main
 from agent_forge.evidence.check import (
     VERIFIER_ENV,
+    ChainRequest,
     CheckRequest,
+    check_chain_in_python,
+    check_chain_with_binary,
     check_evidence,
     check_in_python,
     check_with_binary,
@@ -68,6 +71,54 @@ def test_python_and_go_verifiers_agree(case: dict[str, Any], forge_verify: str) 
         assert go.result[key] == python.result[key], key
     assert sorted(go.result["keyids"]) == sorted(python.result["keyids"])
     assert go.result["subjects"] == python.result["subjects"]
+
+
+CHAIN_CASES: list[dict[str, Any]] = json.loads((VECTORS / "chain_vectors.json").read_text())[
+    "cases"
+]
+
+
+@pytest.mark.parametrize("case", CHAIN_CASES, ids=lambda c: c["name"])
+def test_python_and_go_chain_verifiers_agree(case: dict[str, Any], forge_verify: str) -> None:
+    request = ChainRequest(
+        folder=VECTORS / case["folder"],
+        keys=[VECTORS / key for key in case["keys"]],
+        approver_keys=[VECTORS / key for key in case["approver_keys"]],
+        require_approval=case["require_approval"],
+    )
+    python = check_chain_in_python(request)
+    go = check_chain_with_binary(forge_verify, request)
+    assert go.exit_code == python.exit_code
+    assert (go.result["reason"], go.result["link"]) == (
+        case["expected_reason"],
+        case["expected_link"],
+    )
+    for key in ("verified", "reason", "link", "schema_version", "subjects"):
+        assert go.result[key] == python.result[key], key
+    assert sorted(go.result["keyids"]) == sorted(python.result["keyids"])
+    assert [(x["name"], x["kind"]) for x in go.result["links"]] == [
+        (x["name"], x["kind"]) for x in python.result["links"]
+    ]
+
+
+def test_chain_cli_uses_the_binary_when_configured(
+    forge_verify: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(VERIFIER_ENV, forge_verify)
+    args = [
+        "evidence",
+        "verify-chain",
+        str(VECTORS / "chains" / "complete"),
+        "--key",
+        str(VECTORS / "keys" / "ed25519.pub"),
+        "--approver-key",
+        str(VECTORS / "keys" / "approver.pub"),
+    ]
+    result = CliRunner().invoke(main, args)
+    assert result.exit_code == 0, result.output
+    assert "(verifier: forge-verify)" in result.output
+    result = CliRunner().invoke(main, [*args, "--builtin"])
+    assert "(verifier: python)" in result.output
 
 
 def test_binary_is_used_when_configured(forge_verify: str, monkeypatch: pytest.MonkeyPatch) -> None:

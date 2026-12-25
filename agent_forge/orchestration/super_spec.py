@@ -19,6 +19,7 @@ from agent_forge.agent.frozen_spec import (
     SpecOutcome,
     describe_spec,
     edited_files,
+    load_frozen_spec,
     new_outcome,
     run_spec_checks,
     target_in,
@@ -203,12 +204,95 @@ def record_spec_result(
 ) -> None:
     """Keep on the ticket how its change did against the spec."""
     if result.spec is not None:
-        _record(ledger, ticket_id, results=result.spec.checks, pending=result.spec.pending)
+        _record(
+            ledger,
+            ticket_id,
+            results=result.spec.checks,
+            pending=result.spec.pending,
+            by_hand=result.spec.by_hand,
+        )
 
 
 def _record(ledger: TicketLedger, ticket_id: str, **fields: Any) -> None:
     own = ledger.get_ticket(ticket_id).metadata[SPEC_KEY]
     ledger.update_ticket_metadata(ticket_id, {SPEC_KEY: {**own, **fields}})
+
+
+_CHANGING_KINDS = frozenset({"implement", "fix", "test"})
+
+
+def read_thread_spec(root: Path, spec_file: str, digest: str, kind: str) -> FrozenSpec | None:
+    """Read the approved spec a new thread of *kind* in *root* is held to.
+
+    ``None`` when *spec_file* is empty. *digest* is the one the person approved,
+    or empty to trust the one in the file.
+
+    Raises:
+        SpecError: The file is outside *root*, is not an approved spec, differs
+            from its digest, or the thread changes nothing a spec could judge.
+    """
+    if not spec_file.strip():
+        if digest.strip():
+            msg = "A spec digest was given without a spec file."
+            raise SpecError(msg)
+        return None
+    if kind not in _CHANGING_KINDS:
+        msg = f"A {kind} thread changes nothing, so no spec can judge it."
+        raise SpecError(msg)
+    base = root.resolve()
+    path = (base / spec_file.strip()).resolve()
+    if not path.is_relative_to(base):
+        msg = f"The spec {spec_file.strip()} is outside the folder."
+        raise SpecError(msg)
+    return load_frozen_spec(path, base, expected_digest=digest.strip() or None)
+
+
+def carried_spec(ledger: TicketLedger, ticket: Ticket) -> FrozenSpec | None:
+    """Return the approved spec *ticket* was held to, for work that continues it."""
+    try:
+        held = ticket_spec(ledger, ticket)
+    except SpecError:
+        return None
+    return held.spec if held is not None else None
+
+
+def ticket_view(ticket: Ticket) -> dict[str, Any] | None:
+    """Return how one ticket stands against its spec, for an interface to draw.
+
+    ``None`` without a spec. ``checked`` is false until the spec's checks ran.
+    """
+    own = ticket.metadata.get(SPEC_KEY)
+    if not isinstance(own, dict):
+        return None
+    results = own.get("results")
+    ran = [item for item in results or [] if isinstance(item, dict)]
+    return {
+        "title": str(own.get("title") or ""),
+        "digest": str(own.get("digest") or ""),
+        "checked": results is not None,
+        "passed": [str(item["id"]) for item in ran if item.get("exit_code") == 0],
+        "failed": [str(item["id"]) for item in ran if item.get("exit_code") != 0],
+        "pending": [str(item) for item in own.get("pending") or []],
+        "edited": [str(item) for item in own.get("edited") or []],
+        "by_hand": [
+            {"id": str(item.get("id") or ""), "requirement": str(item.get("requirement") or "")}
+            for item in own.get("by_hand") or []
+        ],
+    }
+
+
+def spec_line(view: dict[str, Any]) -> str:
+    """Return :func:`ticket_view` data as one line of words, for a list or a chat."""
+    text = f"held to the approved spec {view['title']} ({view['digest'][:12]})"
+    if view["checked"]:
+        ran = len(view["passed"]) + len(view["failed"])
+        text += f": {len(view['passed'])} of {ran} checks passed"
+        text += f"; failed: {', '.join(view['failed'])}" if view["failed"] else ""
+    if view["edited"]:
+        text += f"; edits to frozen files were ignored: {', '.join(view['edited'])}"
+    if view["by_hand"]:
+        text += f"; to check by hand: {', '.join(item['id'] for item in view['by_hand'])}"
+    return text
 
 
 def spec_text(ledger: TicketLedger, ticket: Ticket) -> str:
@@ -304,16 +388,20 @@ __all__ = [
     "TicketSpec",
     "assign_input_spec",
     "assign_spec",
+    "carried_spec",
     "explain_empty_patch",
     "input_spec",
     "judge",
     "planned_checks",
+    "read_thread_spec",
     "record_spec_result",
     "report_spec",
     "require_same_spec",
     "settle_worktree",
+    "spec_line",
     "spec_text",
     "ticket_spec",
+    "ticket_view",
     "whole_spec",
     "with_spec",
     "work_to_spec",

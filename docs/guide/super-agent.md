@@ -98,6 +98,22 @@ A thread that changes one of them cannot land, even when its check passes. If yo
 
 Most new features add tests, so name single files rather than your whole tests folder. [More about protected files](../features/check-integrity.md).
 
+## Hold a thread to a spec you approved
+
+A spec is a page that says what a change must do and which checks prove it. You approve it before the work starts. Name its file when you hand over the work:
+
+```text
+Fix the cart total against docs/specs/cart-total.md
+```
+
+The thread's card then says **Held to the spec you approved**, with the spec's title and the start of its digest. Compare that digest with the one you approved. When the thread finishes, the same line says how many checks passed and which failed.
+
+- **The worker edited a frozen check file:** your approved version was used, and the edit is not in the change. The card names the file.
+- **Checks are left to you:** no command decides them. Open the list on the card and do them before you merge.
+- **The thread did not start:** the spec is not approved, or it changed since. The Super-Agent tells you which, with both digests.
+
+To be sure nobody changed the spec, give the digest you approved in your message: "against docs/specs/cart-total.md, digest 9948a79b8e0f...". [How to write and approve a spec](../features/change-specs.md).
+
 ## When the check fails
 
 Choose **Open** on the thread and read **Check output**. Then pick one:
@@ -127,9 +143,17 @@ When several people share a project, tell Agent Forge who you are, with the name
 person = "your-github-login"
 ```
 
-**Needs you**, above the threads, then lists **Yours** first: decisions assigned to you, and those nobody owns. **Everyone** shows the rest, each marked with who it waits on.
+**Needs you**, above the threads, then lists **Yours** first: decisions assigned to you, and those nobody owns. **Team** shows the rest, each marked with who it waits on.
 
-Work from a GitHub issue waits on the issue's assignees. A risk-lane rule can name owners too, such as a database team for migrations. In the terminal, `agent-forge super inbox` shows the same list; add `--everyone` for all of it.
+Work from a GitHub issue waits on the issue's assignees. A risk-lane rule can name owners too, such as a database team for migrations. In the terminal, `agent-forge super inbox` shows the same list; add `--team` for all of it.
+
+### Share the queue with a team
+
+People you [invite to Studio](projects-and-chats.md#invite-someone-to-a-chat) see the same **Needs you**. Studio knows each of them from their sign-in, so they need no `person` setting.
+
+- **Assign an item:** select **Assign** on its card, type the names separated by commas, and save. An empty box gives it back to anyone. The names you type replace the ones from the issue or the risk lane. Hover the **for ...** label to see who assigned it. In the terminal: `agent-forge super assign <item id> ben dee`.
+- **Who can answer:** you, and collaborators. A collaborator invited with `--ceiling review` can answer questions only: approving, or accepting a review, can land work. A viewer reads the queue only. The buttons are off for someone who cannot answer.
+- An answer given by an invited person is recorded with their name.
 
 ## When a thread could not download something
 

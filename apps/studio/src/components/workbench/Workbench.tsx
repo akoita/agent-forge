@@ -192,6 +192,9 @@ export function Workbench() {
               timeline: agent.timeline,
               pendingPermission: agent.pendingPermission,
               pendingPermissionCount: agent.pendingPermissionCount,
+              presence: agent.presence,
+              watching: agent.watching,
+              onTakeOver: () => void agent.takeOver(),
               usage: agent.usage,
               network: agent.network,
               onNetworkOff: () => void agent.turnNetworkOff(),
@@ -280,6 +283,7 @@ export function Workbench() {
             onAnswerHostRequest={client.answerHostRequest ? superAgent.answerHostRequest : undefined}
             inbox={superAgent.inbox}
             onAnswerInbox={client.resolveInboxItem ? (id, decision, done) => void superAgent.resolveInbox(id, decision, done) : undefined}
+            onAssignInbox={client.assignInboxItem ? (id, owners) => void superAgent.assignInbox(id, owners) : undefined}
             onFixInbox={client.fixInboxItem ? (id) => void superAgent.fixInbox(id) : undefined}
             onRetryThread={
               client.retryThread

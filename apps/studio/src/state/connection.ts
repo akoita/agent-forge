@@ -3,13 +3,22 @@ import type { WorkspaceTransport } from "../types/workspace";
 
 /** Read `#token=...` from the address bar once and remove it so it is never kept. */
 export function takeFragmentToken(): string {
+  return takeFragment("token");
+}
+
+/** Read `#invite=...`, the single-use token of an invite link, and remove it. */
+export function takeFragmentInvite(): string {
+  return takeFragment("invite");
+}
+
+function takeFragment(key: string): string {
   if (typeof window === "undefined") {
     return "";
   }
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-  const token = params.get("token")?.trim() ?? "";
+  const token = params.get(key)?.trim() ?? "";
   if (token) {
-    params.delete("token");
+    params.delete(key);
     const rest = params.toString();
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`);
   }
@@ -58,6 +67,15 @@ export function useAutoConnect(
     const token = takeFragmentToken();
     if (token) {
       void connectWithToken(token);
+      return;
+    }
+    const invite = takeFragmentInvite();
+    if (invite && client.redeemInvite) {
+      const redeem = client.redeemInvite.bind(client);
+      void finishConnect(async () => {
+        await redeem(invite);
+        return true;
+      });
       return;
     }
     if (client.resumeSession) {

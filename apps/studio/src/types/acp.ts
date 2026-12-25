@@ -16,6 +16,8 @@ export interface InitializeResult {
   agentCapabilities: Record<string, unknown>;
   agentInfo?: ImplementationInfo | null;
   authMethods?: Array<{ id: string; name: string; description?: string | null }>;
+  /** `person` is set when this connection acts for someone the owner invited. */
+  _meta?: { agentForge?: { person?: { name: string; role: string } } } | null;
 }
 
 export interface SessionInfo {
@@ -115,8 +117,58 @@ export interface SessionNewResult {
 export interface SessionLoadResult {
   modes?: SessionModeState | null;
   configOptions: SessionConfigOption[];
-  _meta?: { cwd?: string; agentForge?: { worktree?: SessionWorktreeInfo | null } };
+  _meta?: {
+    cwd?: string;
+    agentForge?: { worktree?: SessionWorktreeInfo | null; stream?: SessionStream };
+  };
 }
+
+/** Where a session's shared event stream stands when it is opened. */
+export interface SessionStream {
+  epoch: string;
+  seq: number;
+  /** This connection's name in presence notices. */
+  connectionId?: string;
+  /** Another connection's turn is running now. */
+  turnRunning?: boolean;
+}
+
+/** Another connection started a turn of a session this one follows, or it ended. */
+export interface TurnNotice {
+  sessionId: string;
+  state: "started" | "ended";
+  stopReason?: string;
+  _meta?: Record<string, unknown>;
+}
+export const TURN_NOTIFICATION = "_agentforge/session/turn";
+
+/** Who follows a session and who drives it, as the bridge tells every connection. */
+export interface PresenceNotice {
+  sessionId: string;
+  /** `role` is owner, collaborator or viewer, as the bridge knows each sign-in. */
+  participants: { id: string; name: string; driving: boolean; role?: string }[];
+  /** Connection whose messages the session takes; null when that one left. */
+  driver: string | null;
+}
+export const PRESENCE_NOTIFICATION = "_agentforge/session/presence";
+export type ACPPresenceListener = (notice: PresenceNotice) => void;
+
+/** What the open chat shows about the other windows and people in it. */
+export interface SessionPresence {
+  /** Connections in the session besides this one. */
+  others: number;
+  /** This window's messages are taken. */
+  driving: boolean;
+  /** Somebody else drives; false when the seat is free. */
+  taken: boolean;
+  /** The others, as "name (role)", for people the owner invited. */
+  who?: string[];
+  /** This window's own role, when the bridge said it. */
+  role?: string;
+}
+/** What a viewer reads where a message would be typed. */
+export const WATCHING_NOTE = "You are watching. A viewer cannot send messages.";
+export type ACPTurnListener = (notice: TurnNotice) => void;
 
 /** Where a conversation carries on after it moved into a project. */
 export interface SessionMoveResult {
@@ -154,6 +206,7 @@ export interface SessionPromptResult {
       error?: unknown;
       network?: unknown;
       autoGrants?: unknown;
+      approvals?: unknown;
       protectedChanges?: unknown;
       sandbox?: unknown;
     };
@@ -181,6 +234,8 @@ export interface TurnReceipt {
   problems?: { kind: string; detail: string }[];
   /** The model declined a request and the turn moved to the refusal fallback model. */
   modelFallback?: { from: string; to: string };
+  /** Who answered the turn's approvals in a shared chat, and how. */
+  approvals?: { name: string; role: string; decision: string; category: string }[];
 }
 
 /** Whether a plan step's check passed in a turn: it must have run to count. */
@@ -552,7 +607,19 @@ export interface PermissionRequest {
   options: PermissionOption[];
   /** Why the approval gate asked, when the agent says (Agent Forge `_meta`). */
   policy?: PermissionPolicy;
+  /** How many different people must approve; 2 for a category the owner listed. */
+  approvalsNeeded?: number;
 }
+
+/** An approval card needs no answer any more: someone answered, or it ran out. */
+export interface ApprovalSettled {
+  sessionId: string;
+  toolCallId: string;
+  outcome: string;
+  by: { name: string; role: string }[];
+}
+export const APPROVAL_NOTIFICATION = "_agentforge/session/approval";
+export type ACPApprovalListener = (notice: ApprovalSettled) => void;
 
 /** The approval rule an Agent Forge gate evaluated for a request. */
 export interface PermissionPolicy {
@@ -675,6 +742,13 @@ export interface ACPTransport {
   onSessionUpdate(listener: ACPUpdateListener): () => void;
   /** Optional: transports without the usage extension never report. */
   onUsage?(listener: ACPUsageListener): () => void;
+  /** Hear when another connection starts or ends a turn of a followed session. */
+  onTurn?(listener: ACPTurnListener): () => void;
+  /** Hear who follows a session and who drives it. */
+  onPresence?(listener: ACPPresenceListener): () => void;
+  onApprovalSettled?(listener: ACPApprovalListener): () => void;
+  /** Make this connection the session's driver. */
+  takeOver?(sessionId: string): Promise<{ driver: string }>;
   onPermissionRequest(listener: ACPPermissionListener): () => void;
   onConnectionChange(listener: ACPConnectionListener): () => void;
   setReadFileHandler(handler: ACPReadFileHandler | null): void;

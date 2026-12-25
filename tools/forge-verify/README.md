@@ -40,6 +40,16 @@ Keyless verification fetches Sigstore's trusted root through TUF. Pass `--truste
 
 Exit codes: 0 verified, 1 not verified, 2 input or usage error. The checks and reason codes are in the [predicate specification](../../docs/attestations/run-report-v1.md#verifying).
 
+## Check an evidence chain
+
+Give a folder instead of a file to check an [evidence chain](../../docs/features/evidence-chain.md): the run, its spec, approvals and records.
+
+```bash
+forge-verify --key evidence.pub --approver-key dana.pub --require-approval run.json.chain
+```
+
+The result names the link that failed, for example `"reason": "link_changed", "link": "spec"`. The format and the order of checks are in [change-chain-v1.md](../../docs/attestations/change-chain-v1.md).
+
 ## Test
 
 ```bash

@@ -75,6 +75,7 @@ export function StudioApp({
           onOpenFile={(path) => void store.editor.openFile(path)}
           onCheckRemote={tree.checkRemote}
           loadMerged={tree.loadMerged}
+          loadFactory={tree.loadFactory}
           onUpdateBranch={() => void store.superAgent.pull()}
           workspaceRoot={conn.workspaceRoot}
           host={store.project ? host : undefined}

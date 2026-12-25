@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.approvals import LANDING_CATEGORY
+from agent_forge.agent.frozen_spec import SpecError
 from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY
+from agent_forge.orchestration.super_spec import read_thread_spec, spec_line
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
 from agent_forge.super_agent.checkout_git import (
     CheckoutGitError,
@@ -107,6 +109,8 @@ def _thread_line(item: dict[str, Any]) -> str:
         parts.append(f"unchecked ({why})")
     for problem in item.get("problems") or []:
         parts.append(f"worker reported a problem: {problem['detail']}")
+    if item.get("spec"):
+        parts.append(spec_line(item["spec"]))
     if item.get("current_step"):
         parts.append(f"now: {item['current_step']}")
     if item.get("can_recheck"):
@@ -252,9 +256,21 @@ class _Actions:
         scope = args.get("scope")
         kind = _str_arg(args, "kind") or "implement"
         instructions = _str_arg(args, "instructions")
-        check = _str_arg(args, "check_command").strip()
         metadata: dict[str, Any] | None = None
         note = ""
+        try:
+            spec = read_thread_spec(
+                self.workspace, _str_arg(args, "spec_file"), _str_arg(args, "spec_digest"), kind
+            )
+        except SpecError as exc:
+            return f"NOT started: {exc}\nTell the user this in plain words. Do not edit the spec."
+        if spec is not None:
+            note = (
+                f"\nHeld to the approved spec {spec.title} ({spec.digest[:12]}): its checks "
+                "decide the work, and the card shows them. Tell the user the digest."
+            )
+        # A spec's own checks judge the thread, so the model picks no other check.
+        check = "" if spec is not None else _str_arg(args, "check_command").strip()
         # The folder's check command, which the user set, wins over the one the
         # model picked (petstore run 2: "mvn -B test" replaced "mvn -q test").
         folder_check = str(self.service.settings(self.workspace)["effective_verify_command"] or "")
@@ -283,6 +299,7 @@ class _Actions:
             provider=self.provider,
             model=self.model,
             metadata=metadata,
+            spec=spec,
         )
         if item.get("behind"):
             return f"NOT started: {_thread_line(item)}{note}\n{_BEHIND_ADVICE}"
@@ -1024,6 +1041,22 @@ def create_supervisor_registry(
                             "copy when the worker finishes. Pass the test or build command "
                             "the user asked threads to run; the card shows whether it "
                             "passed. Leave it out to use the folder's check setting."
+                        ),
+                    },
+                    "spec_file": {
+                        "type": "string",
+                        "description": (
+                            "Optional path, inside the folder, of a change spec the user "
+                            "approved and named. The thread is then judged by that spec's "
+                            "checks, as approved. Pass it only when the user named the file; "
+                            "never write or change a spec to pass it here."
+                        ),
+                    },
+                    "spec_digest": {
+                        "type": "string",
+                        "description": (
+                            "Optional digest the user gave for spec_file. The thread does "
+                            "not start when the file has another one."
                         ),
                     },
                 },
