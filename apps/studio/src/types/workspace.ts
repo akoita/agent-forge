@@ -443,6 +443,23 @@ export type ThreadStatus =
   | "cancelled";
 
 /** One Super-Agent thread: an isolated worker run, as the threads list shows it. */
+/** An approved change spec a thread is held to, and how the thread did against it. */
+export interface ThreadSpec {
+  title: string;
+  /** The approved digest. */
+  digest: string;
+  /** False until the spec's checks ran. */
+  checked: boolean;
+  /** Ids of the checks that passed, and of those that failed. */
+  passed: string[];
+  failed: string[];
+  pending: string[];
+  /** Frozen check files the worker edited. The approved versions were used. */
+  edited: string[];
+  /** Checks no command decides: a person does them. */
+  by_hand: { id: string; requirement: string }[];
+}
+
 export interface SuperThread {
   id: string;
   title: string;
@@ -463,6 +480,8 @@ export interface SuperThread {
   problems?: { kind: string; detail: string }[];
   /** It stopped without a download it wanted, and the folder's thread network is off. */
   lacked_network?: boolean;
+  /** The approved spec the thread is held to, and how its checks did. */
+  spec?: ThreadSpec | null;
   /** What the worker is doing now, while it runs. */
   current_step: string;
   /** How long that step has run and whether it still moves, in words. */

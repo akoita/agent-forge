@@ -98,6 +98,22 @@ A thread that changes one of them cannot land, even when its check passes. If yo
 
 Most new features add tests, so name single files rather than your whole tests folder. [More about protected files](../features/check-integrity.md).
 
+## Hold a thread to a spec you approved
+
+A spec is a page that says what a change must do and which checks prove it. You approve it before the work starts. Name its file when you hand over the work:
+
+```text
+Fix the cart total against docs/specs/cart-total.md
+```
+
+The thread's card then says **Held to the spec you approved**, with the spec's title and the start of its digest. Compare that digest with the one you approved. When the thread finishes, the same line says how many checks passed and which failed.
+
+- **The worker edited a frozen check file:** your approved version was used, and the edit is not in the change. The card names the file.
+- **Checks are left to you:** no command decides them. Open the list on the card and do them before you merge.
+- **The thread did not start:** the spec is not approved, or it changed since. The Super-Agent tells you which, with both digests.
+
+To be sure nobody changed the spec, give the digest you approved in your message: "against docs/specs/cart-total.md, digest 9948a79b8e0f...". [How to write and approve a spec](../features/change-specs.md).
+
 ## When the check fails
 
 Choose **Open** on the thread and read **Check output**. Then pick one:
