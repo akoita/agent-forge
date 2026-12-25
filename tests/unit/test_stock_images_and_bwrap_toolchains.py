@@ -43,8 +43,8 @@ class TestDockerStockImageCompatibility:
             kwargs = client.containers.run.call_args[1]
             assert kwargs["entrypoint"] == ""
             assert kwargs["command"] == ["/bin/sh", "-c", "while :; do /bin/sleep 3600; done"]
-            assert kwargs["environment"]["HOME"] == "/tmp/home"
-            assert kwargs["environment"]["XDG_CACHE_HOME"] == "/tmp/xdg"
+            assert kwargs["environment"]["HOME"] == "/cache/home"
+            assert kwargs["environment"]["XDG_CACHE_HOME"] == "/cache/xdg"
 
             # First exec fails due to missing bash -> automatically switches to sh
             container.exec_run.side_effect = [

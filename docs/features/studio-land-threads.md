@@ -95,6 +95,8 @@ flowchart TD
 
 Threads also run in a plain folder. Studio keeps a private git copy of the folder under `~/.agent-forge/folder-copies/`, never inside it, and refreshes the copy each time a thread starts. Heavy or generated directories such as `node_modules/`, `.venv/` and `__pycache__/` are not copied. The line at the top of the Super-Agent names what was left out. A folder with more than 20,000 files is too big to copy: make it a git repository instead.
 
+**A folder that holds several repositories.** Studio names them at the top of the Super-Agent. In a Docker or Linux sandbox, a thread and its check see each one as a repository with a single commit: its files as the thread started. `git status`, `git diff` and builds that look for `.git` work. Earlier history, other branches, tags and remotes are missing, so a version number taken from them differs. What a thread commits there is dropped; its changed files are its work. On macOS the threads see these folders without git data. The first 50 repositories get it ([ADR-078](../adr/078-threads-see-repositories-inside-a-folder.md)).
+
 - Bring the work in with **Apply all**, as in a git folder, with the same check and **Undo**. **Merge** and **Open PR** are hidden, because there is no branch or remote.
 - The **Merge into my branch** policy applies finished threads to the folder instead. **Open a pull request** waits for you.
 - **Make it a git repository**, at the top of the Super-Agent, runs `git init` and commits the folder's files, with the heavy directories listed in `.git/info/exclude`. Afterwards Merge and pull requests work. Apply or finish the threads started on the private copy first; they stay with the copy.

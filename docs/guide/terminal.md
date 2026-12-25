@@ -37,6 +37,17 @@ Type your request and press **Enter**. The agent edits the files in this folder.
 | `/help` | See every command |
 | `/exit` | Leave. The chat is saved |
 
+When a command creates editor settings or Git hooks, the chat shows them and asks whether to keep them. If you say no, or do not answer, they stay outside your project:
+
+```bash
+agent-forge held              # list them
+agent-forge held show <id>    # read them
+agent-forge held keep <id>    # put them in the project
+agent-forge held remove <id>  # delete them for good
+```
+
+`agent-forge run` works on a copy and names such files in its summary. With `--approval-mode prompt` it asks as well, and holds them when nobody is at the terminal. With `auto` they stay in the copy and are only listed.
+
 Continue later, here or in Studio:
 
 ```bash
@@ -108,7 +119,7 @@ A spec is a page that says what a change must do and which checks prove it. You 
 agent-forge run --repo . --task "Fix the cart total" --spec cart-total.md
 ```
 
-**Spec** in the summary says how many checks passed. **Check by hand** lists what only you can judge. In a chat, `/check cart-total.md` checks the work so far.
+**Spec** in the summary says how many checks passed. If the agent only edited your check files, the run ends with no change, and the summary names those files. **Check by hand** lists what only you can judge. In a chat, `/check cart-total.md` checks the work so far.
 
 For a bigger change, `agent-forge super run --spec cart-total.md "Fix the cart total and show it on the receipt"` splits the work into tickets. Each one must pass its part of your checks, and all of them run once more on the merged result. [How to write and approve one](../features/change-specs.md).
 

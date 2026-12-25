@@ -217,6 +217,7 @@ def save_run(run: AgentRun, *, base_dir: Path | str | None = None) -> Path:
             else None
         ),
         "context_stats": run.context_stats or None,
+        "outside_text": run.outside_text,
     }
     _atomic_write_text(run_dir / "run.json", json.dumps(run_meta, indent=2) + "\n")
     if run.verification and run.verification.patch:
@@ -283,7 +284,7 @@ def load_run(run_id: str, *, base_dir: Path | str | None = None) -> AgentRun:
     contract_eval = meta.get("contract_evaluation")
     completed_at = datetime.fromisoformat(meta["completed_at"]) if meta["completed_at"] else None
 
-    return AgentRun(
+    run = AgentRun(
         task=meta["task"],
         repo_path=meta["repo_path"],
         config=AgentConfig(**meta["config"]),
@@ -302,3 +303,5 @@ def load_run(run_id: str, *, base_dir: Path | str | None = None) -> AgentRun:
         ),
         context_stats=dict(meta.get("context_stats") or {}),
     )
+    run.outside_text = bool(meta.get("outside_text"))
+    return run

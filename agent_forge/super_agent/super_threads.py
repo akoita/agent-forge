@@ -59,6 +59,7 @@ from agent_forge.orchestration.super_agent_work import (
 )
 from agent_forge.orchestration.super_spec import ticket_view
 from agent_forge.orchestration.team_queue import TeamQueueError, assign, require_may_answer
+from agent_forge.private_text import without_secrets
 from agent_forge.super_agent.checkout_snapshot import keep_snapshot, snapshot_checkout
 from agent_forge.super_agent.ownership import (
     RUNS_ELSEWHERE_DETAIL,
@@ -140,6 +141,7 @@ from agent_forge.token_budget import (
     DEFAULT_THREAD_TOKENS,
 )
 from agent_forge.tools.report_problem import REPORT_PROBLEM_TOOL
+from agent_forge.visible_text import one_line
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -228,6 +230,19 @@ def _runtime_fields(rt: Any, status: str) -> dict[str, Any]:
 
 #: States whose threads hold their token budget: running, or about to run.
 _RESERVING_STATES = frozenset({TicketState.ADMITTED, TicketState.DISPATCHED, TicketState.VERIFYING})
+
+
+def _note_flattened(rt: Any, data: dict[str, Any]) -> None:
+    """Say that folders the work had made repositories were saved as plain files."""
+    # The agent chose these names.
+    names = [one_line(str(name)) for name in data.get("flattened") or []]
+    if names:
+        more = f" and {len(names) - 4} more" if len(names) > 4 else ""
+        rt.add(
+            "state",
+            f"The work made a git repository in {', '.join(names[:4])}{more}. Its files were "
+            "saved as plain files, without that repository's history.",
+        )
 
 
 def _error_card(ticket: Ticket, rt: Any, status: str) -> dict[str, Any] | None:
@@ -803,7 +818,13 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         if notes is None:
             return {}
         skipped = [f"{name}/" for name in notes.skipped_dirs] + notes.skipped_files
-        return {"skipped": skipped[:50], "skipped_count": len(skipped), "too_big": notes.too_big}
+        return {
+            "skipped": skipped[:50],
+            "skipped_count": len(skipped),
+            "repositories": notes.repositories[:50],
+            "repositories_count": len(notes.repositories),
+            "too_big": notes.too_big,
+        }
 
     def folder(self, root: Path, *, fresh: bool = False) -> dict[str, Any]:
         """Whether *root* is a git repo with a GitHub remote, read at most every 15 s."""
@@ -1127,7 +1148,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             raise
         except Exception as exc:  # noqa: BLE001 — shown on the thread, never raised
             _logger.warning("Super-Agent thread %s failed: %s", ticket_id, exc)
-            rt.error = str(exc) or exc.__class__.__name__
+            rt.error = without_secrets(str(exc)) or exc.__class__.__name__
             rt.add("error", rt.error)
             await asyncio.to_thread(self._fail_if_stuck, root, ticket_id, rt.error)
         finally:
@@ -1333,6 +1354,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         data = event.data or {}
         if rt.note_progress(kind, data):
             return  # clients poll it; it is no change that someone waits for
+        _note_flattened(rt, data)  # only the end of a worktree carries it
         if kind == "tool.called":
             text = describe_tool_call(
                 str(data.get("tool_name", "tool")), data.get("arguments") or {}

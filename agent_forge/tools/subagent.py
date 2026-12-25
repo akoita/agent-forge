@@ -104,5 +104,6 @@ class SpawnSubagentTool(Tool):
                 "total_tokens": result.tokens.total_tokens,
                 "files_modified": list(result.files_modified),
                 "branch": result.branch,
+                "read_outside_text": result.outside_text,
             },
         )

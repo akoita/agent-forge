@@ -39,6 +39,8 @@ def test_the_lowest_level_wins_and_none_puts_no_limit() -> None:
         ("boundary", "sandbox_network_open", True),
         ("full", "git_force_push", True),
         ("nonsense", "review_step", False),
+        (None, "protected_path_write", True),
+        ("full", "protected_path_write", False),
     ],
 )
 def test_a_ceiling_covers_what_its_level_reaches(

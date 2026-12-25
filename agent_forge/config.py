@@ -663,6 +663,19 @@ class SecuritySettings(BaseModel):
     trusted_projects: list[str] = Field(default_factory=list)
     """Folders whose ``agent-forge.toml`` may set every key in
     :data:`PROJECT_HOST_KEYS` (hooks still need ``hooks.allow_project``)."""
+    protected_paths: list[str] = Field(default_factory=list)
+    """Files and folders, relative to a project, that Agent Forge asks about when a
+    command creates or changes them. They add to the built-in editor, git and plugin paths."""
+
+    @field_validator("protected_paths")
+    @classmethod
+    def _validate_protected_paths(cls, value: list[str]) -> list[str]:
+        paths = [path.strip().removeprefix("./").rstrip("/") for path in value]
+        for path in paths:
+            if not path or path.startswith(("/", "~")) or ".." in path.split("/") or "*" in path:
+                msg = f"security.protected_paths: {path!r} must be a path inside a project"
+                raise ValueError(msg)
+        return paths
 
 
 class MultiplayerSettings(BaseModel):

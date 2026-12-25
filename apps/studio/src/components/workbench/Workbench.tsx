@@ -222,6 +222,8 @@ export function Workbench() {
               keylessProviders: store.keylessProviders,
               sandboxImages: sandboxImages,
               onRewindTurn: agent.canRewind ? (turn, scope) => void store.rewindTurn(turn, scope) : undefined,
+              onReadHeldFiles: agent.readHeldFiles,
+              onHeldFiles: agent.canAnswerHeldFiles ? agent.answerHeldFiles : undefined,
               onForkTurn: agent.canFork ? (turn, code) => void store.forkTurn(turn, code) : undefined,
               headerExtra: agent.activeWorktree ? (
                 <button

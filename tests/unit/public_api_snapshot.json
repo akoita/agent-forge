@@ -14,7 +14,7 @@
   "AgentConfig": {
     "kind": "class",
     "members": {
-      "__init__": "(self, max_iterations: 'int' = 25, max_tokens_per_run: 'int' = 1000000, max_output_tokens: 'int' = 32000, usage_notes: 'bool' = True, resume_cut_off_replies: 'bool' = True, refusal_fallback: 'str' = '', model: 'str' = 'gemini-helium', provider: 'str' = 'gemini', temperature: 'float' = 0.0, system_prompt: 'str | None' = None, profile_id: 'str | None' = None, approval_mode: 'str' = 'auto', execution_mode: 'str' = 'tool_calling', post_edit_diagnostics: 'bool' = False, max_cost_usd: 'float | None' = None, max_duration_seconds: 'float | None' = None, budget_action: 'str' = 'timeout', context_enabled: 'bool' = True, pricing_overrides: 'dict[str, dict[str, float]]' = <factory>, reasoning_effort: 'str | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None, base_url: 'str | None' = None, hooks: 'list[dict[str, Any]]' = <factory>, otel_enabled: 'bool' = False, otel_capture_content: 'bool' = False, protected_paths: 'list[str]' = <factory>, allow_check_changes: 'bool' = False, compare_original_tests: 'bool' = False, test_paths: 'list[str]' = <factory>, frozen_spec: 'dict[str, Any] | None' = None, web_tools: 'bool' = False, context_reset_tokens: 'int' = 0, done_condition_file: 'str' = '', judge_enabled: 'bool' = False, judge_model: 'str' = '', judge_max_iterations: 'int' = 8) -> None"
+      "__init__": "(self, max_iterations: 'int' = 25, max_tokens_per_run: 'int' = 1000000, max_output_tokens: 'int' = 32000, usage_notes: 'bool' = True, resume_cut_off_replies: 'bool' = True, refusal_fallback: 'str' = '', model: 'str' = 'gemini-helium', provider: 'str' = 'gemini', temperature: 'float' = 0.0, system_prompt: 'str | None' = None, profile_id: 'str | None' = None, approval_mode: 'str' = 'auto', execution_mode: 'str' = 'tool_calling', post_edit_diagnostics: 'bool' = False, max_cost_usd: 'float | None' = None, max_duration_seconds: 'float | None' = None, budget_action: 'str' = 'timeout', context_enabled: 'bool' = True, pricing_overrides: 'dict[str, dict[str, float]]' = <factory>, reasoning_effort: 'str | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None, base_url: 'str | None' = None, hooks: 'list[dict[str, Any]]' = <factory>, otel_enabled: 'bool' = False, otel_capture_content: 'bool' = False, protected_paths: 'list[str]' = <factory>, allow_check_changes: 'bool' = False, compare_original_tests: 'bool' = False, test_paths: 'list[str]' = <factory>, frozen_spec: 'dict[str, Any] | None' = None, web_tools: 'bool' = False, context_reset_tokens: 'int' = 0, done_condition_file: 'str' = '', judge_enabled: 'bool' = False, judge_model: 'str' = '', judge_max_iterations: 'int' = 8, guarded_paths: 'list[str]' = <factory>) -> None"
     }
   },
   "AgentRun": {
@@ -28,9 +28,11 @@
     "members": {
       "__init__": "(self, mode: 'str' = 'auto', callback: 'ApprovalCallback | None' = None, *, review_every_step: 'bool' = False, callback_categories: 'frozenset[str] | None' = None, allowed_categories: 'frozenset[str]' = frozenset(), read_only: 'bool' = False, always_ask: 'Callable[[str], bool] | None' = None) -> 'None'",
       "can_ask": "(self, category: 'str') -> 'bool'",
+      "decide": "(self, request: 'ApprovalRequest', *, tool: 'Any' = None) -> 'ApprovalDecision'",
       "evaluate": "(self, tool_name: 'str', arguments: 'dict[str, Any]', *, tool: 'Any' = None) -> 'tuple[ApprovalRequest | None, ApprovalDecision | None]'",
       "mode": "(self) -> 'str'",
-      "person_decides": "(self, tool_name: 'str', arguments: 'dict[str, Any]', *, tool: 'Any') -> 'bool'"
+      "person_decides": "(self, tool_name: 'str', arguments: 'dict[str, Any]', *, tool: 'Any') -> 'bool'",
+      "settled": "(self, request: 'ApprovalRequest', *, tool: 'Any' = None) -> 'ApprovalDecision | None'"
     }
   },
   "ApprovalRequest": {
@@ -168,6 +170,7 @@
     "members": {
       "cancel_session": "(self, session_id: 'str') -> 'SessionSnapshot'",
       "close_all_sessions": "(self) -> 'None'",
+      "commands_left": "(self) -> 'bool | None'",
       "describe": "(self) -> 'dict[str, str]'",
       "exec": "(self, command: 'str', *, timeout_seconds: 'int' = 30) -> 'ExecResult'",
       "host_workspace_path": "(self) -> 'str | None'",
@@ -196,7 +199,7 @@
   "SandboxConfig": {
     "kind": "class",
     "members": {
-      "__init__": "(self, backend: 'str' = 'docker', image: 'str' = 'agent-forge-sandbox:latest', runtime: 'str' = <factory>, toolchain: 'str' = 'auto', dockerfile: 'str' = '', build_context: 'str' = '', build_args: 'dict[str, str]' = <factory>, build_target: 'str | None' = None, setup_command: 'str' = '', toolchain_pins: 'list[str]' = <factory>, setup_timeout_seconds: 'int' = 300, workspace_path: 'str' = '/workspace', cpu_limit: 'float' = 1.0, memory_limit: 'str' = '2g', timeout_seconds: 'int' = 300, network_enabled: 'bool' = False, writable_cache_mounts: 'bool' = False, mount_host_toolchains: 'bool' = True, extra_ro_binds: 'list[str]' = <factory>, allowed_egress_domains: 'list[str]' = <factory>, network_mode: 'str' = '', published_ports: 'list[str]' = <factory>, env_vars: 'dict[str, str]' = <factory>, session_max_duration_seconds: 'int' = 0, allow_local_servers: 'bool' = False, remote_provider: 'str' = '', remote_template: 'str' = '', remote_lifetime_seconds: 'int' = 3600, remote_options: 'dict[str, str]' = <factory>, check_timeout_seconds: 'int' = 0) -> None",
+      "__init__": "(self, backend: 'str' = 'docker', image: 'str' = 'agent-forge-sandbox:latest', runtime: 'str' = <factory>, toolchain: 'str' = 'auto', dockerfile: 'str' = '', build_context: 'str' = '', build_args: 'dict[str, str]' = <factory>, build_target: 'str | None' = None, setup_command: 'str' = '', toolchain_pins: 'list[str]' = <factory>, setup_timeout_seconds: 'int' = 300, workspace_path: 'str' = '/workspace', cpu_limit: 'float' = 1.0, memory_limit: 'str' = '2g', timeout_seconds: 'int' = 300, network_enabled: 'bool' = False, writable_cache_mounts: 'bool' = False, mount_host_toolchains: 'bool' = True, extra_ro_binds: 'list[str]' = <factory>, allowed_egress_domains: 'list[str]' = <factory>, network_mode: 'str' = '', published_ports: 'list[str]' = <factory>, env_vars: 'dict[str, str]' = <factory>, session_max_duration_seconds: 'int' = 0, allow_local_servers: 'bool' = False, remote_provider: 'str' = '', remote_template: 'str' = '', remote_lifetime_seconds: 'int' = 3600, remote_options: 'dict[str, str]' = <factory>, git_folders: 'dict[str, str]' = <factory>, check_timeout_seconds: 'int' = 0) -> None",
       "check_timeout_cap_seconds": "(self) -> 'int'",
       "session_duration_cap_seconds": "(self) -> 'int'"
     }

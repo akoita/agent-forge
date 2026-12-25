@@ -8,6 +8,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
@@ -47,6 +48,42 @@ GENERATED_PATHSPEC_EXCLUDES: tuple[str, ...] = (
     ":(exclude,glob)**/.DS_Store",
 )
 _LOCKS_GUARD = threading.Lock()
+_MAX_NAMED_FOLDERS = 4
+"""Inner repositories a refusal names before it counts the rest."""
+_MAX_FLATTEN_PASSES = 8
+"""A repository can hold another; each pass uncovers one level."""
+
+
+def _remove_inner_git(root: Path, name: str) -> bool:
+    """Delete ``<root>/<name>/.git`` and report success.
+
+    Every folder is opened from its parent's handle and no link is followed, so
+    nothing outside *root* is deleted even if the work is still changing.
+    """
+    parts = name.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return False  # also an absolute name, and *root* itself
+    if os.open not in os.supports_dir_fd or not shutil.rmtree.avoids_symlink_attacks:
+        return False
+    folder = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        handle = os.open(root, folder)
+        try:
+            for part in parts:
+                following = os.open(part, folder, dir_fd=handle)
+                os.close(handle)
+                handle = following
+            if stat.S_ISDIR(os.stat(".git", dir_fd=handle, follow_symlinks=False).st_mode):
+                shutil.rmtree(".git", dir_fd=handle)
+            else:
+                os.unlink(".git", dir_fd=handle)
+        finally:
+            os.close(handle)
+    except (OSError, ValueError, RecursionError):  # RecursionError: a very deep folder
+        return False
+    return True
+
+
 _REPO_LOCKS: dict[Path, threading.Lock] = {}
 
 
@@ -79,6 +116,8 @@ class WorktreeLease:
     has_changes: bool = False
     commit_sha: str | None = None
     patch: str = ""
+    flattened: list[str] = field(default_factory=list)
+    """Folders the work had made repositories of their own; saved as plain files."""
 
 
 @dataclass
@@ -165,15 +204,25 @@ def refuse_new_links(worktree: Path, env_extra: dict[str, str] | None = None) ->
         *found,
         env_extra=env_extra,
     )
+    raise _inner_repository_error(found)
+
+
+def _readable(name: str) -> str:
+    """*name* with bytes that are not UTF-8 replaced, so it can be shown and sent."""
+    return os.fsencode(name).decode(errors="replace")
+
+
+def _inner_repository_error(names: list[str]) -> WorktreeError:
+    """The refusal of work whose files sit in repositories of their own, in *names*."""
     # The agent chose these names.
-    shown = ", ".join(f"`{one_line(name)}`" for name in found[:4])
-    more = f" and {len(found) - 4} more" if len(found) > 4 else ""
-    msg = (
+    shown = ", ".join(f"`{one_line(_readable(name))}`" for name in names[:_MAX_NAMED_FOLDERS])
+    left = len(names) - _MAX_NAMED_FOLDERS
+    more = f" and {left} more" if left > 0 else ""
+    return WorktreeError(
         f"The work created a git repository inside the project, in {shown}{more}. Its files "
         "cannot be saved from there, so nothing was committed. Run it again and ask it not "
         "to create a repository inside the project."
     )
-    raise WorktreeError(msg)
 
 
 def _git(
@@ -630,6 +679,49 @@ class WorktreeManager:
             return False
         return _git_raw(worktree_path, "diff", "--cached", "--quiet").returncode == 1
 
+    @staticmethod
+    def _inner_repositories_sync(worktree_path: Path) -> list[str]:
+        """Folders of the worktree that are git repositories of their own and not ignored.
+
+        Git lists such a folder as one entry ending in ``/`` and would record it as a
+        link to its commit, without its files.
+        """
+        listed = _git(worktree_path, "ls-files", "--others", "--exclude-standard", "-z")
+        names = [os.fsdecode(name) for name in listed.split(b"\0")]
+        return sorted(name.rstrip("/") for name in names if name.endswith("/"))
+
+    def _flatten_inner_repositories_sync(self, lease: WorktreeLease) -> list[str]:
+        """Make every repository the work created inside the worktree a plain folder.
+
+        Only the inner ``.git`` entry is deleted, so the commit records the files.
+        It is deleted, never read. The worktree is the run's own and is not kept.
+
+        Returns:
+            The folders that were repositories, relative to the worktree.
+
+        Raises:
+            WorktreeError: An inner repository could not be removed. It names the
+                folders, because committing would drop their files.
+        """
+        root = lease.worktree_path
+        flattened: list[str] = []
+        for _ in range(_MAX_FLATTEN_PASSES):
+            found = self._inner_repositories_sync(root)
+            if not found:
+                return flattened
+            for name in found:
+                if _remove_inner_git(root, name):
+                    flattened.append(_readable(name))
+                    logger.info(
+                        "worktree_inner_repository_flattened",
+                        run_id=lease.run_id,
+                        folder=one_line(_readable(name)),
+                    )
+        left = self._inner_repositories_sync(root)
+        if not left:
+            return flattened
+        raise _inner_repository_error(left)
+
     def _commit_changes_sync(self, lease: WorktreeLease, message: str) -> str:
         if self._working_tree_dirty_sync(lease.worktree_path):
             _git(lease.worktree_path, "add", "-A", "--", ".", *GENERATED_PATHSPEC_EXCLUDES)
@@ -673,6 +765,7 @@ class WorktreeManager:
             lease.has_changes = False
             lease.state = WorktreeState.REMOVED
             return lease
+        lease.flattened = self._flatten_inner_repositories_sync(lease)
         # Tool caches alone (see GENERATED_PATHSPEC_EXCLUDES) are no change.
         if (
             not self._has_changes_sync(lease)

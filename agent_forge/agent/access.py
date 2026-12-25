@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from agent_forge.agent.approvals import (
     ApprovalGate,
     ApprovalRequest,
+    asks_after_outside_text,
     command_matches_pattern,
     note_allowed_without_asking,
 )
@@ -23,6 +24,7 @@ from agent_forge.agent.permission_levels import (
     decide_by_level,
     normalize_level,
 )
+from agent_forge.outside_text import outside_text_was_read
 from agent_forge.tools.sandbox_permission import is_session_grantable, network_category
 
 if TYPE_CHECKING:
@@ -201,8 +203,22 @@ def access_gate(
 
     return ApprovalGate(
         mode=mode,
-        callback=_asking_first(always_ask, ask, _confirm),
+        callback=_asking_first(always_ask, ask, _after_outside_text(ask, _confirm)),
         review_every_step=review,
         read_only=read_only,
         always_ask=always_ask,
     )
+
+
+def _after_outside_text(
+    ask: Callable[[ApprovalRequest], Awaitable[AccessAnswer]],
+    confirm: Callable[[ApprovalRequest], Awaitable[bool]],
+) -> Callable[[ApprovalRequest], Awaitable[bool]]:
+    """Once outside text was read, no level and no earlier answer sends data out."""
+
+    async def _judge(request: ApprovalRequest) -> bool:
+        if outside_text_was_read() and asks_after_outside_text(request.category):
+            return (await ask(request)).approved
+        return await confirm(request)
+
+    return _judge

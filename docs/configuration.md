@@ -44,6 +44,18 @@ trusted_projects = ["~/code/my-service"]
 export AGENT_FORGE_SECURITY_TRUSTED_PROJECTS="$HOME/code/my-service"
 ```
 
+### Protect more paths
+
+Agent Forge asks before it keeps new files in `.vscode`, `.idea` or the Git hooks, because programs on your computer run what these hold. Add the paths your own tools run, relative to a project's top folder:
+
+```toml
+# ~/.agent-forge/config.toml
+[security]
+protected_paths = [".envrc", ".husky"]
+```
+
+The list adds to the built-in one and cannot shorten it. Only your user config or the environment can set it; a project's own file is ignored. Patterns, absolute paths and `..` are refused. What happens to such files: [protected paths](configuration-recipes.md#protected-paths).
+
 ## Config File Format
 
 Both project and user configs use TOML.
@@ -96,7 +108,7 @@ check_timeout_seconds = 1800    # longest the check of finished work, or one com
 network_enabled = false
 network_mode = ""               # "off", "registries", "allowlist" or "open"; see Network Modes
 allow_local_servers = false     # macOS: let servers listen on any port; user config only
-writable_cache_mounts = true
+writable_cache_mounts = true    # package cache of the native Linux sandbox; a Docker sandbox always has one
 # allowed_egress_domains = ["docs.python.org"]  # also the only hosts web tools may reach
 
 [web]                           # web_fetch / web_search: profiles with the "web" capability, and Studio's Super-Agent at Full access
