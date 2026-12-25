@@ -110,6 +110,7 @@ from agent_forge.super_agent.super_thread_state import (
     _STALE_DETAIL,
     _STATUS_BY_STATE,
     _THREAD_SOURCE_TAG,
+    _UNSETTLED_STATES,
     _WORK_LOST_DETAIL,
     ANSWER_KINDS,
     CHAT_ID_KEY,
@@ -467,8 +468,9 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
     ) -> dict[str, Any]:
         rt = self._runtime.get(ticket.ticket_id)
         live = rt is not None and rt.live
-        if ticket.ticket_id in was_live and ticket.state in _LIVE_STATES:
-            # Its run ended after *ticket* was read: this state is old, not abandoned.
+        if ticket.ticket_id in was_live and ticket.state in _UNSETTLED_STATES:
+            # Its run or merge ended after *ticket* was read: this state is old,
+            # not abandoned or waiting for the user.
             live = True
         runs_there = elsewhere and not live
         elsewhere = elsewhere and not live and ticket.state in _LIVE_STATES
@@ -1453,6 +1455,8 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         Returns:
             The summaries of the awaited threads.
         """
+        # Cleared before each read, so a change during the read wakes the wait below.
+        self._changed.clear()
         threads = await asyncio.to_thread(self.list_threads, root)
         wanted = set(ticket_ids or []) or {
             t["id"] for t in threads if t["status"] in _ACTIVE_STATUSES or t["live"]
@@ -1467,12 +1471,12 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return chosen
-            self._changed.clear()
             with contextlib.suppress(TimeoutError):
                 # Not wait_for: Python 3.11's swallows a cancellation that arrives just
                 # as the event is set, so a cancelled wait would go on.
                 async with asyncio.timeout(min(remaining, 5.0)):
                     await self._changed.wait()
+            self._changed.clear()
             threads = await asyncio.to_thread(self.list_threads, root)
 
     async def aclose(self) -> None:
