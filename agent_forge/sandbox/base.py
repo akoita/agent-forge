@@ -12,12 +12,13 @@ import ipaddress
 import os
 import posixpath
 import re
-import tempfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from agent_forge.sandbox.cache_folders import new_cache_folder
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -336,7 +337,7 @@ def apply_sandbox_cache_env(env: dict[str, str], *, use_cache: bool) -> None:
 
 def create_setup_cache_dir() -> str:
     """Create a temporary host directory mounted at ``/cache`` across setup and agent phases."""
-    cache_dir = Path(tempfile.mkdtemp(prefix="agent-forge-cache-"))
+    cache_dir = new_cache_folder()
     for subdir in _SETUP_CACHE_SUBDIRS:
         (cache_dir / subdir).mkdir(parents=True, exist_ok=True)
     return str(cache_dir)
