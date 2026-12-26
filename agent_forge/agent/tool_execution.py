@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.agent.approvals import ApprovalDecision, ApprovalGate
+from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.agent.budget import StopRequested, await_unless_stopped
 from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
 from agent_forge.agent.hooks import (
@@ -24,7 +24,6 @@ from agent_forge.agent.journal import (
 )
 from agent_forge.agent.models import AgentRun, ToolInvocation
 from agent_forge.agent.private_details import screen_outgoing
-from agent_forge.agent.refusals import COUNTED_DECIDERS, LAST_CHANCE_NOTE
 from agent_forge.agent.stopped_call import stopped_result, was_stopped
 from agent_forge.agent.tool_progress import ToolProgress, report_progress
 from agent_forge.llm.base import Message, Role, ToolCall
@@ -168,6 +167,7 @@ async def _execute_parallel_read_only_batch(
         results = await asyncio.gather(*coros)
     for (_, tool_call, _), result in zip(pending, results, strict=True):
         note_tool_result(run, tools.get(tool_call.name), sandbox, result)
+        run.refusals.inherit(result)
     if guard is not None:
         # The calls overlapped, so one comparison covers them all.
         results[-1] = await guard.after(
@@ -189,6 +189,75 @@ async def _execute_parallel_read_only_batch(
         if tool_call.id:
             completed_call_ids.add(tool_call.id)
         await _emit_checkpoint(run, on_checkpoint, event_bus, journal=journal)
+
+
+async def _run_or_skip(
+    run: AgentRun,
+    tools: ToolRegistry,
+    sandbox: Sandbox,
+    tool_call: ToolCall,
+    *,
+    idempotency_key: str,
+    journal: RunJournal,
+    event_bus: EventBus | None,
+    approval_gate: ApprovalGate | None,
+    completed_results_by_key: dict[str, ToolResult],
+    cancellation_token: CancellationToken | None,
+    guard: ProtectedFilesGuard | None,
+) -> None:
+    """Run *tool_call*, unless the turn is already stopping for its refusals.
+
+    A skipped call still gets an answer, so that the conversation can go on.
+    """
+    from agent_forge.tools.base import ToolResult
+
+    reason = run.refusals.stop_reason()
+    if not reason:
+        await _execute_tool_call(
+            run,
+            tools,
+            sandbox,
+            tool_call,
+            idempotency_key=idempotency_key,
+            journal=journal,
+            event_bus=event_bus,
+            approval_gate=approval_gate,
+            completed_results_by_key=completed_results_by_key,
+            cancellation_token=cancellation_token,
+            guard=guard,
+        )
+        return
+    call = {"tool_call_id": tool_call.id, "tool_name": tool_call.name}
+    arguments = dict(tool_call.arguments)
+    await _emit(
+        event_bus,
+        EventType.TOOL_CALLED,
+        run.id,
+        {**call, "arguments": arguments, "iteration": run.iterations},
+    )
+    journal.append(
+        "action_requested",
+        {
+            **call,
+            "idempotency_key": idempotency_key,
+            "arguments": arguments,
+            "side_effecting": False,
+        },
+        iteration=run.iterations,
+    )
+    skipped = ToolResult(output="", error=f"Not run. {reason}", exit_code=1)
+    await _record_tool_outcome(
+        run,
+        tool_call,
+        skipped,
+        idempotency_key=idempotency_key,
+        side_effecting=False,
+        reused=False,
+        timestamp=datetime.now(UTC),
+        journal=journal,
+        event_bus=event_bus,
+    )
+    completed_results_by_key[idempotency_key] = skipped
 
 
 async def _execute_tool_batch(
@@ -280,7 +349,7 @@ async def _execute_tool_batch(
             await _emit_checkpoint(run, on_checkpoint, event_bus, journal=journal)
             continue
 
-        await _execute_tool_call(
+        await _run_or_skip(
             run,
             tools,
             sandbox,
@@ -588,7 +657,7 @@ async def _check_approval(
             "iteration": run.iterations,
         },
     )
-    note = _count_decision(run, request.category, decision)
+    note = run.refusals.count(request.category, decision, step=run.iterations)
     if decision.approved:
         journal_allowed_change(journal, request, decision, run.iterations)
         return arguments
@@ -605,22 +674,6 @@ async def _check_approval(
         event_bus=event_bus,
     )
     return None
-
-
-def _count_decision(run: AgentRun, category: str, decision: ApprovalDecision) -> str:
-    """Count the decision toward the refusal limit.
-
-    Returns:
-        What to add to a denial that leaves one refusal before the run ends.
-    """
-    if decision.approved:
-        if decision.decided_by == "human" and not decision.by_rule:
-            run.refusals.approved()
-        return ""
-    if decision.decided_by not in COUNTED_DECIDERS:
-        return ""
-    run.refusals.refused(category, step=run.iterations)
-    return f" {LAST_CHANCE_NOTE}" if run.refusals.last_chance() else ""
 
 
 async def _record_denial(
@@ -798,6 +851,7 @@ async def _execute_tool_call(
             tool, exec_call, sandbox, run, event_bus, cancellation_token
         )
     note_tool_result(run, tool, sandbox, result)
+    run.refusals.inherit(result)
     if not was_stopped(result):
         result = await _apply_post_tool_hooks(run, exec_call, result, journal)
         result = await maybe_attach_post_edit_diagnostics(

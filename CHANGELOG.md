@@ -4,6 +4,11 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **More refusals count toward the stop ([guide](docs/guide/stay-in-control.md)):** each refused call inside a Code Mode script counts, and a subagent stopped this way stops the turn. Calls left over from the stopping step do not run.
+- **A stopped thread is not replaced without you ([guide](docs/guide/stay-in-control.md)):** when a thread stops after refused actions, the Super-Agent asks before it starts or messages another one in the same turn, and a swarm starts no further member. A message that was waiting is shown, so you can send it again.
+
 ## [0.26.1] - 2026-12-25
 
 Version 0.26.0 was tagged but never published: its release run stopped at a faulty test step, which is fixed here. This is the first release after 0.25.3.

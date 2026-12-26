@@ -24,7 +24,7 @@ from agent_forge.orchestration.super_swarm import (
 )
 from agent_forge.orchestration.worktree import WorktreeManager
 from agent_forge.super_agent.super_swarms import SwarmError, SwarmService
-from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.super_agent.super_threads import ThreadError, ThreadService
 from agent_forge.super_agent.supervisor import (
     NullSandbox,
     build_supervisor_prompt,
@@ -918,3 +918,21 @@ def test_swarm_routes_list_compare_choose_and_merge(
         assert again.status_code == 409
         missing = client.get("/workspace/super/swarms/swm-0000000000")
         assert missing.status_code == 404
+
+
+def test_no_further_member_starts_after_one_stopped_for_refusals(repo: Path) -> None:
+    async def scenario() -> None:
+        threads, swarms = _services(_Members(repo, hold={"A"}))
+        sid = swarms.create(
+            repo, title="T", goal="G", pattern="best_of_n", members=_members("A", "B")
+        )["id"]
+        await swarms.approve(repo, sid)
+        ledger = threads.ledger(repo)
+        swarm = ledger.get_swarm(sid)
+        ledger.update_ticket_metadata(swarm.member_ticket_ids[0], {"stopped_on_refusals": True})
+
+        with pytest.raises(ThreadError, match="stopped after refused actions"):
+            await swarms._start_member(repo, ledger, swarm, 1)
+        await swarms.cancel(repo, sid)
+
+    asyncio.run(scenario())

@@ -1243,3 +1243,34 @@ async def test_without_a_ticket_check_command_the_folder_check_runs(tmp_path: Pa
     ticket = await _dispatch_one_with_metadata(tmp_path, {}, sb)
     assert ticket.state == TicketState.READY_FOR_REVIEW
     assert sb.exec_commands == ["python -m unittest discover -s tests"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", [TicketKind.INVESTIGATE, TicketKind.REVIEW])
+async def test_an_answer_thread_records_that_refusals_stopped_it(
+    tmp_path: Path, kind: TicketKind
+) -> None:
+    repo = _init_repo(tmp_path / "repo")
+    ledger = TicketLedger(tmp_path / "ledger")
+
+    async def _planner(*_args: Any) -> list[TicketDraft]:
+        return [TicketDraft(title="Look", goal="Explain shared.py", kind=kind)]
+
+    router = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner)
+    route = await router.route_input("Explain shared.py")
+
+    async def _stopped(_ctx: TicketExecutionContext) -> WorkerExecutionResult:
+        return WorkerExecutionResult(
+            success=False,
+            error="Stopped after 3 refused actions in a row.",
+            metadata={"stopped_on_refusals": True},
+        )
+
+    dispatcher = SuperAgentDispatcher(
+        repo_path=repo, ledger=ledger, worker_fn=_stopped, worktree_root=tmp_path / "wts"
+    )
+    await dispatcher.run_until_idle(parent_input_id=route.project_input.input_id)
+
+    stopped = ledger.get_ticket(route.admitted_ids[0])
+    assert stopped.state == TicketState.FAILED
+    assert stopped.metadata["stopped_on_refusals"] is True

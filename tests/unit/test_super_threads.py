@@ -1619,7 +1619,8 @@ def test_a_queued_message_is_not_delivered_after_a_refusal_stop(repo: Path) -> N
 
         detail = service.detail(repo, item["id"])
         assert detail["pending_notes"] == []
-        assert any("Not sent" in step["text"] for step in detail["activity"])
+        notes = [s["text"] for s in detail["activity"] if "Not sent" in s["text"]]
+        assert notes and notes[0].endswith("Go on.")
         assert len(service.list_threads(repo)) == 1
         assert len(workers.calls) == 1
 
