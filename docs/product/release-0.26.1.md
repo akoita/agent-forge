@@ -44,10 +44,10 @@ A person who installs 0.26.1 from the GitHub release gets a package that starts,
 
 | Signal | Deployed version confirmed | Actual value | Verdict | Time to gather |
 | --- | --- | --- | --- | --- |
-| E1 | | | Pending | |
-| E2 | | | Pending | |
-| E3 | | | Pending | |
-| E4 | | | Pending | |
+| E1 | yes: the command names 0.26.1 | agent-forge, version 0.26.1 [notice] A new release of pip is available: 26.3 -> 26.3.1 [notice] To update, run: /workspace/v/bin/python3 -m pip install --upgrade pip | Meets | 7.5 s |
+| E2 | yes: the command names 0.26.1 | ... Show this message and exit. Commands: list List the people you let in and the invites nobody used yet. remove Remove a person or an unused invite, by id or name. [notice] A new release of pip is available: 26.3 -> 26.3.1 [notice] To update, run: /workspace/v/bin/python3 -m pip install --upgrade pip | Meets | 7.7 s |
+| E3 | yes: the run of tag v0.26.1 | passed on Linux, macOS and Windows with WSL ([run](https://github.com/akoita/agent-forge/actions/runs/51823781014)) | Meets |  |
+| E4 |  | check due 2027-01-02 | Pending |  |
 
 ## Decision
 
@@ -59,3 +59,4 @@ Not decided. The owner writes keep, adjust or roll back here, with the trigger t
 - Carried over from the 0.26.0 record: 0.26.0 was tagged and never published, because its publishing job failed. The goal, signals, dates and triggers are the same; only the release number changed.
 - C2 is 2027-01-02, about one week after the release.
 - Frozen on 2026-12-26, after the owner approved judging 0.26.1 by the same rules. That is after 0.26.1 was published on 2026-12-25 and before any signal was read.
+- E3 was read on 2026-12-26 by Claude Code for the owner, from the public release run of the tag.
