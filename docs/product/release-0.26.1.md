@@ -7,8 +7,8 @@ limits: Judges whether the published package installs and carries its headline f
 status: draft
 decided_on:
 review_by:
-released_on:
-frozen_sha256:
+released_on: 2026-12-25
+frozen_sha256: fe10c850eba6a11b12470ff1ee81716923e210ef483e1255a1fa0166a1ae6430
 aligned_with: ISO/IEC/IEEE 12207 validation and transition processes
 ---
 
@@ -58,4 +58,4 @@ Not decided. The owner writes keep, adjust or roll back here, with the trigger t
 - `agent-forge release-review docs/product/release-0.26.1.md --gather --allow-host github.com --allow-host release-assets.githubusercontent.com --write` reads E1 and E2 and fills in Results.
 - Carried over from the 0.26.0 record: 0.26.0 was tagged and never published, because its publishing job failed. The goal, signals, dates and triggers are the same; only the release number changed.
 - C2 is 2027-01-02, about one week after the release.
-- Not approved yet, so not frozen. The v0.26.1 tag was made on 2026-12-25, before the owner's answer on this record.
+- Frozen on 2026-12-26, after the owner approved judging 0.26.1 by the same rules. That is after 0.26.1 was published on 2026-12-25 and before any signal was read.
