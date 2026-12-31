@@ -77,7 +77,8 @@ later = agent.session(resume=saved)          # continues the same conversation
 ## How to test it
 
 ```bash
-pytest tests/unit/test_sdk_stream.py tests/unit/test_sdk_sessions.py -v
+pytest tests/unit/test_sdk_stream.py tests/unit/test_sdk_sessions.py \
+  tests/unit/test_cut_turn.py -v
 ```
 
 ## Related
