@@ -13,6 +13,7 @@ turn that sees the earlier ones, built on the same ``DevSession`` state that
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -145,20 +146,36 @@ class Session:
             msg = "this session is closed"
             raise RuntimeError(msg)
         async with self._lock:
-            result = await self._agent._run_in(
-                prompt,
-                self._dev.repo_path,
-                verify_command=None,
-                base_revision=None,
-                event_bus=None,
-                outputs=None,
-                output_type=output_type,
-                scratch=self._scratch,
-                dev_session=self._dev,
-            )
+            with self._keeping_steps(prompt):
+                result = await self._agent._run_in(
+                    prompt,
+                    self._dev.repo_path,
+                    verify_command=None,
+                    base_revision=None,
+                    event_bus=None,
+                    outputs=None,
+                    output_type=output_type,
+                    scratch=self._scratch,
+                    dev_session=self._dev,
+                )
             if self._store is not None:
                 await asyncio.to_thread(self._store.save, self._dev)
             return result
+
+    def _keeping_steps(self, prompt: str) -> contextlib.AbstractContextManager[None]:
+        """Keep the turn's finished steps, should this program be killed before it ends.
+
+        A saved session names the turn's run before it starts, so ``resume=``
+        records the cut turn from the run's journal (ADR-071). A session that
+        is not saved cannot be resumed, so it has nothing to keep.
+        """
+        store = self._store
+        if store is None:
+            return contextlib.nullcontext()
+        from agent_forge.agent.cut_turn import turn_in_flight
+
+        dev = self._dev
+        return turn_in_flight(dev, prompt, lambda: store.save(dev))
 
     def send_sync(self, prompt: str, *, output_type: Any = None) -> RunResult:
         """Blocking form of :meth:`send`, for scripts without an event loop."""

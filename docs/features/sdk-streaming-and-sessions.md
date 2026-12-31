@@ -71,6 +71,7 @@ later = agent.session(resume=saved)          # continues the same conversation
 | Each turn | `send(prompt, output_type=None)` (or `send_sync`) returns a `RunResult`; `output_type` works as in `run`. Turns run one at a time. |
 | History | `turns` lists each `Turn` (`prompt`, `reply`, `state`, `run_id`, `total_tokens`, `cost_usd`). |
 | Saving | After every turn under `~/.agent-forge/sessions/<id>` (`sessions_dir=` to change, `persist=False` to skip). `resume=<id>` continues in the saved folder. |
+| A killed program | A saved session names each turn's run before it starts. If your program is killed during a turn, `resume=<id>` records that turn as `interrupted` with the steps that had finished, and the next `send` continues from them. Files it changed stay changed. Steps are read from `~/.agent-forge/runs`, so a custom `session_store` keeps the turn without its steps. |
 | Limits | The per-step usage line is left out, as in chat; the run limits still apply to each turn. |
 
 ## How to test it
