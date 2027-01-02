@@ -3,12 +3,13 @@
     "kind": "class",
     "members": {
       "__init__": "(self, *, provider: 'str | None' = None, model: 'str | None' = None, api_key: 'str | None' = None, config: 'ForgeConfig | None' = None, max_iterations: 'int | None' = None, max_cost_usd: 'float | None' = None, approval_mode: 'str | None' = None, hooks: 'list[dict[str, Any]] | None' = None, sandbox_factory: 'Callable[[SandboxConfig], Sandbox] | None' = None, tools_factory: 'Callable[[], ToolRegistry] | None' = None, provider_factory: 'Callable[[str, str], LLMProvider] | None' = None, session_store: 'SessionStore | None' = None, react_loop_fn: 'Any' = None, tools: 'Sequence[Tool | Callable[..., Any]] | None' = None, on_approval: 'Callable[[ApprovalRequest], Awaitable[bool]] | None' = None, instructions: 'str | None' = None, profile: 'str | None' = None, profiles_dir: 'str | Path | None' = None, wait_for_approval: 'bool' = False, approval_lifetime: 'timedelta | None' = None) -> 'None'",
+      "as_tool": "(self, name: 'str', description: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, protected_paths: 'list[str] | None' = None) -> 'AgentTool'",
       "model": "(self) -> 'str'",
       "provider": "(self) -> 'str'",
       "resume": "(self, run_id: 'str', answer: 'ApprovalAnswer | None' = None, *, output_type: 'Any' = None, event_bus: 'EventBus | None' = None) -> 'RunResult'",
       "resume_sync": "(self, run_id: 'str', answer: 'ApprovalAnswer | None' = None, *, output_type: 'Any' = None) -> 'RunResult'",
       "run": "(self, task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, keep_workspace: 'bool' = False, protected_paths: 'list[str] | None' = None, allow_check_changes: 'bool | None' = None, spec: 'str | Path | None' = None, spec_digest: 'str | None' = None) -> 'RunResult'",
-      "run_sync": "(self, task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, base_revision: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, keep_workspace: 'bool' = False) -> 'RunResult'",
+      "run_sync": "(self, task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, keep_workspace: 'bool' = False, protected_paths: 'list[str] | None' = None, allow_check_changes: 'bool | None' = None, spec: 'str | Path | None' = None, spec_digest: 'str | None' = None) -> 'RunResult'",
       "session": "(self, *, repo: 'str | Path | None' = None, files: 'Mapping[str, str | bytes] | None' = None, resume: 'str | None' = None, sessions_dir: 'str | Path | None' = None, persist: 'bool' = True) -> 'Session'",
       "stream": "(self, task: 'str', **run_options: 'Any') -> 'AsyncIterator[StreamEvent]'",
       "waiting_approval": "(self, run_id: 'str') -> 'WaitingApproval | None'"
@@ -23,7 +24,8 @@
   "AgentRun": {
     "kind": "class",
     "members": {
-      "__init__": "(self, task: 'str', repo_path: 'str', config: 'AgentConfig', id: 'str' = <factory>, state: 'RunState' = <RunState.PENDING: 'pending'>, messages: 'list[Message]' = <factory>, iterations: 'int' = 0, total_tokens: 'TokenUsage' = <factory>, tool_invocations: 'list[ToolInvocation]' = <factory>, created_at: 'datetime' = <factory>, completed_at: 'datetime | None' = None, error: 'str | None' = None, verification: 'VerificationResult | None' = None, contract_evaluation: 'ContractEvaluation | None' = None, context_stats: 'dict[str, Any]' = <factory>, task_images: 'list[ImageContent]' = <factory>) -> None"
+      "__init__": "(self, task: 'str', repo_path: 'str', config: 'AgentConfig', id: 'str' = <factory>, state: 'RunState' = <RunState.PENDING: 'pending'>, messages: 'list[Message]' = <factory>, iterations: 'int' = 0, total_tokens: 'TokenUsage' = <factory>, tool_invocations: 'list[ToolInvocation]' = <factory>, created_at: 'datetime' = <factory>, completed_at: 'datetime | None' = None, error: 'str | None' = None, verification: 'VerificationResult | None' = None, contract_evaluation: 'ContractEvaluation | None' = None, context_stats: 'dict[str, Any]' = <factory>, task_images: 'list[ImageContent]' = <factory>) -> None",
+      "cost_usd": "(self) -> 'float'"
     }
   },
   "ApprovalAnswer": {
@@ -49,6 +51,12 @@
     "members": {
       "__init__": "(self, tool_name: 'str', arguments: 'dict[str, Any]', category: 'str', reason: 'str', rule: 'str' = '', private_details: 'tuple[PrivateDetail, ...]' = (), also_categories: 'tuple[str, ...]' = ()) -> None",
       "categories": "(self) -> 'frozenset[str]'"
+    }
+  },
+  "DelegatedResult": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, tool: 'str', result: 'RunResult') -> None"
     }
   },
   "EventBus": {
@@ -166,7 +174,7 @@
   "RunResult": {
     "kind": "class",
     "members": {
-      "__init__": "(self, run_id: 'str', state: 'str', verified: 'bool', patch: 'str', message: 'str', error: 'str | None', iterations: 'int', total_tokens: 'int', run: 'AgentRun', artifacts: 'dict[str, bytes]' = <factory>, output: 'Any' = None, workspace: 'str' = '', waiting_approval: 'WaitingApproval | None' = None) -> None",
+      "__init__": "(self, run_id: 'str', state: 'str', verified: 'bool', patch: 'str', message: 'str', error: 'str | None', iterations: 'int', total_tokens: 'int', run: 'AgentRun', artifacts: 'dict[str, bytes]' = <factory>, output: 'Any' = None, workspace: 'str' = '', waiting_approval: 'WaitingApproval | None' = None, cost_usd: 'float' = 0.0, delegated: 'list[DelegatedResult]' = <factory>) -> None",
       "from_run": "(cls, run: 'AgentRun', *, output: 'Any' = None, workspace: 'str' = '', waiting_approval: 'WaitingApproval | None' = None) -> 'RunResult'",
       "ok": "(self) -> 'bool'"
     }
@@ -324,6 +332,76 @@
   "run": {
     "kind": "function",
     "signature": "(task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, provider: 'str | None' = None, model: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, **agent_options: 'Any') -> 'RunResult'"
+  },
+  "scoring.Answer": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, case: 'Case', text: 'str', output: 'Any' = None, result: 'RunResult | None' = None) -> None"
+    }
+  },
+  "scoring.Case": {
+    "kind": "class",
+    "members": {
+      "digest": "(self) -> 'str'",
+      "model_post_init": "(self: 'BaseModel', context: 'Any', /) -> 'None'",
+      "repo_path": "(self) -> 'Path | None'"
+    }
+  },
+  "scoring.Check": {
+    "kind": "class",
+    "members": {
+      "label": "(self) -> 'str'"
+    }
+  },
+  "scoring.CheckResult": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, check: 'str', passed: 'bool', detail: 'str' = '') -> None"
+    }
+  },
+  "scoring.Comparison": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, improved: 'list[str]', worse: 'list[str]', same: 'list[str]', not_compared: 'list[str]', before_rate: 'float', after_rate: 'float', before_cost_usd: 'float', after_cost_usd: 'float') -> None"
+    }
+  },
+  "scoring.ScoreReport": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, target: 'str', results: 'list[Scored]', not_run: 'list[str]' = <factory>, schema: 'str' = 'agent-score-v1') -> None",
+      "cost_usd": "(self) -> 'float'",
+      "pass_rate": "(self) -> 'float'",
+      "passed": "(self) -> 'int'",
+      "seconds": "(self) -> 'float'",
+      "to_json": "(self) -> 'dict[str, Any]'",
+      "total": "(self) -> 'int'"
+    }
+  },
+  "scoring.Scored": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, case: 'str', digest: 'str', passed: 'bool', reason: 'str' = '', checks: 'list[CheckResult]' = <factory>, answer: 'str' = '', cost_usd: 'float' = 0.0, tokens: 'int' = 0, seconds: 'float' = 0.0, run_id: 'str' = '') -> None"
+    }
+  },
+  "scoring.compare": {
+    "kind": "function",
+    "signature": "(before: 'ScoreReport', after: 'ScoreReport') -> 'Comparison'"
+  },
+  "scoring.load_cases": {
+    "kind": "function",
+    "signature": "(path: 'str | Path') -> 'list[Case]'"
+  },
+  "scoring.load_report": {
+    "kind": "function",
+    "signature": "(path: 'str | Path') -> 'ScoreReport'"
+  },
+  "scoring.load_target": {
+    "kind": "function",
+    "signature": "(spec: 'str') -> 'tuple[Any, Any]'"
+  },
+  "scoring.score": {
+    "kind": "function",
+    "signature": "(target: 'Any', cases: 'Sequence[Case]', *, name: 'str' = '', functions: 'Any' = None, repeat: 'int' = 1, jobs: 'int' = 1, max_cost_usd: 'float | None' = None, on_scored: 'Callable[[Scored], None] | None' = None) -> 'ScoreReport'"
   },
   "stream.Progress": {
     "kind": "class",

@@ -342,6 +342,24 @@ def test_an_answer_must_be_a_real_yes_or_no_from_someone() -> None:
         ApprovalAnswer(True, "d", " ")
 
 
+def test_an_agent_called_as_a_tool_is_refused_not_paused() -> None:
+    """It cannot pause its caller, and it must not run the action unasked either."""
+    inner, seen = _agent(
+        call("refund", order_id="A-1", amount=1), reply("I could not"), wait_for_approval=False
+    )
+    helper = inner.as_tool("helper", "Handles refunds.")
+    lead, _ = _agent(call("helper", task="Refund A-1"), reply("Done"), tools=[helper])
+    result = lead.run_sync("Refund A-1")
+    assert result.state == "completed"
+    assert result.waiting_approval is None
+    assert REFUNDS == []
+    assert "No interactive approver available" in (seen.requests[1][-1].content or "")
+
+    waits, _ = _agent()
+    with pytest.raises(ValueError, match="cannot be a tool"):
+        waits.as_tool("helper", "Handles refunds.")
+
+
 def test_options_that_cannot_wait_are_refused() -> None:
     async def now(_request: object) -> bool:
         return True

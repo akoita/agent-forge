@@ -41,6 +41,7 @@ _COMMANDS: dict[str, str] = {
     "replay": "agent_forge.cli.runs:replay",
     "resume": "agent_forge.cli.runs:resume",
     "run": "agent_forge.cli.runs:run",
+    "score": "agent_forge.cli.score:score_group",
     "session": "agent_forge.cli.session:session_group",
     "share": "agent_forge.cli.share:share_group",
     "skills": "agent_forge.cli.standards:skills_group",

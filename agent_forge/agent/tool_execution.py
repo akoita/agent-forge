@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.agent.budget import StopRequested, await_unless_stopped
+from agent_forge.agent.delegation import calling
 from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
 from agent_forge.agent.hooks import (
     HookDecision,
@@ -942,11 +943,12 @@ async def _execute_with_retry(
             async with _watched_output(
                 tool, tool_call, call_args, sandbox, run.id, event_bus, kept
             ):
-                result = await await_unless_stopped(
-                    tool.execute(call_args, sandbox),  # type: ignore[attr-defined]
-                    cancellation_token,
-                    grace_seconds=grace,
-                )
+                with calling(run, str(getattr(tool, "name", ""))):
+                    result = await await_unless_stopped(
+                        tool.execute(call_args, sandbox),  # type: ignore[attr-defined]
+                        cancellation_token,
+                        grace_seconds=grace,
+                    )
             return _masked(result, sandbox)
 
         except ToolExecutionError as exc:

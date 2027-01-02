@@ -254,8 +254,7 @@ async def react_loop(
     hook_runner, hooks_token = await _start_hooks(run, active_journal)
     start_long_run(run, active_journal, llm=llm, tools=active_tools, sandbox=sandbox)
     set_trace_context(run.id)
-    tracker = CostTracker(run_id=run.id, pricing_overrides=dict(run.config.pricing_overrides))
-    tracker.earlier_cost_usd = run.earlier_cost_usd
+    tracker = CostTracker(run.id, pricing_overrides=dict(run.config.pricing_overrides), run=run)
     loop_started = time.monotonic()
 
     llm_config = LLMConfig(

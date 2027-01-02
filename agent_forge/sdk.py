@@ -41,9 +41,11 @@ if TYPE_CHECKING:
     from datetime import timedelta
 
     from agent_forge.agent.approvals import ApprovalRequest
+    from agent_forge.agent.contracts import CompletionContract
     from agent_forge.agent.frozen_spec import FrozenSpec
     from agent_forge.agent.journal import RunJournal
     from agent_forge.agent.models import AgentConfig, AgentRun
+    from agent_forge.agent.structured_output import SubmitResultTool
     from agent_forge.agent.waiting_approvals import ApprovalAnswer, WaitingApproval, WaitingGate
     from agent_forge.config import ForgeConfig
     from agent_forge.llm.base import LLMProvider
@@ -51,6 +53,7 @@ if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
     from agent_forge.sdk_session import Session
     from agent_forge.stream import StreamEvent
+    from agent_forge.tools.agent_tool import AgentTool
     from agent_forge.tools.base import Tool, ToolRegistry
 
 
@@ -95,7 +98,7 @@ class RunResult:
         message: The model's last reply.
         error: Why the run did not complete, if it did not.
         iterations: Loop steps used.
-        total_tokens: Tokens used across all model calls.
+        total_tokens: Tokens used across all model calls, those of delegated runs included.
         run: The full :class:`AgentRun`, for anything not summarized here.
         output: For a run with ``output_type``: the validated result, or
             ``None`` when the run ended without one.
@@ -104,6 +107,12 @@ class RunResult:
         waiting_approval: What a ``paused`` run waits for, with
             ``Agent(wait_for_approval=True)``. Show it to a person, then call
             :meth:`Agent.resume`.
+        cost_usd: Estimated cost, that of delegated runs included; 0 when the
+            model's price is unknown.
+        delegated: Runs of other agents that this run's tools started, in the
+            order they ended.
+
+    ``print(result)`` says in plain words how the run ended.
     """
 
     run_id: str
@@ -119,6 +128,8 @@ class RunResult:
     output: Any = None
     workspace: str = ""
     waiting_approval: WaitingApproval | None = None
+    cost_usd: float = 0.0
+    delegated: list[DelegatedResult] = field(default_factory=list, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -158,7 +169,47 @@ class RunResult:
             output=output,
             workspace=workspace,
             waiting_approval=waiting_approval,
+            cost_usd=run.cost_usd,
+            delegated=[DelegatedResult(tool, result) for tool, result in run.delegated],
         )
+
+    def __str__(self) -> str:
+        """How the run ended, why, and what it used."""
+        used = f"{self.iterations} steps, {self.total_tokens:,} tokens, ${self.cost_usd:.4f}"
+        return f"{_outcome(self)}\n({used})"
+
+
+def _outcome(result: RunResult) -> str:
+    check = result.run.verification
+    if check is None:
+        reason = f": {result.error}" if result.error else "."
+        if result.state == "completed":
+            return "Completed. No check was set, so nothing was verified."
+        return f"Ended as {result.state}{reason}"
+    if result.verified and result.ok:
+        return f"Verified: `{check.command}` passed on a clean copy with the change."
+    if result.verified:
+        return f"The check passed, but the run ended as {result.state}: {result.error}"
+    if check.reason == "empty_patch":
+        return "Not verified: the agent changed no files."
+    if check.exit_code:
+        shown = (check.stdout + "\n" + check.stderr).strip().splitlines()[-15:]
+        head = f"Not verified: `{check.command}` ended with exit code {check.exit_code}."
+        return "\n".join([head, *shown])
+    return f"Not verified: {check.reason}."
+
+
+@dataclass(frozen=True)
+class DelegatedResult:
+    """A run that another agent made for this one.
+
+    Attributes:
+        tool: Name of the tool that started it.
+        result: How it ended.
+    """
+
+    tool: str
+    result: RunResult
 
 
 def _load_spec(path: str | Path | None, digest: str | None, repo: Path) -> FrozenSpec | None:
@@ -171,6 +222,24 @@ def _load_spec(path: str | Path | None, digest: str | None, repo: Path) -> Froze
         msg = "spec_digest needs a spec: it is the digest that spec must have"
         raise ValueError(msg)
     return None
+
+
+def _typed_result(
+    output_type: Any, outputs: list[str] | None, *, has_check: bool
+) -> tuple[SubmitResultTool | None, CompletionContract | None]:
+    """The tool a run submits its typed result with, and the contract that asks for it."""
+    if output_type is None:
+        return None, None
+    from agent_forge.agent.contracts import artifact_task_contract, coding_fix_contract
+    from agent_forge.agent.structured_output import SubmitResultTool, result_contract
+
+    submit = SubmitResultTool(output_type)
+    base = None
+    if outputs:
+        base = artifact_task_contract()
+    elif has_check:
+        base = coding_fix_contract(has_verifier=True)
+    return submit, result_contract(submit, base)
 
 
 def _protect_check(
@@ -330,12 +399,116 @@ class Agent:
         return self.config.agent.default_model
 
     def _resolve_api_key(self) -> str:
+        """The provider's key.
+
+        Raises:
+            ValueError: The provider needs a key and none is set.
+        """
         if self._api_key is not None:
             return self._api_key
-        from agent_forge.llm.credentials import resolve_api_key
+        from agent_forge.llm.credentials import missing_key_help, resolve_api_key
+        from agent_forge.llm.qualification import is_api_key_required
 
         settings = self.config.providers.get(self.provider)
-        return resolve_api_key(settings.api_key_env).value if settings is not None else ""
+        if settings is None:
+            return ""
+        key = resolve_api_key(settings.api_key_env).value
+        # A custom client or a routing table brings its own keys.
+        own_client = self.provider_factory is not None or self.config.routing.enabled
+        if not key and not own_client and is_api_key_required(self.config, self.provider):
+            raise ValueError(missing_key_help(self.provider, settings.api_key_env))
+        return key
+
+    def as_tool(
+        self,
+        name: str,
+        description: str,
+        *,
+        repo: str | Path | None = None,
+        verify_command: str | None = None,
+        outputs: list[str] | None = None,
+        output_type: Any = None,
+        files: Mapping[str, str | bytes] | None = None,
+        protected_paths: list[str] | None = None,
+    ) -> AgentTool:
+        """Let another agent call this one, as a tool that takes a task.
+
+        ::
+
+            fixer = Agent(instructions="You fix bugs.").as_tool(
+                "fix_bug", "Fix a described bug.", repo="app/", verify_command="make test"
+            )
+            lead = Agent(tools=[fixer])
+            result = lead.run_sync("Customer email: ...")
+            result.delegated[0].result.patch   # the checked change
+
+        The called agent works on a copy of *repo* (the committed files), so
+        nothing it does changes *repo*. With *verify_command* its patch is
+        checked as in :meth:`run` and the caller is told whether it passed.
+
+        Its tokens and cost count for the calling run and against that run's
+        limits. When this agent has no ``on_approval``, the calling agent's is
+        asked; the stricter ``approval_mode`` of the two applies.
+
+        Args:
+            name: Tool name the calling model sees.
+            description: When to use it, for the calling model.
+            repo: As in :meth:`run`, but always worked on as a copy.
+            verify_command: As in :meth:`run`.
+            outputs: As in :meth:`run`.
+            output_type: As in :meth:`run`; the caller gets the value as JSON.
+            files: As in :meth:`run`.
+            protected_paths: As in :meth:`run`.
+
+        Raises:
+            ValueError: *name* is not a valid tool name, or this agent waits
+                for approvals: a tool call cannot pause its caller.
+        """
+        if self.wait_for_approval:
+            msg = (
+                "An agent with wait_for_approval=True cannot be a tool: its caller cannot "
+                "pause halfway through a call. Use on_approval, or make its actions tools "
+                "of the calling agent"
+            )
+            raise ValueError(msg)
+        from agent_forge.tools.agent_tool import AgentTool
+
+        return AgentTool(
+            self,
+            name,
+            description,
+            repo=repo,
+            verify_command=verify_command,
+            outputs=outputs,
+            output_type=output_type,
+            files=files,
+            protected_paths=protected_paths,
+        )
+
+    def _asking_as(self, caller: Agent) -> Agent:
+        """A copy of this agent for *caller* to call, with its approvals at least as strict."""
+        clone = copy.copy(self)
+        clone.config = self.config.model_copy(deep=True)
+        strictness = ("auto", "prompt", "deny")
+        clone.config.agent.approval_mode = max(
+            self.config.agent.approval_mode,
+            caller.config.agent.approval_mode,
+            key=strictness.index,
+        )
+        if clone.on_approval is None:
+            clone.on_approval = caller.on_approval
+        return clone
+
+    async def _run_on_copy(
+        self, task: str, *, repo: str | Path | None, verify_command: str | None, **options: Any
+    ) -> RunResult:
+        """Run without touching *repo*, also when nothing checks the result."""
+        if repo is None or verify_command is not None:
+            return await self.run(task, repo=repo, verify_command=verify_command, **options)
+        from agent_forge.agent.verification import VerificationWorkspace
+
+        with VerificationWorkspace(str(Path(repo).expanduser()), "true") as scratch:
+            return await self.run(task, repo=scratch.workspace, **options)
 
     async def run(
         self,
@@ -418,6 +591,8 @@ class Agent:
                 "the copy they check is not kept while the run waits"
             )
             raise ValueError(msg)
+        from agent_forge.agent.delegation import calling_run
+
         scratch = _make_scratch(files or {}) if repo is None else None
         target = scratch if scratch is not None else Path(repo or ".").expanduser().resolve()
         repo_path = str(target)
@@ -430,7 +605,7 @@ class Agent:
             )
         try:
             with hold:
-                return await self._run_in(
+                working = self._run_in(
                     task,
                     repo_path,
                     verify_command=verify_command,
@@ -445,6 +620,11 @@ class Agent:
                     spec=_load_spec(spec, spec_digest, target),
                     gate=gate,
                 )
+                if calling_run() is None:
+                    return await working
+                # A run inside another run's tool call gets its own context, so that
+                # its trace, hooks and folder do not replace the caller's.
+                return await asyncio.create_task(working)
         finally:
             paused = gate is not None and gate.waiting is not None
             if scratch is not None and not keep_workspace and not paused:
@@ -470,8 +650,10 @@ class Agent:
         saved_run: AgentRun | None = None,
     ) -> RunResult:
         from agent_forge.agent.approvals import ApprovalGate
+        from agent_forge.agent.delegation import add_to_caller, calling_run, limit_to_caller
         from agent_forge.agent.frozen_spec import describe_spec
         from agent_forge.agent.runner import build_agent_config, run_agent_task
+        from agent_forge.agent.structured_output import describe_result_request
         from agent_forge.agent.verification import VerificationWorkspace, describe_outputs
 
         agent_config = build_agent_config(
@@ -479,6 +661,10 @@ class Agent:
         )
         agent_config.model = self.model
         agent_config.hooks = [*agent_config.hooks, *self._hooks]
+        api_key = self._resolve_api_key()
+        caller = calling_run()
+        if caller is not None:
+            limit_to_caller(agent_config, caller)
         if dev_session is not None:
             agent_config.usage_notes = False  # a conversation, not a countdown
         has_check = verify_command is not None or spec is not None
@@ -495,25 +681,8 @@ class Agent:
             allow_check_changes,
             verified=has_check,
         )
-        extra_tools: list[Tool] = []
-        contract = None
-        submit = None
-        if output_type is not None:
-            from agent_forge.agent.contracts import artifact_task_contract, coding_fix_contract
-            from agent_forge.agent.structured_output import (
-                SubmitResultTool,
-                describe_result_request,
-                result_contract,
-            )
-
-            submit = SubmitResultTool(output_type)
-            extra_tools.append(submit)
-            base = None
-            if outputs:
-                base = artifact_task_contract()
-            elif has_check:
-                base = coding_fix_contract(has_verifier=True)
-            contract = result_contract(submit, base)
+        submit, contract = _typed_result(output_type, outputs, has_check=has_check)
+        if submit is not None:
             task += describe_result_request()
         workspace_cm: Any = (
             VerificationWorkspace(
@@ -548,11 +717,11 @@ class Agent:
                 self.config,
                 agent_config,
                 self.provider,
-                self._resolve_api_key(),
+                api_key,
                 event_bus=event_bus,
                 approval_gate=approval_gate,
                 completion_contract=contract,
-                tools_factory=self._run_tools_factory(extra_tools),
+                tools_factory=self._run_tools_factory([submit] if submit is not None else []),
                 sandbox_factory=self.sandbox_factory,
                 provider_factory=self.provider_factory,
                 react_loop_fn=self.react_loop_fn,
@@ -567,12 +736,19 @@ class Agent:
                 saved_run=saved_run,
             )
         output = submit.value if submit is not None and submit.submitted else None
-        return RunResult.from_run(
+        result = RunResult.from_run(
             run,
             output=output,
             workspace=repo_path,
             waiting_approval=gate.waiting if gate is not None else None,
         )
+        if caller is not None:
+            add_to_caller(caller, run, result)
+        elif result.state == "verification_failed":
+            from agent_forge.observability import get_logger
+
+            get_logger("sdk").warning("run_not_verified", reason=str(result))
+        return result
 
     def _waiting_gate(self, **context: bool) -> tuple[WaitingGate, Any]:
         """The gate of a new run that may pause, and the hold on that run."""
@@ -647,7 +823,12 @@ class Agent:
 
     def _run_tools_factory(self, run_tools: list[Tool]) -> Callable[[], ToolRegistry] | None:
         """The tools factory for a run: the configured one plus :attr:`tools`."""
-        extra = [*self.tools, *run_tools]
+        from agent_forge.tools.agent_tool import AgentTool
+
+        extra = [
+            *(t.for_caller(self) if isinstance(t, AgentTool) else t for t in self.tools),
+            *run_tools,
+        ]
         if not extra:
             return self.tools_factory
         base = self.tools_factory
@@ -746,10 +927,15 @@ class Agent:
         repo: str | Path | None = None,
         verify_command: str | None = None,
         base_revision: str | None = None,
+        event_bus: EventBus | None = None,
         outputs: list[str] | None = None,
         output_type: Any = None,
         files: Mapping[str, str | bytes] | None = None,
         keep_workspace: bool = False,
+        protected_paths: list[str] | None = None,
+        allow_check_changes: bool | None = None,
+        spec: str | Path | None = None,
+        spec_digest: str | None = None,
     ) -> RunResult:
         """Blocking form of :meth:`run`, for scripts without an event loop."""
         return asyncio.run(
@@ -758,10 +944,15 @@ class Agent:
                 repo=repo,
                 verify_command=verify_command,
                 base_revision=base_revision,
+                event_bus=event_bus,
                 outputs=outputs,
                 output_type=output_type,
                 files=files,
                 keep_workspace=keep_workspace,
+                protected_paths=protected_paths,
+                allow_check_changes=allow_check_changes,
+                spec=spec,
+                spec_digest=spec_digest,
             )
         )
 
@@ -880,4 +1071,4 @@ def run(
     )
 
 
-__all__ = ["Agent", "FileSessionStore", "RunResult", "SessionStore", "run"]
+__all__ = ["Agent", "DelegatedResult", "FileSessionStore", "RunResult", "SessionStore", "run"]

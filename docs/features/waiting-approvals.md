@@ -87,7 +87,8 @@ Try both steps without a key: `python examples/apps/approve_later.py --scripted`
 ## Limits
 
 - Not with `verify_command`, `spec`, `Agent.session()` or a custom `react_loop_fn` yet. Each raises `ValueError`.
-- A gated call inside a subagent or a Code Mode script is refused, because its parent call cannot stop halfway.
+- A gated call inside a subagent, a Code Mode script or an [agent used as a tool](agent-teams.md) is refused, because its parent call cannot stop halfway. An agent that waits cannot be a tool itself.
+- `result.delegated` lists only the runs since the last resume. Their cost is always counted.
 - The run folder must be on the same machine or a shared disk.
 - The time limit of a run starts again at each resume. Steps, tokens and cost carry over.
 - In the Python SDK only. The terminal and Studio ask while they run. The hosted service has [its own approvals](hosted-service.md), which still end with the server.
