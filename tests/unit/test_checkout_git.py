@@ -128,6 +128,25 @@ def test_a_path_is_a_name_and_never_a_pattern(repo: Path) -> None:
     assert _git(repo, "diff", "--cached", "--name-only").split() == ["app.py"]
 
 
+def test_named_files_are_committed_beside_a_submodule(repo: Path, tmp_path: Path) -> None:
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    _git(lib, "init", "-q")
+    _git(lib, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+         "commit", "-q", "--allow-empty", "-m", "one")  # fmt: skip
+    _git(repo, "add", "lib")
+    _git(repo, "commit", "-q", "-m", "lib")
+    (repo / "app.py").write_text("print('b')\n")
+    _git(lib, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+         "commit", "-q", "--allow-empty", "-m", "two")  # fmt: skip
+
+    with pytest.raises(CheckoutGitError, match="did not match any files"):
+        asyncio.run(commit_checkout(repo, "All", paths=["*.py"]))
+    asyncio.run(commit_checkout(repo, "App", paths=["app.py"]))
+
+    assert _git(repo, "show", "--name-only", "--format=", "HEAD").split() == ["app.py"]
+
+
 def test_a_merge_the_user_settled_is_committed_whole(repo: Path) -> None:
     _git(repo, "checkout", "-q", "-b", "other")
     (repo / "app.py").write_text("print('other')\n")

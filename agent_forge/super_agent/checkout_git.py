@@ -205,7 +205,8 @@ def _commit_sync(root: Path, message: str, paths: list[str], include_all: bool) 
             _check(added, "Staging changed files")
         if to_stage:
             # Each path is a file's name, also where git could read it as a pattern.
-            added = _run(root, "--literal-pathspecs", "add", "--", *to_stage, index=index)
+            named = [f":(literal){path}" for path in to_stage]
+            added = _run(root, "add", "--", *named, index=index)
             _check(added, "Staging " + ", ".join(to_stage))
         staged = _run(root, "diff", "--cached", "--name-only", index=index)
         files = [line for line in _check(staged, "git diff").splitlines() if line]
