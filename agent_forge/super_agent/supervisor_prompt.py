@@ -120,6 +120,10 @@ reply in this chat said you could not see it. Threads work in their own copies.
 Top-level entries: {entries}
 """
 
+_NOTES_AND_THREADS = """
+Threads read the same notes, so do not copy them into a thread's instructions.
+"""
+
 _WEB_FETCH_ONLY = """\
 ## Web
 The user gave you full access, so web_fetch reads public web pages and files. \
@@ -153,7 +157,12 @@ def _swarm_prompt() -> str:
 
 
 def build_supervisor_prompt(
-    root: str | Path, *, swarms: bool = False, on_ready: str = "ask", web: str = ""
+    root: str | Path,
+    *,
+    swarms: bool = False,
+    on_ready: str = "ask",
+    web: str = "",
+    notes: str = "",
 ) -> str:
     """Render the supervisor system prompt for the workspace at *root*.
 
@@ -162,6 +171,7 @@ def build_supervisor_prompt(
         swarms: Add the section on when and how to run a swarm.
         on_ready: The folder's policy for finished threads: ask, merge, or pull_request.
         web: The web access the turn has: "" (none), "fetch", or "search".
+        notes: The project's notes, as ``notes_for_prompt`` renders them.
     """
     path = Path(root)
     try:
@@ -176,7 +186,7 @@ def build_supervisor_prompt(
     if len(names) > _TOP_LEVEL_LIMIT:
         shown += f", and {len(names) - _TOP_LEVEL_LIMIT} more"
     web_section = {"fetch": _WEB_FETCH_ONLY, "search": _WEB_FETCH_AND_SEARCH}.get(web, _NO_WEB)
-    return _SUPERVISOR_PROMPT.format(
+    prompt = _SUPERVISOR_PROMPT.format(
         root=path.name or str(path),
         path=str(path.resolve()) if path.is_absolute() else str(path),
         guidelines=format_guidelines(),
@@ -185,3 +195,4 @@ def build_supervisor_prompt(
         swarms=_swarm_prompt() if swarms else "",
         on_ready=on_ready,
     )
+    return f"{prompt}\n{notes}\n{_NOTES_AND_THREADS}" if notes else prompt

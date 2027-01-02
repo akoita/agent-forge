@@ -284,6 +284,7 @@ def test_the_route_table_matches_the_routes_the_bridge_has(tmp_path: Path) -> No
         "POST /workspace/memory/add",
         "POST /workspace/memory/clear",
         "POST /workspace/memory/remove",
+        "POST /workspace/memory/suggestion",
     }
     assert all(entry.startswith("GET ") for entry in opened["view"])
     assert not any("provider-keys" in e or "connections" in e for e in opened["view"])

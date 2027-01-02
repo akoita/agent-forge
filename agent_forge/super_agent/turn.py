@@ -82,7 +82,9 @@ async def run_super_agent_turn(
         images: Images attached to the prompt.
         connections: The user's connected services.
     """
+    from agent_forge.agent.memory import notes_for_prompt
     from agent_forge.agent.runner import run_agent_task
+    from agent_forge.tools.suggest_note import notes_enabled
 
     sup_cfg = cfg.model_copy(deep=True)
     sup_cfg.context.enabled = False
@@ -100,6 +102,7 @@ async def run_super_agent_turn(
         swarms_on = False
     provider, model = agent_cfg.provider, agent_cfg.model
     web = supervisor_web_access(cfg, full_access=full_access)
+    notes = await asyncio.to_thread(notes_for_prompt, folder, cfg.context)
     return await run_agent_task(
         prompt,
         folder,
@@ -131,8 +134,9 @@ async def run_super_agent_turn(
         stream_tokens=True,
         task_images=images or None,
         system_prompt=build_supervisor_prompt(
-            folder, swarms=swarms_on, on_ready=threads.on_ready(root), web=web
+            folder, swarms=swarms_on, on_ready=threads.on_ready(root), web=web, notes=notes
         )
         + supervisor_shared_chat_note(dev, separate_copy=separate_copy),
         connections=connections,
+        notes_folder=folder if notes_enabled(cfg) else None,
     )

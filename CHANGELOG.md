@@ -4,8 +4,13 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Agents suggest notes for the project's memory ([guide](docs/guide/ask-and-steer.md#things-it-should-always-know)):** ask the agent to remember something, or let it suggest a lasting fact it learned. The note waits under its answer with **Keep** and **Dismiss**, and the agent goes on working. In the terminal, use `/memory keep <id>` or `agent-forge memory keep <id>`.
+
 ### Changed
 
+- **Every agent follows the project's notes ([guide](docs/guide/ask-and-steer.md#things-it-should-always-know)):** the Super-Agent and its threads now read them too, and a chat that is already open reads the current ones. When the notes do not all fit, the oldest are left out instead of the newest. An agent's file tools ask before they change the notes.
 - **A killed program keeps its turn in the Python SDK ([reference](docs/features/sdk-streaming-and-sessions.md#hold-a-conversation)):** when your program is killed during a turn of a saved session, `resume=` records the turn as `interrupted` with its finished steps, and the next `send` continues from them, as in Studio and the terminal chat.
 - **A hosted conversation keeps a stopped turn's steps ([reference](docs/hosted-service.md)):** when the service restarts or crashes during a turn, or the turn is cancelled or fails, the next message continues from the steps that had finished. Before, the agent started again without knowing what it had done.
 - **A swarm remembers outside text between members ([guide](docs/guide/stay-in-control.md#after-the-agent-reads-outside-text)):** once a member of a swarm has read outside text, the members started after it ask as that one does.

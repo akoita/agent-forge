@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_forge.agent.approvals import ApprovalGate
+from agent_forge.agent.memory import RepoMemoryStore
 from agent_forge.agent.models import AgentConfig, RunState
 from agent_forge.host_programs import sandbox_can_write
 from agent_forge.orchestration import inner_git as module
@@ -292,6 +293,7 @@ class TestTickets:
     ) -> None:
         seen: list[dict[str, str]] = []
         prompts: list[str] = []
+        RepoMemoryStore(root).add("Tests need the database.")
 
         async def _loop(run: Any, _llm: Any, _tools: Any, sandbox: Any, **_kwargs: Any) -> Any:
             prompts.append(run.config.system_prompt)
@@ -322,6 +324,8 @@ class TestTickets:
         )
         assert (await worker(context)).success
         assert "of their own: shop, shop/vendor/lib." in prompts[0]
+        # The notes come from the user's folder: this copy of it has none.
+        assert "Tests need the database." in prompts[0]
         checked = await verify_patch_independently(
             repo_root=root,
             base_revision=context.base_revision,

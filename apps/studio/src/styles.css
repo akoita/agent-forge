@@ -2695,6 +2695,57 @@ button.composer-chip-model {
   }
 }
 
+/* A note the agent suggested: in the chat where it did, and in the Memory panel. */
+.note-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+
+.note-card-head,
+.note-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.note-replaces,
+.note-warning {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.note-warning {
+  color: var(--warning);
+}
+
+.note-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.note-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 50%;
+  overflow-y: auto;
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.note-suggestions h3 {
+  margin: 0;
+}
+
 .memory-card-text {
   font-size: var(--font-size-md);
   line-height: 1.45;

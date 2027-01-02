@@ -1174,6 +1174,7 @@ def _build_initial_system_prompt(
         tool_defs,
         repo_instructions=instructions.rendered or None,
         repo_map=repo_map.rendered or None,
+        repo_memory=context_engine.repo_memory_rendered or None,
         scoped_instructions=context_engine.task_scoped_instructions_rendered or None,
     )
 

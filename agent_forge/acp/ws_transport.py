@@ -46,6 +46,7 @@ from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.ws_connections import register_connection_routes
 from agent_forge.acp.ws_extensions import register_extension_routes
 from agent_forge.acp.ws_factory import register_factory_report_route
+from agent_forge.acp.ws_memory_routes import register_memory_routes
 from agent_forge.acp.ws_merged import register_merged_changes_route
 from agent_forge.acp.ws_people import (
     PERSON_COOKIE_PATH,
@@ -75,7 +76,6 @@ from agent_forge.acp.ws_workspace import (
     WorkspaceHolder,
     _list_host_directories,
 )
-from agent_forge.agent.memory import RepoMemoryStore
 from agent_forge.agent.session import SessionStore
 from agent_forge.config import load_config
 from agent_forge.llm.credentials import CredentialStore
@@ -129,23 +129,6 @@ class WriteFileBody(BaseModel):
 
     path: str = Field(min_length=1, max_length=1024)
     content: str
-
-
-class MemoryAddBody(BaseModel):
-    """Request body for adding a persistent repository memory entry."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    text: str = Field(min_length=1, max_length=2000)
-    category: str = Field(default="general", max_length=64)
-
-
-class MemoryRemoveBody(BaseModel):
-    """Request body for removing a repository memory entry by ID or prefix."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    entry_id: str = Field(min_length=1, max_length=64)
 
 
 class ForwardPortBody(BaseModel):
@@ -985,72 +968,6 @@ def _register_workspace_git_routes(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _serialize_memory_snapshot(store: RepoMemoryStore) -> dict[str, Any]:
-    entries = [
-        {
-            "id": item.id,
-            "category": item.category,
-            "text": item.text,
-            "created_at": item.created_at,
-        }
-        for item in store.load_entries()
-    ]
-    raw = store.raw_text()
-    return {"path": store.relative_path, "entries": entries, "raw": raw}
-
-
-def _register_workspace_memory_routes(
-    app: FastAPI,
-    auth: ACPTransportAuth,
-    workspace: WorkspaceHolder,
-) -> None:
-    def _store() -> RepoMemoryStore:
-        return RepoMemoryStore(workspace.require().root)
-
-    @app.get("/workspace/memory")
-    async def workspace_memory_list(request: Request) -> dict[str, Any]:
-        auth.authenticate_http(request)
-        return await asyncio.to_thread(_serialize_memory_snapshot, _store())
-
-    @app.post("/workspace/memory/add")
-    async def workspace_memory_add(request: Request, body: MemoryAddBody) -> dict[str, Any]:
-        auth.authenticate_http(request, require_csrf=True)
-        store = _store()
-        try:
-            entry, added = await asyncio.to_thread(store.add, body.text, category=body.category)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        snapshot = await asyncio.to_thread(_serialize_memory_snapshot, store)
-        return {
-            "added": added,
-            "entry": {
-                "id": entry.id,
-                "category": entry.category,
-                "text": entry.text,
-                "created_at": entry.created_at,
-            },
-            **snapshot,
-        }
-
-    @app.post("/workspace/memory/remove")
-    async def workspace_memory_remove(request: Request, body: MemoryRemoveBody) -> dict[str, Any]:
-        auth.authenticate_http(request, require_csrf=True)
-        store = _store()
-        removed = await asyncio.to_thread(store.remove, body.entry_id)
-        if not removed:
-            raise HTTPException(status_code=404, detail=f"Memory entry not found: {body.entry_id}")
-        snapshot = await asyncio.to_thread(_serialize_memory_snapshot, store)
-        return {"removed": True, **snapshot}
-
-    @app.post("/workspace/memory/clear")
-    async def workspace_memory_clear(request: Request) -> dict[str, Any]:
-        auth.authenticate_http(request, require_csrf=True)
-        store = _store()
-        cleared = await asyncio.to_thread(store.clear)
-        snapshot = await asyncio.to_thread(_serialize_memory_snapshot, store)
-        return {"cleared": cleared, **snapshot}
-
-
 def _resolve_studio_asset(assets_root: Path, asset_path: str) -> Path:
     if "\x00" in asset_path or "\\" in asset_path or asset_path.startswith("/"):
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -1402,7 +1319,7 @@ def create_acp_ws_app(
     _register_preview_routes(app, auth, forwarder)
     _register_rerun_route(app, auth, forwarder)
     _register_workspace_git_routes(app, auth, workspace)
-    _register_workspace_memory_routes(app, auth, workspace)
+    register_memory_routes(app, auth, workspace)
     runner = SuperDispatchRunner(super_dispatch_fn)
     app.state.super_dispatch = runner
     _register_workspace_super_routes(app, auth, workspace, runner)

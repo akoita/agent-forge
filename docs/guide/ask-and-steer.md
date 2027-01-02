@@ -51,7 +51,17 @@ Choose the model's name under the prompt box. The list shows prices, cheapest fi
 
 ## Things it should always know
 
-Open **Memory** on the left and add a short note, such as "Run `make test` before you finish". The agent reads the notes of the project in every chat. They are saved in the project, in `.agent-forge/memory.md`.
+Tell the agent in the chat, for example "remember that the tests need the database". It writes a short note and shows it under its answer:
+
+![A suggested note under the agent's answer, with the buttons Keep and Dismiss](images/suggested-note.png)
+
+- **Keep** saves the note for this project. **Dismiss** drops it, and the agent does not suggest it again.
+- The agent can also suggest a note by itself when it learns something lasting, such as a correction from you. It goes on working while you decide.
+- Read the note before you keep it, above all when it says that the agent had read text from outside the project.
+
+**Memory** on the left lists the notes. A number on it says how many suggestions wait. You can also add a note there yourself, or remove one.
+
+The Agent, the Super-Agent and its threads all follow the notes, in new chats and in open ones. They are saved in the project, in `.agent-forge/memory.md`. When there are too many, the oldest are left out, so remove those you no longer need.
 
 If the project has an `AGENTS.md` file with instructions, the agent follows it too. The file must be in the project: a link to a file outside it is not read.
 

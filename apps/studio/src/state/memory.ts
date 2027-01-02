@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import type { MemoryEntry, MemoryResponse, WorkspaceTransport } from "../types/workspace";
+import type { MemoryEntry, MemoryResponse, NoteSuggestion, WorkspaceTransport } from "../types/workspace";
 import type { Notices } from "./notices";
 
 const DEFAULT_MEMORY_PATH = ".agent-forge/memory.md";
@@ -7,6 +7,7 @@ const DEFAULT_MEMORY_PATH = ".agent-forge/memory.md";
 /** Repository memory entries, and the calls that change them. */
 export function useMemoryStore(client: WorkspaceTransport, notices: Notices, reloadWorkspace: () => Promise<void>) {
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
+  const [suggestions, setSuggestions] = useState<NoteSuggestion[]>([]);
   const [path, setPath] = useState(DEFAULT_MEMORY_PATH);
   const [loading, setLoading] = useState(false);
   const { reportError } = notices;
@@ -23,6 +24,7 @@ export function useMemoryStore(client: WorkspaceTransport, notices: Notices, rel
         if (latest.current !== client) return;
         if (!reload) setPath(resp.path || DEFAULT_MEMORY_PATH);
         setEntries(resp.entries);
+        setSuggestions(resp.suggestions ?? []);
         if (reload) await reloadWorkspace();
       } catch (err) {
         reportError(err, fallback);
@@ -51,9 +53,22 @@ export function useMemoryStore(client: WorkspaceTransport, notices: Notices, rel
     () => run(client.clearMemory?.bind(client), "Failed to clear memory.", true),
     [client, run],
   );
-  const reset = useCallback(() => setEntries([]), []);
+  /** Save a suggested note, or drop it. */
+  const answer = useCallback(
+    (suggestionId: string, keep: boolean) =>
+      run(
+        client.answerNote ? () => client.answerNote!(suggestionId, keep) : undefined,
+        keep ? "Failed to save the note." : "Failed to dismiss the note.",
+        true,
+      ),
+    [client, run],
+  );
+  const reset = useCallback(() => {
+    setEntries([]);
+    setSuggestions([]);
+  }, []);
 
-  return { entries, path, loading, load, add, remove, clear, reset };
+  return { entries, suggestions, path, loading, load, add, remove, clear, answer, reset };
 }
 
 export type MemoryStore = ReturnType<typeof useMemoryStore>;

@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.agent.memory import DEFAULT_MEMORY_PATH
 from agent_forge.observability import get_logger
 from agent_forge.outside_text import outside_text_was_read
 from agent_forge.sandbox.base import protected_workspace_path
@@ -222,6 +223,20 @@ def _classify_protected_write(tool_name: str, arguments: dict[str, Any]) -> Appr
             "files there on your machine."
         ),
         rule=f"{tool_name} into .git, editor settings, hooks or plugins",
+    )
+
+
+def _classify_notes_write(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
+    """Ask before a file tool changes the project's notes, which later chats follow."""
+    paths = [posixpath.normpath(path).lower() for path in _written_paths(tool_name, arguments)]
+    if not any(f"/{path}".endswith(f"/{DEFAULT_MEMORY_PATH}") for path in paths):
+        return None
+    return ApprovalRequest(
+        tool_name=tool_name,
+        arguments=arguments,
+        category=PROTECTED_WRITE_CATEGORY,
+        reason="Changes the project's notes, which every later chat follows.",
+        rule=f"{tool_name} on the project's notes",
     )
 
 
@@ -508,7 +523,9 @@ def classify_destructive_tool_call(
         declarative_req = _classify_declarative_tool(tool_name, arguments, tool)
         if declarative_req is not None:
             return declarative_req
-    protected = _classify_protected_write(tool_name, arguments)
+    protected = _classify_protected_write(tool_name, arguments) or _classify_notes_write(
+        tool_name, arguments
+    )
     if protected is not None:
         return protected
     # With some sign-ins a pull request is not gated until outside text was read.

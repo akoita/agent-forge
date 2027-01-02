@@ -47,13 +47,21 @@ def test_writes_into_protected_folders_ask(tool: str, arguments: dict[str, objec
         ("write_file", {"path": "src/vscode_helper.py", "content": ""}),
         ("write_file", {"path": ".github/workflows/ci.yml", "content": ""}),
         ("run_shell", {"command": "cat .git/config"}),
-        ("write_file", {"path": ".agent-forge/memory.md", "content": ""}),
+        ("run_shell", {"command": "cat .agent-forge/memory.md"}),
+        ("write_file", {"path": "docs/memory.md", "content": ""}),
         ("run_shell", {"command": "ls .agent-forge .agents/skills"}),
         ("run_shell", {"command": "python -m pytest -q"}),
     ],
 )
 def test_ordinary_work_does_not_ask(tool: str, arguments: dict[str, object]) -> None:
     assert classify_destructive_tool_call(tool, dict(arguments)) is None
+
+
+@pytest.mark.parametrize("path", [".agent-forge/memory.md", "./src/../.agent-forge/memory.md"])
+def test_changing_the_notes_later_chats_follow_asks(path: str) -> None:
+    request = classify_destructive_tool_call("write_file", {"path": path, "content": "- x"})
+    assert request is not None
+    assert "later chat" in request.reason
 
 
 def test_protected_dir_ignores_nested_folders() -> None:

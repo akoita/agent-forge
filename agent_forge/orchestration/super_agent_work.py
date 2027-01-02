@@ -20,6 +20,7 @@ from agent_forge.agent.check_integrity import CHECK_TAMPERED_REASON, describe_pr
 from agent_forge.agent.core import react_loop
 from agent_forge.agent.cut_turn import begin_turn, end_turn
 from agent_forge.agent.frozen_spec import write_frozen_files
+from agent_forge.agent.memory import notes_for_prompt
 from agent_forge.agent.models import AgentConfig, RunState
 from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.agent.refusals import refusal_stop
@@ -72,7 +73,7 @@ if TYPE_CHECKING:
     from agent_forge.agent.frozen_spec import SpecOutcome
     from agent_forge.agent.original_tests import OriginalTests
     from agent_forge.agent.removed_code import RemovedCode
-    from agent_forge.config import VerifySettings
+    from agent_forge.config import ContextSettings, VerifySettings
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.events import EventBus
     from agent_forge.orchestration.worktree import IntegrationResult
@@ -462,8 +463,10 @@ class SubagentTicketWorker:
         session_store: SessionStore | None = None,
         thread_network: str = "off",
         repo_root: Path | None = None,
+        context: ContextSettings | None = None,
     ) -> None:
         self._repo_root = repo_root
+        self._context = context
         self._parent_config = parent_config
         self._session_store = session_store
         self._sandbox_config = sandbox_config
@@ -527,6 +530,8 @@ class SubagentTicketWorker:
         system_prompt = build_system_prompt(
             prompt,
             child_tools.list_definitions(),
+            repo_memory=notes_for_prompt(self._repo_root or ctx.worktree_path, self._context)
+            or None,
             sandbox_backend=child_sb_cfg.backend,
             sandbox_image=child_sb_cfg.image,
             network_enabled=False,

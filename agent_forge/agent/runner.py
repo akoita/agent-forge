@@ -10,9 +10,11 @@ from __future__ import annotations
 import dataclasses
 import inspect
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from agent_forge.agent.context import ContextEngine, ContextPolicy
+from agent_forge.agent.memory import with_current_notes
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.prompts import build_hosted_system_prompt, build_system_prompt
 from agent_forge.config import ContextSettings
@@ -43,8 +45,6 @@ from agent_forge.sandbox.toolchain import (
 from agent_forge.token_budget import DEFAULT_STEP_OUTPUT_TOKENS
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from agent_forge.agent.session import DevSession
     from agent_forge.agent.verification import VerificationWorkspace
     from agent_forge.config import ForgeConfig
@@ -515,7 +515,8 @@ def render_task_system_prompt(
         instructions, repo_map_obj = active_context.prepare_initial_context()
         repo_instructions = instructions.rendered or None
         repo_map = repo_map_obj.rendered or None
-        repo_memory = active_context.repo_memory_rendered or None
+        # Read again: an engine kept from an earlier turn holds the notes of that turn.
+        repo_memory = active_context.refresh_repo_memory().rendered or None
         scoped_instructions = active_context.task_scoped_instructions_rendered or None
 
     tool_definitions = tools.list_definitions()
@@ -845,6 +846,19 @@ async def _attach_mcp_tools(
     return manager
 
 
+def _use_project_notes(
+    tools: ToolRegistry, active_context: ContextEngine | None, folder: str | None
+) -> None:
+    """Read the project's notes from *folder*, and let the agent suggest more."""
+    if folder is None:
+        return
+    from agent_forge.tools.suggest_note import attach_note_tool
+
+    if active_context is not None:
+        active_context.notes_folder = Path(folder)
+    attach_note_tool(tools, folder)
+
+
 def _prepare_agent_run_for_task(
     task: str,
     repo_path: str,
@@ -881,9 +895,13 @@ def _prepare_agent_run_for_task(
             return run
         if dev_session.system_prompt and agent_config.system_prompt is None:
             agent_config.system_prompt = dev_session.system_prompt
-        return dev_session.prepare_next_run(
+        run = dev_session.prepare_next_run(
             task, config=agent_config, run_id=run_id, images=task_images
         )
+        if active_context is not None and run.messages[0].role == Role.SYSTEM:
+            notes = active_context.refresh_repo_memory().rendered
+            _refresh_system_message(run, with_current_notes(run.messages[0].content, notes))
+        return run
 
     agent_config.system_prompt = system_prompt or render_task_system_prompt(
         task,
@@ -978,6 +996,7 @@ async def run_agent_task(
     instructions: str | None = None,
     renew_prompt: bool = False,
     connections: ConnectionOptions | None = None,
+    notes_folder: str | None = None,
 ) -> AgentRun:
     """Compose dependencies and execute an agent task via :func:`execute_agent_run`.
 
@@ -996,7 +1015,9 @@ async def run_agent_task(
     does), and *instructions* to add an app's own instructions after the rules.
     *renew_prompt* writes a new system prompt for a session that carries another
     role's, instead of keeping the one it has. Pass *connections* to let the agent
-    use the services the user connected; without it the run has none.
+    use the services the user connected; without it the run has none. Pass
+    *notes_folder*, the user's own folder, to read the project's notes from there when
+    *repo_path* is a copy, and to let the agent suggest notes the user can keep.
 
     Raises:
         ImageInputUnsupportedError: *task_images* is set and the model cannot read images.
@@ -1029,6 +1050,7 @@ async def run_agent_task(
                 dev_session=dev_session,
             )
         )
+        _use_project_notes(tools, active_context, notes_folder)
         sandbox_config = build_sandbox_config(cfg, repo_path=repo_path)
         run_holder: list[AgentRun] = []
         attach_subagent_tool(
