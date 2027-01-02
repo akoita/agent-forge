@@ -264,3 +264,10 @@ def test_the_super_agent_reads_the_notes(project: Path) -> None:
     assert FACT in prompt and "Threads read the same notes" in prompt
     assert "Repository Memory" not in build_supervisor_prompt(project)
     assert notes_for_prompt(project, ContextSettings(memory_enabled=False)) == ""
+
+
+def test_the_memory_command_shows_brackets_as_they_are(project: Path) -> None:
+    store = RepoMemoryStore(project)
+    entry, _ = store.add("Use [bold]make[/bold] and [link=x]this[/link].", category="testing")
+    shown = CliRunner().invoke(main, ["memory", "list", "--repo", str(project)]).output
+    assert f"[{entry.id}]" in shown and "[testing] " + entry.text in shown

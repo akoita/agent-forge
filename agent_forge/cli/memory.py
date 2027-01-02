@@ -65,7 +65,7 @@ def memory_list(
         console.print(f"[dim]No memory entries found in {store.relative_path}.[/dim]")
         return
     for entry in entries:
-        console.print(
+        click.echo(
             f"[{entry.id}] ({entry.created_at or 'undated'}) [{entry.category}] "
             f"{visible_text(entry.text)}"
         )
@@ -89,6 +89,7 @@ def memory_list(
 def memory_add(text: str, repo: str, category: str, output_format: str) -> None:
     """Persist a concise repository learning into .agent-forge/memory.md."""
     from agent_forge.agent.memory import RepoMemoryStore
+    from agent_forge.visible_text import visible_text
 
     store = RepoMemoryStore(repo)
     try:
@@ -111,7 +112,7 @@ def memory_add(text: str, repo: str, category: str, output_format: str) -> None:
         )
         return
     status_word = "Saved" if added else "Already present"
-    console.print(f"[green]{status_word}[/green] [{entry.id}] [{entry.category}] {entry.text}")
+    click.echo(f"{status_word} [{entry.id}] [{entry.category}] {visible_text(entry.text)}")
 
 
 @memory_group.command("remove")
