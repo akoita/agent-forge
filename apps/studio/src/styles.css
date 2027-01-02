@@ -495,8 +495,8 @@ button:disabled {
 .studio-agent-slot {
   position: relative;
   flex: 1 1 0;
-  /* Side panels never squeeze the conversation below this (#457). */
-  min-width: 460px;
+  /* Side panels never squeeze the conversation below this (#457), or 400px on a small window. */
+  min-width: clamp(400px, 36vw, 460px);
   background: var(--bg-root);
   display: flex;
   flex-direction: column;
@@ -677,7 +677,7 @@ body.is-resizing .studio-editor-column {
 
 .studio-editor-column.is-secondary {
   flex: 0 1 40%;
-  min-width: 260px;
+  min-width: 320px;
   background: var(--bg-panel);
 }
 
@@ -2446,7 +2446,8 @@ button.composer-chip-model {
   margin: 0 0 10px;
 }
 
-.starter-prompts .model-health-dry {
+.starter-prompts .model-health-dry,
+.starter-prompts .starter-handover {
   margin: var(--space-3) 0 0;
 }
 
@@ -2534,24 +2535,41 @@ button.composer-chip-model {
   gap: 6px;
 }
 
-.diff-badge {
-  font-size: 10px;
-  text-transform: uppercase;
-  padding: 2px 6px;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--text-on-accent);
-}
-
 .diff-path,
 .terminal-title {
   font-size: 12px;
   font-weight: 600;
 }
 
+/* The file's name gives way in a narrow column; the buttons never do. */
+.diff-review-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.diff-review-meta > select,
+.diff-review-meta > .diff-path {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-review-actions {
+  flex: none;
+  white-space: nowrap;
+}
+
 .diff-host {
   flex: 1;
   min-height: 0;
+}
+
+/* A new file has no old lines: without this, Monaco shows one empty removed line above it. */
+.diff-host.is-new-file .line-delete,
+.diff-host.is-new-file .inline-deleted-margin-view-zone {
+  visibility: hidden;
 }
 
 .terminal-drawer {
@@ -3670,6 +3688,7 @@ code.processes-main {
 
 /* Run meter: usage of the current turn against its limits, in place of the key hints. */
 .run-meter {
+  container-type: inline-size;
   padding: 0 var(--space-1);
   font-size: var(--font-size-xs);
   color: var(--text-muted);
@@ -3680,6 +3699,13 @@ code.processes-main {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-1) var(--space-4);
+}
+
+/* Four gauges side by side run into each other in a narrow chat. */
+@container (max-width: 480px) {
+  .run-meter-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .meter-item {
@@ -4140,7 +4166,10 @@ button.verification-pill {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 12px 8px;
+  box-sizing: border-box;
+  width: calc(100% - 24px);
+  max-width: var(--agent-column);
+  margin: 0 auto 8px;
   padding: 8px 10px;
   border: 1px solid var(--warning);
   border-radius: var(--radius-md);
@@ -4172,7 +4201,8 @@ button.verification-pill {
   text-align: left;
 }
 
-.model-health-dry {
+.model-health-dry,
+.starter-handover {
   margin: 10px 0 0;
   color: var(--text-muted);
   font-size: 12px;
@@ -4823,6 +4853,32 @@ button.verification-pill {
   background: var(--bg-elevated);
 }
 
+.thread-card-top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* With room, what the thread says and what you can do share one row. */
+@container (min-width: 560px) {
+  .thread-card-top {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-4);
+  }
+
+  .thread-card-top > .thread-card-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .thread-card-top > .thread-card-actions {
+    justify-content: flex-end;
+    max-width: 50%;
+    padding-left: 0;
+  }
+}
+
 .thread-card-main {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
@@ -4867,6 +4923,11 @@ button.verification-pill {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.thread-card-sub code,
+.thread-row-sub code {
+  font-size: 0.95em;
 }
 
 .thread-card-status {
@@ -5572,6 +5633,7 @@ button.verification-pill {
   margin-left: auto;
 }
 
+
 .rewind-trigger {
   display: inline-flex;
   align-items: center;
@@ -5860,6 +5922,7 @@ button.verification-pill {
   gap: var(--space-2);
   margin: 0;
   font-size: var(--font-size-md);
+  white-space: nowrap;
 }
 
 .changes-turn-prompt {
@@ -5932,6 +5995,10 @@ button.verification-pill {
 
 .changes-hunk.is-selected {
   border-left-color: var(--accent);
+}
+
+/* Only the bar is tinted: under the lines, the tint would turn red and green into other colours. */
+.changes-hunk.is-selected .changes-hunk-bar {
   background: var(--bg-selected);
 }
 
@@ -6933,6 +7000,11 @@ a.super-btn {
   display: flex;
 }
 
+/* No thread open: the same elements stay in place without taking part in the layout. */
+.agent-unsplit {
+  display: contents;
+}
+
 .agent-split-main,
 .agent-split-side {
   flex: 1 1 0;
@@ -6961,6 +7033,29 @@ a.super-btn {
 
   .agent-split > .resize-handle {
     display: none;
+  }
+}
+
+/* With a diff open too there is no room for both: the thread covers the chat, and Chat leads back. */
+.thread-tabs-back {
+  display: none;
+}
+
+@media (min-width: 1001px) {
+  .agent-split.is-narrow > .agent-split-main,
+  .agent-split.is-narrow > .resize-handle {
+    display: none;
+  }
+
+  .agent-split.is-narrow > .agent-split-side {
+    flex: 1 1 0;
+  }
+
+  .agent-split.is-narrow .thread-tabs-back {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex: none;
   }
 }
 
@@ -7483,6 +7578,15 @@ a.super-btn {
   margin: -2px -4px var(--space-1) var(--space-3);
 }
 
+/* Beside an open thread the chat is too narrow to wrap a prompt around its actions. */
+@media (max-width: 1600px) {
+  .agent-split-main .timeline-user > .timeline-role {
+    float: none;
+    justify-content: flex-end;
+    margin: 0 -4px 0 0;
+  }
+}
+
 .approval-badge-icon {
   color: var(--status-approval);
 }
@@ -7895,6 +7999,13 @@ a.super-btn {
 .api-keys-status {
   font-size: var(--font-size-sm);
   color: var(--text-muted);
+}
+
+.api-keys-get {
+  color: var(--accent-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
 .api-keys-env {

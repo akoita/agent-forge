@@ -166,6 +166,7 @@ export function Workbench() {
 
         {views.agent ? (
           <ChatPanel
+            scratch={store.scratch}
             threadPaneWidth={layout.threadPaneWidth}
             onThreadPaneWidthChange={(value) => updateLayout({ threadPaneWidth: value })}
             chat={{

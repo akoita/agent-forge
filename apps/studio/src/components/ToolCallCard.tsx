@@ -265,7 +265,7 @@ function ToolCallCardImpl({ entry, onOpenLocation, onReviewDiff }: ToolCallCardP
               className="tool-location-link"
               onClick={() => onOpenLocation(loc.path, loc.line ?? null)}
             >
-              {loc.path}
+              {displayPath(loc.path)}
               {loc.line ? `:${loc.line}` : ""}
             </button>
           ))}

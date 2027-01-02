@@ -203,6 +203,15 @@ export function useStudioStore({
     [agent, diagnostics, inlineEdit, notices, viewDispatch],
   );
 
+  // A thread the Super-Agent just started shows as its card at once, not at the next poll.
+  const threadsStarted = agent.timeline.filter(
+    (entry) => entry.kind === "tool" && entry.title === "start_thread" && entry.status === "completed",
+  ).length;
+  const loadThreads = superAgent.load;
+  useEffect(() => {
+    if (threadsStarted > 0) void loadThreads();
+  }, [loadThreads, threadsStarted]);
+
   const { submitPrompt, recheckModel, changeConfigOption, configOptions } = agent;
   const planMode = configOptions.find((option) => option.id === "mode")?.currentValue === PLAN_MODE;
 
@@ -576,7 +585,7 @@ export function useStudioStore({
   const missingKey = useMemo(() => {
     const status = keys.providers.find((p) => p.provider === workerProvider);
     if (!status || status.source !== null) return null;
-    return { provider: status.provider, label: providerLabel(status.provider), envVar: status.envVar };
+    return { provider: status.provider, label: providerLabel(status.provider), envVar: status.envVar, note: status.keyNote };
   }, [keys.providers, workerProvider]);
   const keylessProviders = useMemo(
     () => new Set(keys.providers.filter((p) => p.source === null).map((p) => p.provider)),

@@ -195,6 +195,12 @@ export function headline(entry: ToolCallEntry): Headline {
   if (call) {
     return { verb: running ? "Using" : "Used", subject: `${call.service}: ${call.action}`, code: false };
   }
+  if (name === "start_thread") {
+    return { verb: running ? "Starting a thread:" : "Started a thread:", subject: inputField(entry, "title"), code: false };
+  }
+  if (name === "update_plan") {
+    return { verb: running ? "Writing" : "Wrote", subject: "the plan", code: false };
+  }
   const path = displayPath(inputField(entry, "path", "file_path") || entry.locations[0]?.path || "");
   switch (entry.toolKind) {
     case "execute": {
@@ -251,13 +257,15 @@ function plural(count: number, one: string, many: string): string {
 /** One line for a run of steps: "Read 4 files, ran 2 commands, edited app.py +12 −3". */
 export function summarizeSteps(all: ToolCallEntry[]): string {
   const services = new Set(all.map((e) => serviceCall(e)?.service).filter(Boolean));
-  const entries = all.filter((e) => !serviceCall(e));
+  const planned = all.some((e) => toolName(e) === "update_plan");
+  const entries = all.filter((e) => !serviceCall(e) && toolName(e) !== "update_plan");
   const reads = entries.filter((e) => e.toolKind === "read").length;
   const runs = entries.filter((e) => e.toolKind === "execute").length;
   const searches = entries.filter((e) => e.toolKind === "search").length;
   const fetches = entries.filter((e) => e.toolKind === "fetch").length;
   const edits = entries.filter((e) => e.toolKind === "edit");
-  const others = entries.length - reads - runs - searches - fetches - edits.length;
+  const threads = entries.filter((e) => toolName(e) === "start_thread").length;
+  const others = entries.length - reads - runs - searches - fetches - edits.length - threads;
   const parts: string[] = [];
   if (reads) parts.push(`read ${plural(reads, "file", "files")}`);
   if (searches) parts.push(`searched ${plural(searches, "time", "times")}`);
@@ -279,6 +287,8 @@ export function summarizeSteps(all: ToolCallEntry[]): string {
     parts.push(`edited ${what}${delta}`);
   }
   if (fetches) parts.push(`fetched ${plural(fetches, "page", "pages")}`);
+  if (planned) parts.push("wrote the plan");
+  if (threads) parts.push(`started ${plural(threads, "thread", "threads")}`);
   if (services.size) parts.push(`used ${[...services].join(" and ")}`);
   if (others) parts.push(plural(others, "other step", "other steps"));
   const text = parts.join(", ");

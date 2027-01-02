@@ -6,6 +6,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Added
 
+- **Studio says where to get a key ([guide](docs/guide/install.md#3-add-a-key)):** **API keys** links to each company's key page and says that Google has a free one. `agent-forge doctor` names that page too.
+- **The way to several agents is on the first screen ([guide](docs/guide/super-agent.md#hand-over-work)):** an empty chat with the Agent offers **Hand them to the Super-Agent**, whose first example starts three improvements at once.
+- **See what Apply all changed ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** **See changes** stands beside **Undo**, and both show only in the chat the work came from.
 - **Issue results in Studio ([guide](docs/guide/super-agent.md#tell-an-issue-how-its-work-went)):** finished work that came from a GitHub issue appears under **Needs you**. Read the comment, then post it on the issue or leave it out.
 - **Did the agent change its own check? ([reference](docs/features/check-integrity.md#read-what-a-ticket-did-to-its-check)):** each checked Super-Agent change now records which existing tests, check scripts and protected files it touched, and the issue comment says so, with a risk level and its reasons.
 - **Agents that call other agents ([guide](docs/features/agent-teams.md)):** `Agent.as_tool` gives one agent to another as a tool. The called agent works on a copy, its check decides whether the work passed, and its cost counts against the caller's limit. `RunResult.delegated` holds each run, with its checked patch. `examples/apps/agent_team.py` runs without a key.
@@ -14,11 +17,18 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Changed
 
+- **Shorter thread cards ([guide](docs/guide/super-agent.md)):** a card takes one line in a wide chat. Finished work is now called **Ready** instead of **Committed**, and **Cancel** on a finished thread is now **Discard**.
+- **The mark beside Changes speaks only when files changed ([guide](docs/guide/review-and-undo.md)):** an answer to a question, or work handed to threads, no longer shows **Unchecked**.
+- **A request says why in plain words ([guide](docs/guide/stay-in-control.md#answer-a-request)):** the card shows the command and the reason, and **Details** holds the rule that asked.
+- **Diffs are easier to read:** red and green keep their colours on the change you are at, the review bar fits a narrow pane, a new file no longer starts with an empty red line, and the editor uses Studio's colours in the light and dark themes. A small window gives the diff more room, and a thread opened next to a diff covers the chat until you choose **Chat**.
 - **Pull requests that are quick to review ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** a thread's pull request starts with the check result, whether the agent changed its own check, what was not checked, a risk level, and the files to read first. These come from Agent Forge's record, not from the agent's words.
 - **`agent-forge super report` asks before it posts ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** it shows each comment first. A scheduled run now needs `--yes`, or it posts nothing and exits 1. Its JSON output gains `declined` and `waiting`.
 
 ### Fixed
 
+- **Opening a thread keeps your place:** the chat no longer jumps to its first message, and keeps following new output.
+- **The newest line stays in view:** "3 threads are working" is no longer hidden under the prompt box.
+- **New starts clean:** a new chat closes the threads that were open in the last one.
 - **Your own functions, typed results and many MCP tools work on Gemini:** Gemini refused their descriptions with an HTTP 400 that named `additionalProperties`, and the run failed at its first step.
 - **A missing model key says so in Python:** `Agent` sent the request without a key, and the provider's answer said the key might still be valid. It now raises before the run starts and names the variables to set.
 - **`Agent.run_sync` takes every option of `Agent.run`**, such as `protected_paths` and `spec`.

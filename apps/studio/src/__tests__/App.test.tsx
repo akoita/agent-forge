@@ -102,7 +102,10 @@ function createFakeAcpTransport(): ACPTransport {
           content: { type: "text", text: `Reply to: ${text}` },
         });
       }
-      return { stopReason: "end_turn" as const };
+      return {
+        stopReason: "end_turn" as const,
+        _meta: { agentForge: { receipt: { files: [{ path: "src/main.py", added: 1, removed: 1, edits: 1 }] } } },
+      };
     }),
     cancelSession: vi.fn(),
     setConfigOption: vi.fn(async () => ({ configOptions: [] })),

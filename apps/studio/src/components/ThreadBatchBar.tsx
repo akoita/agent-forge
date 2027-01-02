@@ -28,6 +28,8 @@ interface ThreadBatchBarProps {
   /** Threads that Apply all would bring in. */
   ready: SuperThread[];
   batch?: ThreadBatch | null;
+  /** The threads the last Apply brought in, to look at again. */
+  applied?: SuperThread[];
   busy: boolean;
   onApply?: (threadIds: string[], skipCheck?: boolean) => void;
   onReview?: (threads: SuperThread[]) => void;
@@ -40,7 +42,7 @@ export function hasBatchBar({ ready, batch, onApply }: Pick<ThreadBatchBarProps,
 }
 
 /** One line that applies every finished thread to your files, follows the check, and undoes it. */
-export function ThreadBatchBar({ ready, batch, busy, onApply, onReview, onUndo }: ThreadBatchBarProps) {
+export function ThreadBatchBar({ ready, batch, applied = [], busy, onApply, onReview, onUndo }: ThreadBatchBarProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const state = batch?.state;
   const lastState = useRef(state);
@@ -68,6 +70,11 @@ export function ThreadBatchBar({ ready, batch, busy, onApply, onReview, onUndo }
         <div className="thread-batch" role="status">
           <CheckCheck size={ICON} className="tone-success" aria-hidden="true" />
           <span className="thread-batch-text">{batch.detail}</span>
+          {onReview && applied.length > 0 ? (
+            <button type="button" className="super-btn" disabled={busy} onClick={() => onReview(applied)}>
+              <FileDiff size={ICON} /> See changes
+            </button>
+          ) : null}
           {onUndo ? (
             <button
               type="button"
