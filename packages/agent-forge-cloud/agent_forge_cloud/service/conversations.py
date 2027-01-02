@@ -25,6 +25,7 @@ from fastapi import HTTPException
 from agent_forge.agent.access import AccessAnswer, access_gate
 from agent_forge.agent.approvals import UNREADABLE_COMMAND_CATEGORY
 from agent_forge.agent.budget import CancellationToken
+from agent_forge.agent.cut_turn import begin_turn, close_turn
 from agent_forge.agent.journal import RunJournal
 from agent_forge.agent.models import AgentConfig, RunState
 from agent_forge.agent.permission_levels import (
@@ -131,7 +132,7 @@ class ConversationService:
     def __init__(self, service: HostedRunService) -> None:
         self._service = service
         root = service._service_root
-        self._store = SessionStore(root / "conversations")
+        self._store = SessionStore(root / "conversations", journals=service._runs_dir)
         self._history_root = root / "conversation-history"
         self._live: dict[str, _Live] = {}
         #: Owner and start of each turn, for the daily limit. Outlives a deleted conversation.
@@ -258,6 +259,8 @@ class ConversationService:
             started_at=now.isoformat(),
         )
         live.turns.append(turn)
+        # Named before the run starts, so its steps are kept however the turn ends (ADR-071).
+        begin_turn(live.session, message, run_id=turn.run_id)
         self._started.append((caller.client_id, now))
         self._save(live)
         live.stop_status = "cancelled"
@@ -480,6 +483,7 @@ class ConversationService:
     def _end_turn(
         self, live: _Live, turn: ConversationTurn, status: Any, error: str | None = None
     ) -> None:
+        close_turn(live.session, journals=self._service._runs_dir)
         turn.status = status
         turn.completed_at = datetime.now(UTC).isoformat()
         if error:

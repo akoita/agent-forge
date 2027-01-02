@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import signal
+import subprocess
+import sys
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 from waiting import polling
 
+from agent_forge.agent.open_calls import UNFINISHED_STEP_TEXT
 from agent_forge.config import ForgeConfig, ServiceSettings
 from agent_forge.testing import FolderSandbox, ScriptedModel, Step, call, reply
 from agent_forge_cloud.service import conversations as module
@@ -20,7 +26,6 @@ from agent_forge_cloud.service.conversation_models import ConversationRequest
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
-    from pathlib import Path
 
 ALICE = {"X-Agent-Forge-API-Key": "alice-key"}
 BOB = {"X-Agent-Forge-API-Key": "bob-key"}
@@ -282,6 +287,60 @@ async def test_a_restart_interrupts_the_turn_and_keeps_the_conversation(hosted: 
         await h.say(url, "and now?")
         state = await h.until(url, "completed", "failed")
         assert state["turns"][-1]["reply"] == "still here"
+
+
+@pytest.mark.parametrize("ending", ["restart", "cancel"])
+async def test_a_stopped_turn_keeps_its_finished_steps(hosted: Hosted, ending: str) -> None:
+    write = call("write_file", path="new.txt", content="hello\n")
+    async with hosted.run(write, call("run_shell", **REMOVE), reply("went on")) as h:
+        url = await h.opened()
+        await h.say(url, "write new.txt, then remove old.txt")
+        await h.until(url, "waiting_for_approval")
+        if ending == "cancel":
+            turn = (await h.http.post(f"{url}/turns/1/cancel")).json()
+            assert turn["status"] == "cancelled"
+            await h.say(url, "go on")
+            await h.until(url, "completed", "failed")
+    if ending == "restart":
+        async with hosted.run(reply("went on")) as h:
+            assert (await h.http.get(url)).json()["turns"][0]["status"] == "interrupted"
+            await h.say(url, "go on")
+            await h.until(url, "completed", "failed")
+    sent = [(message.role.value, message.content) for message in hosted.model.requests[-1]]
+    assert sent[-1] == ("user", "go on")
+    assert [text for role, text in sent if role == "user"][0].startswith("write new.txt")
+    results = [text for role, text in sent if role == "tool"]
+    assert len(results) == 2
+    assert "new.txt" in results[0]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs SIGKILL")
+def test_a_killed_service_keeps_the_finished_steps(tmp_path: Path) -> None:
+    program = Path(__file__).parent / "programs" / "killed_service.py"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AGENT_FORGE_")}
+    env |= {
+        "HOME": str(tmp_path / "home"),
+        "ALICE_KEY": "alice-key",
+        "GEMINI_API_KEY": "unused",
+        "PYTHONPATH": os.pathsep.join(sys.path),
+    }
+    command = [sys.executable, str(program), str(tmp_path)]
+    first = subprocess.run(  # noqa: S603
+        [*command, "start"], env=env, capture_output=True, text=True, timeout=60
+    )
+    assert first.returncode == -signal.SIGKILL, first.stderr
+    second = subprocess.run(  # noqa: S603
+        [*command, "continue"], env=env, capture_output=True, text=True, timeout=60
+    )
+    assert second.returncode == 0, second.stderr
+    line = next(line for line in second.stdout.splitlines() if line.startswith("RESULT "))
+    result = json.loads(line.removeprefix("RESULT "))
+    assert result["turns"] == [["write new.txt", "interrupted"], ["go on", "completed"]]
+    assert result["recorded"] == ["interrupted", "completed"]
+    assert result["sent"][-1] == "user: go on"
+    assert "user: write new.txt" in result["sent"]
+    assert f"tool: {UNFINISHED_STEP_TEXT}" in result["sent"]
+    assert any(text.startswith("tool: ") and "new.txt" in text for text in result["sent"])
 
 
 async def test_the_python_client(hosted: Hosted) -> None:
