@@ -8,7 +8,7 @@
 
 <br /><br />
 
-**An open, self-hostable framework for building, running and hosting AI agents whose results are verified before a task counts as done.**
+**A platform for AI agents that I build as a personal project: an agent-based IDE, a framework for agent systems, infrastructure to run them, and a software factory.**
 
 <p>
   <a href="https://github.com/akoita/agent-forge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/akoita/agent-forge/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
@@ -17,16 +17,22 @@
   <img src="https://img.shields.io/badge/status-alpha-f59e0b?style=flat-square" alt="Status: alpha" />
 </p>
 
-[User guide](docs/guide/README.md) &middot; [Quick start](#quick-start) &middot; [Features](#features) &middot; [Guides](docs/getting-started.md) &middot; [How it works](#how-a-verified-run-works) &middot; [Status](#project-status) &middot; [Docs](#documentation)
+[User guide](docs/guide/README.md) &middot; [Quick start](#quick-start) &middot; [The four parts](#the-four-parts) &middot; [Guides](docs/getting-started.md) &middot; [How it works](#how-a-verified-run-works) &middot; [Status](docs/status.md) &middot; [Roadmap](docs/roadmap.md) &middot; [Docs](#documentation)
 
 </div>
 
 ---
 
-Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and checks the result with your own command before the run succeeds. It powers an [agentic coding Studio](docs/features/acp-and-studio.md), a [framework for agentic apps](docs/features/agentic-apps.md), and [multi-agent systems](docs/system-spec.md) you can [host](docs/hosted-service.md). Coding is the first and most mature use case.
+Agent Forge is a work in progress. The IDE is the part you can use today. The others go from early to mostly ideas:
 
-> [!IMPORTANT]
-> **Alpha software.** The harness is built and tested, and live checks so far mostly use one model (Claude Haiku 5.5). [Subsets of two public benchmarks](docs/eval/public-benchmarks-2026-12.md) ran on Claude Haiku 5.5 and OpenAI's gpt-6-luna. The [status page](docs/status.md) says what is measured, what is only tested, and what is planned.
+| Part | Stage | What works today |
+| --- | --- | --- |
+| [Agent-based IDE](#agent-based-ide) | Alpha | Studio, in a browser or as a desktop app, and the same agent in a terminal or your own editor |
+| [Framework for agent systems](#framework-for-agent-systems) | Early | A Python SDK, and systems of several agents described in one YAML file |
+| [Infrastructure](#infrastructure) | First steps | Sandboxes, and an HTTP service and control plane you start yourself. I run nothing online |
+| [Software factory](#software-factory) | Experiments | Separate commands and decision records. Several ideas were tried and stopped |
+
+All four share one agent core. You give it a task and a command that checks the result, and a run passes only when that command passes. The [roadmap](docs/roadmap.md) says what comes next, and the [status page](docs/status.md) says what was measured with real models and what is only tested.
 
 ## Quick start
 
@@ -46,7 +52,7 @@ pip install -e ".[service]"
 python -m agent_forge.eval --suite smoke   # no key or sandbox: oracle rows pass, the others fail on purpose
 ```
 
-For real runs, [set up a sandbox](docs/getting-started.md#set-up-a-sandbox) and export one key; Agent Forge uses that provider's model. `agent-forge doctor` names anything still missing and how to fix it. [Getting started](docs/getting-started.md) walks through every use case.
+For real runs, [set up a sandbox](docs/getting-started.md#set-up-a-sandbox) and export one key; Agent Forge uses that provider's model. `agent-forge doctor` names anything still missing and how to fix it. [Getting started](docs/getting-started.md) walks through every use case. To try only Studio, install the [desktop app](docs/features/studio-desktop.md#install-it).
 
 ```bash
 export GEMINI_API_KEY="your-key"   # or ANTHROPIC_API_KEY, OPENAI_API_KEY, MISTRAL_API_KEY…
@@ -58,31 +64,37 @@ agent-forge run --repo /tmp/buggy-app \
 agent-forge studio --workspace /tmp/buggy-app   # the web editor; builds its UI on first start
 ```
 
-## Features
+## The four parts
 
-**[Agentic coding Studio](docs/features/acp-and-studio.md)**
+The [feature catalog](docs/features/README.md) lists every feature with its status.
 
-- **Studio**, a local web editor with an agent panel, file tree, Monaco editor and terminal. [Guide](docs/features/acp-and-studio.md) &middot; [Desktop app](docs/features/studio-desktop.md)
-- Live turn timeline with inline approvals, a cost meter and a receipt per turn. [Guide](docs/features/studio-turn-timeline.md)
-- Editable plans, `@` context chips, inline edits and a command palette. [Plans](docs/features/studio-plans.md) &middot; [Context](docs/features/studio-context.md) &middot; [Palette](docs/features/studio-command-palette.md)
-- Checkpoints, rewind, and hunk-by-hunk review of the agent's changes. [Guide](docs/features/studio-rewind.md)
-- Several projects open at once, parallel sessions on Git worktrees, app preview and Git status. [Projects](docs/features/studio-projects.md) &middot; [Sessions](docs/features/studio-sessions.md) &middot; [Preview](docs/features/studio-agent-workflow.md) &middot; [Git](docs/features/studio-git.md)
-- The same agent in a terminal chat or your IDE (Zed, JetBrains, Neovim). [Chat](docs/features/interactive-chat-and-sessions.md) &middot; [ACP](docs/acp-ide-interop.md)
+### Agent-based IDE
 
-**[Agentic app framework](docs/features/agentic-apps.md)**
+- **Studio**, a local web editor with an agent panel, file tree, editor and terminal. [Guide](docs/features/acp-and-studio.md) &middot; [Desktop app](docs/features/studio-desktop.md)
+- Follow each turn live, approve actions, and read a receipt with the cost and the check's result. [Guide](docs/features/studio-turn-timeline.md)
+- Plans you can edit, `@` context, checkpoints, rewind and review of each change. [Plans](docs/features/studio-plans.md) &middot; [Context](docs/features/studio-context.md) &middot; [Rewind](docs/features/studio-rewind.md)
+- Several projects and parallel sessions at once, and chats you can share with another person. [Projects](docs/features/studio-projects.md) &middot; [Sessions](docs/features/studio-sessions.md) &middot; [Sharing](docs/guide/projects-and-chats.md)
+- A **Super-Agent** that splits a job across parallel agents (experimental). [Guide](docs/features/studio-super-agent.md) &middot; [Swarms](docs/features/super-agent-swarms.md)
+- The same agent in a terminal chat, Zed, JetBrains or Neovim. [Chat](docs/features/interactive-chat-and-sessions.md) &middot; [Editors](docs/acp-ide-interop.md)
 
-- **Verified runs** from Python, a script or CI: a run passes only when your check command passes. [Guide](docs/features/verified-coding-runs.md) &middot; [Python SDK](docs/features/python-sdk.md)
-- Any model: Gemini, Claude, GPT, DeepSeek, Kimi, Mistral, OpenRouter or a local model. [Configuration](docs/configuration.md)
-- Sandboxed tools (OS sandbox, Docker, gVisor or an E2B microVM), cost and time budgets, and approval rules. [Threat model](docs/security/threat-model.md) &middot; [Remote sandbox](docs/features/remote-sandbox.md)
-- Your own tools, profiles, Agent Skills, lifecycle hooks, MCP servers and domain plugins. [Extensions](docs/features/extensions-and-mcp.md) &middot; [Skills](docs/features/agent-skills.md) &middot; [Hooks](docs/features/lifecycle-hooks.md)
+### Framework for agent systems
 
-**[Agentic systems and hosting](docs/system-spec.md)** (experimental)
+- A **Python SDK** for agents in your own program: your functions as tools, typed results, streaming and sessions. [Guide](docs/features/agentic-apps.md) &middot; [SDK](docs/features/python-sdk.md)
+- Systems of several agents in a `system.yaml` file, simulated by default or run with real models (experimental). [Guide](docs/system-spec.md)
+- Gemini, Claude, GPT, DeepSeek, Kimi, Mistral, OpenRouter or a local model. [Configuration](docs/configuration.md)
+- Agent Skills, hooks, plugins and MCP servers. [Extensions](docs/features/extensions-and-mcp.md) &middot; [Skills](docs/features/agent-skills.md) &middot; [Hooks](docs/features/lifecycle-hooks.md)
 
-- An HTTP service you deploy to your own server or cloud, with clients, quotas and event streams. [Guide](docs/features/hosted-service.md)
-- Declarative multi-agent systems (`system.yaml`) and a control plane to deploy them. [Systems](docs/system-spec.md) &middot; [Control plane](docs/control-plane.md)
-- A Super-Agent that splits a job across parallel agents, in Studio or the CLI, with swarms and a judge. [Guide](docs/features/super-agent-and-systems.md) &middot; [Studio](docs/features/studio-super-agent.md) &middot; [Swarms](docs/features/super-agent-swarms.md)
+### Infrastructure
 
-All features and their status are in the [feature catalog](docs/features/README.md).
+- Sandboxes for what agents run: the OS sandbox, Docker, gVisor or an E2B microVM. [Threat model](docs/security/threat-model.md) &middot; [Remote sandbox](docs/features/remote-sandbox.md)
+- An HTTP service with API keys, quotas and event streams, for a server of your own. [Guide](docs/features/hosted-service.md)
+- A control plane that deploys, versions and rolls back agent systems (experimental). [Guide](docs/control-plane.md)
+
+### Software factory
+
+- Decision records that an agent drafts and a person decides: direction, release, obligations, retirement. [Guide](docs/features/software-factory.md)
+- Protected checks, so a run fails when the agent edits them, and signed evidence of a run. [Checks](docs/features/check-integrity.md) &middot; [Evidence](docs/features/signed-evidence.md)
+- A monthly report of cost and waiting time, and a bug report turned into a failing test and a fix. [Report](docs/features/factory-report.md) &middot; [Incidents](docs/features/incident-to-fix.md)
 
 <details>
 <summary>Watch a scripted tour: a verified run, chat, Studio, the Super-Agent and systems</summary>
@@ -103,18 +115,7 @@ This animation is a scripted replay (`bash scripts/demo.sh`) with made-up run da
   <img alt="Verified run: pin HEAD, work in the sandbox, export the patch, verify on a clean checkout, report the result" src="assets/workflow-light.svg" width="100%" />
 </picture>
 
-The agent works against a pinned Git revision in a sandbox. Its patch is applied to a clean checkout and graded by your `--verify-command`, so a run cannot pass just because the agent says it is done. Every run leaves an event journal you can follow live, resume or replay.
-
-## Project status
-
-Agent Forge is **alpha**. The [status page](docs/status.md) has every capability with its evidence and date.
-
-| Area | State |
-| --- | --- |
-| Verified runs, chat, Studio, ACP, hosted API | Available. Tested in CI with scripted models. |
-| Super-Agent | Experimental and opt-in. |
-| `system.yaml` and control-plane deployments | Experimental. Dry runs are simulated and say so; `--live` runs real agents. |
-| Live benchmarks (Terminal-Bench, SWE-bench subsets) | Subsets measured on two vendors' models. [Report](docs/eval/public-benchmarks-2026-12.md). |
+The agent works against a pinned Git revision in a sandbox. Its patch is applied to a clean checkout and graded by your `--verify-command`, so a run cannot pass just because the agent says it is done. Every run leaves an event journal you can follow live, resume or replay. Two economy models ran subsets of two public benchmarks this way ([report](docs/eval/public-benchmarks-2026-12.md)).
 
 ## Architecture
 
