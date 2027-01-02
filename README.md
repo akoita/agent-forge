@@ -29,7 +29,7 @@ Agent Forge is a work in progress. The IDE is the part you can use today. The ot
 | --- | --- | --- | --- |
 | [Agent-based IDE](#agent-based-ide) | Alpha | Studio, in a browser or as a desktop app, and the same agent in a terminal or your own editor | A clearer first visit, and a shared chat tried by two people |
 | [Framework for agent systems](#framework-for-agent-systems) | Early | A Python SDK, and systems of several agents described in one YAML file | Approvals that can wait, and a way to score your own agent |
-| [Infrastructure](#infrastructure) | First steps | Sandboxes, and an HTTP service and control plane you start yourself. No public server is running | Self-hosting that works from start to finish, then agents on a schedule |
+| [Infrastructure](#infrastructure) | First steps | Sandboxes, and a service [you run on your own Linux machine](docs/self-hosting.md): send a task, get a verified patch. No public server is running | Agents on a schedule, then a Studio screen for deployed agent systems |
 | [Software factory](#software-factory) | Experiments | Separate commands and decision records. Several ideas were tried and stopped | Pull requests that are quick to review, and results posted on the issue |
 
 All four share one agent core. You give it a task and a command that checks the result, and a run passes only when that command passes. The [roadmap](docs/roadmap.md) has the plans in more detail, and the [status page](docs/status.md) says what was measured with real models and what is only tested.
@@ -87,7 +87,7 @@ The [feature catalog](docs/features/README.md) lists every feature with its stat
 ### Infrastructure
 
 - Sandboxes for what agents run: the OS sandbox, Docker, gVisor or an E2B microVM. [Threat model](docs/security/threat-model.md) &middot; [Remote sandbox](docs/features/remote-sandbox.md)
-- An HTTP service with API keys, quotas and event streams, for a server of your own. [Guide](docs/features/hosted-service.md)
+- A service for your own server, started by one script, with an HTTP API, keys and quotas. [Set it up](docs/self-hosting.md) &middot; [Reference](docs/features/hosted-service.md)
 - A control plane that deploys, versions and rolls back agent systems (experimental). [Guide](docs/control-plane.md)
 
 ### Software factory
