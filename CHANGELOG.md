@@ -4,6 +4,13 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Run Agent Forge on your own server ([guide](docs/self-hosting.md)):** `scripts/self-host.sh` sets up and starts the service in Docker on one Linux machine, with a client key of its own, open to that machine only. Before, its containers could not run a task.
+- **`agent-forge submit` ([guide](docs/guide/terminal.md#use-an-agent-on-your-own-server)):** sends your last commit and a task to your server, waits, and saves or applies the patch that passed your check.
+- **Upload a source to the hosted service ([reference](docs/hosted-service.md#4-exercise-the-api)):** `POST /v1/sources` takes a `tar.gz`, and a run or conversation uses it with `source.kind = "upload"`. Allow it per client in `allowed_source_kinds`.
+- **`agent-forge sandbox-image`:** downloads the Docker image sandboxes run in, or builds it.
+
 ### Changed
 
 - **A killed program keeps its turn in the Python SDK ([reference](docs/features/sdk-streaming-and-sessions.md#hold-a-conversation)):** when your program is killed during a turn of a saved session, `resume=` records the turn as `interrupted` with its finished steps, and the next `send` continues from them, as in Studio and the terminal chat.
@@ -15,6 +22,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Fixed
 
+- **A restarted service cleans up after a crash:** when a service in a container died and came back, the sandbox of the run it was doing stayed up. It is now stopped.
 - **The `code-intel` extra works on a new install:** it took version 2 of `tree-sitter-language-pack`, which Agent Forge cannot use yet, and building the repo map then failed. The extra now stays on version 1, and the repo map still works when version 2 is already installed or a grammar cannot be downloaded. C# and `.sol` files are now read with the extra too: their grammars were asked for under a wrong name.
 
 ## [0.26.1] - 2026-12-25

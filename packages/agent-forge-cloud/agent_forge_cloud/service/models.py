@@ -10,7 +10,7 @@ TASK_RESULT_SCHEMA = "agent-forge-task-result-v1"
 """Schema of the result document a hosted coding-task run writes as its report."""
 
 RunLifecycleStatus = Literal["accepted", "queued", "running", "completed", "failed", "cancelled"]
-SourceKind = Literal["archive_uri", "repository_uri", "git_repository", "local_path"]
+SourceKind = Literal["archive_uri", "repository_uri", "git_repository", "local_path", "upload"]
 TargetAttribute = str | int | float | bool
 ConfidenceLevel = Literal["low", "medium", "high"]
 DeliveryMode = Literal["pull", "callback"]
@@ -58,6 +58,16 @@ class TaskRef(BaseModel):
 
     instruction: str = Field(min_length=1, max_length=20_000)
     verify_command: str = Field(min_length=1, max_length=2_000)
+
+
+class UploadedSource(BaseModel):
+    """Where an uploaded source waits for the run that uses it."""
+
+    uri: str
+    """Send it as ``source.uri`` with ``source.kind`` set to ``upload``."""
+    size_bytes: int
+    sha256: str
+    expires_in_seconds: int
 
 
 class SourceRef(BaseModel):

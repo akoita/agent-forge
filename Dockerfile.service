@@ -1,7 +1,14 @@
-FROM python:3.12-slim
+# The self-hosted service. docs/self-hosting.md starts it with docker compose.
+ARG BASE_IMAGE=python:3.12-slim
+FROM ${BASE_IMAGE}
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+
+# Every run works on a Git checkout that the service makes.
+RUN command -v git >/dev/null || (apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*)
 
 WORKDIR /app
 
@@ -14,4 +21,4 @@ RUN pip install --no-cache-dir ".[service,gcs,redis]" "./packages/agent-forge-cl
 
 EXPOSE 8000
 
-CMD ["sh", "-lc", "agent-forge serve --host ${AGENT_FORGE_SERVICE_HOST:-0.0.0.0} --port ${AGENT_FORGE_SERVICE_PORT:-8000}"]
+CMD ["sh", "-c", "exec agent-forge serve --host ${AGENT_FORGE_SERVICE_HOST:-0.0.0.0} --port ${AGENT_FORGE_SERVICE_PORT:-8000}"]

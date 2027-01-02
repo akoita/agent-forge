@@ -35,6 +35,7 @@ from agent_forge_cloud.service.models import (
     RunReport,
     RunRequest,
     RunStatus,
+    UploadedSource,
 )
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
@@ -74,6 +75,15 @@ class BaseHostedServiceClient(Generic[ReportT]):
         """Close the underlying HTTP client if owned by this instance."""
         if self._owns_client:
             await self._client.aclose()
+
+    async def upload_source(self, archive: bytes) -> UploadedSource:
+        """Upload a ``tar.gz`` of source files for a later run."""
+        response = await self._client.post(
+            "/v1/sources",
+            content=archive,
+            headers={**self._headers(), "Content-Type": "application/gzip"},
+        )
+        return self._parse_response(response, UploadedSource)
 
     async def submit_run(
         self,

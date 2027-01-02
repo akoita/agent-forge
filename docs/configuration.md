@@ -275,6 +275,17 @@ allow_local_path_sources = false
 max_source_size_bytes = 50_000_000
 ```
 
+`agent-forge submit` reads the server's address from `AGENT_FORGE_SERVER` (default `http://127.0.0.1:8000`) and your client key from `AGENT_FORGE_LOCAL_CLIENT_KEY`.
+
+`docker-compose.yml` takes these from `.env`, which [`scripts/self-host.sh`](self-hosting.md) writes:
+
+| Variable | Meaning |
+| --- | --- |
+| `AGENT_FORGE_UID`, `AGENT_FORGE_GID` | The user the service runs as |
+| `AGENT_FORGE_DOCKER_GID` | The group that owns the Docker socket |
+| `AGENT_FORGE_DATA_DIR` | The data folder, a full path. Default `~/.agent-forge/self-host` |
+| `AGENT_FORGE_PORT` | The port on `127.0.0.1`. Default `8000` |
+
 ### Providers
 
 ```toml

@@ -33,6 +33,7 @@ flowchart LR
 | Interactive chat and sessions | measured live, single check | 2026-12-24 | [New features live check](eval/new-features-live-2026-12.md): `/plan`, `/access`, `/rewind`, `/super` and `/receipt` on gpt-6-luna. `make test-unit` |
 | ACP server and Studio | tested deterministically | every CI run | [New features live check](eval/new-features-live-2026-12.md) covers one conversation without a project. `make test-unit`; `cd apps/studio && npm test && npm run test:e2e` |
 | Hosted service (`/v1/runs`) | tested deterministically | every CI run | `make test-unit` |
+| Self-hosting in Docker on one machine ([guide](self-hosting.md)) | tested deterministically | when its files change, and weekly | `python3 scripts/self_host_smoke.py` follows the guide with a scripted model and real sandboxes |
 | Hosted conversations with approvals (`/v1/conversations`) | measured live, single check | 2026-12-24 | [New features live check](eval/new-features-live-2026-12.md) on gpt-6-luna |
 | Connections to services | measured live, single check | 2026-12-24 | [New features live check](eval/new-features-live-2026-12.md) on gpt-6-luna, against a stand-in GitHub server |
 | Agent Skills | measured live, single check | 2026-12-09 | [Live check](eval/agent-skills-2026-12.md): an unmodified agent-toolkit skill used by a Claude Haiku 5.5 run |

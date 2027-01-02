@@ -5,7 +5,9 @@ When the owner is killed (crash, ``kill -9``, a closed laptop lid that ends the
 process), nothing stops it: it keeps running, with the workspace mounted
 writable, and any background command the agent started keeps going.
 
-Each container is labelled with its owner (host name and process id). The first
+Each container is labelled with its owner: host name, process id, and when that
+process started. A service restarted in a container gets the same process id
+again, and only the start tells it from the one that died. The first
 sandbox a process starts stops every container whose owner is gone.
 """
 
@@ -14,13 +16,15 @@ from __future__ import annotations
 import os
 import socket
 import threading
+from pathlib import Path
 from typing import Any
 
 from agent_forge.observability import get_logger
 
 logger = get_logger("sandbox")
 
-#: Container label naming the process that owns the sandbox: ``<host>:<pid>``.
+#: Container label naming the process that owns the sandbox: ``<host>:<pid>``,
+#: then ``:<start>`` where the system tells when a process started (Linux).
 OWNER_LABEL = "agent-forge.owner"
 
 _reaped = False
@@ -29,7 +33,20 @@ _reap_lock = threading.Lock()
 
 def owner_label() -> str:
     """Return this process's owner value for :data:`OWNER_LABEL`."""
-    return f"{socket.gethostname()}:{os.getpid()}"
+    pid = os.getpid()
+    start = _started(pid)
+    return f"{socket.gethostname()}:{pid}" + (f":{start}" if start else "")
+
+
+def _started(pid: int) -> str:
+    """When process *pid* started, in clock ticks since boot; ``""`` when unknown."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    # The command name, in brackets, can hold spaces and brackets itself.
+    fields = stat.rpartition(")")[2].split()
+    return fields[19] if len(fields) > 19 else ""
 
 
 def owner_is_gone(value: str) -> bool:
@@ -38,10 +55,13 @@ def owner_is_gone(value: str) -> bool:
     An owner on another host, an unreadable value, or a process this user may
     not signal counts as alive: the container is left alone.
     """
-    host, _, raw_pid = value.rpartition(":")
-    if host != socket.gethostname() or not raw_pid.isdigit():
+    host, *process = value.split(":")
+    if host != socket.gethostname() or not process or not all(p.isdigit() for p in process):
         return False
-    pid = int(raw_pid)
+    pid = int(process[0])
+    start = _started(pid)
+    if len(process) > 1 and start and start != process[1]:
+        return True  # the number now belongs to a later process
     if pid == os.getpid():
         return False
     try:

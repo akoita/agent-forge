@@ -795,6 +795,7 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
             await asyncio.sleep(interval)
             with contextlib.suppress(Exception):
                 await self.recover_runs()
+                self._uploads.remove_expired()
 
     def _build_status(self, record: HostedRunRecord, *, status: str) -> RunStatus:
         return RunStatus(
@@ -898,6 +899,7 @@ def create_app(
 
     protected_prefixes = (
         "/v1/runs",
+        "/v1/sources",
         "/v1/conversations",
         "/v1/systems",
         "/v1/system-runs",

@@ -1,0 +1,48 @@
+name: Self-hosting
+
+# Follow docs/self-hosting.md on a fresh Ubuntu machine: start the service in
+# containers, submit a task, run it in a real sandbox, get the patch back. The
+# model is scripted, so nothing is paid. Weekly, to notice a changed base image.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "docs/self-hosting.md"
+      - "scripts/self-host.sh"
+      - "scripts/self_host_smoke.py"
+      - "scripts/quickstart_stub_model.py"
+      - "docker-compose.yml"
+      - "Dockerfile.service"
+      - "packages/agent-forge-cloud/**"
+      - "agent_forge/sandbox/docker.py"
+      - "agent_forge/sandbox/container_mounts.py"
+      - "agent_forge/sandbox/image_build.py"
+      - "agent_forge/sandbox/orphans.py"
+      - ".github/workflows/self-host.yml"
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-host-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guide:
+    name: Self-hosting guide (fresh Ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The runner's system Python on purpose, as a new user would.
+      - name: Install what the guide asks for
+        run: sudo apt-get update -q && sudo apt-get install -yq python3-venv git
+
+      - name: Follow the guide as written, with a scripted model
+        run: /usr/bin/python3 scripts/self_host_smoke.py
