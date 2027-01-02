@@ -49,7 +49,16 @@ Then start a new chat and describe your idea in your own words:
 
 > /product-file I run a small bakery and want customers to order bread for Saturday
 
-The agent asks a few questions at most, then writes a plan in `docs/product/`: what it assumed, who decides what, and small pieces of work in order. Read what it assumed, correct it, and ask it to start the first piece. [See an example](https://github.com/akoita/agent-toolkit/blob/main/docs/examples/rehearsal/README.md).
+The agent asks a few questions at most, then writes a plan in `docs/product/`: what it assumed, who decides what, and small pieces of work in order. Read what it assumed and correct it. [See an example](https://github.com/akoita/agent-toolkit/blob/main/docs/examples/rehearsal/README.md).
+
+When the plan looks right, hand the work to agents from the terminal:
+
+```bash
+agent-forge plan next docs/product    # what waits for your answer, what can start
+agent-forge plan start docs/product   # build what can start
+```
+
+Each piece is built apart and has to pass its own check before it joins your project. [What the commands do, and when they wait for you](../features/build-from-a-plan.md).
 
 This is experimental. It prepares legal and security questions for the right person, and does not answer them for you.
 

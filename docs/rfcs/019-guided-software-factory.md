@@ -103,7 +103,7 @@ Each step can be reverted alone and has its own stop rule.
 | Step | Done when | Stop if |
 | --- | --- | --- |
 | 1. Guided start (agent-toolkit) | An idea becomes a checked plan | Three people prefer a plain chat and a list |
-| 2. Build an item from the plan ([#1041](https://github.com/akoita/agent-forge/issues/1041)) | One action starts a thread with the item's brief and check | It is slower than pasting the task |
+| 2. Build an item from the plan ([#1041](https://github.com/akoita/agent-forge/issues/1041)) | One action starts an agent with the item's brief and check. Built for the terminal: [build from a plan](../features/build-from-a-plan.md) | It is slower than pasting the task |
 | 3. Checks of finished items ([#1042](https://github.com/akoita/agent-forge/issues/1042)) | A test shows a later item that breaks an earlier one and cannot land | Step 4 shows no fewer breakages |
 | 4. Trial on work that builds on itself ([#1043](https://github.com/akoita/agent-forge/issues/1043)) | The same product built from a plan and from one long request, judged by hidden checks | The plan gives no better result for its cost |
 | 5. The plan in Studio ([#1044](https://github.com/akoita/agent-forge/issues/1044)) | Each person sees what waits for them, and their answer carries their sign-in | Nobody opens it in two weeks |

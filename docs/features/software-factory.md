@@ -54,22 +54,14 @@ Run `/product-file` with your idea in Studio or `agent-forge chat`, in a new or 
 /product-file I run a small bakery and want customers to order bread for Saturday
 ```
 
-Expected result: a few questions at most, and `docs/product/plan.md` with its assumptions and a backlog. Answer in your own words. Then ask what can start, or run:
+Expected result: a few questions at most, and `docs/product/plan.md` with its assumptions and a backlog. Answer in your own words. Then see what waits for an answer and what can start, and give that work to coding agents:
 
 ```bash
-python3 .agents/skills/product-file/scripts/next_steps.py docs/product
+agent-forge plan next docs/product
+agent-forge plan start docs/product
 ```
 
-It names the answers that hold up the most work, and the items that can start at the same time without editing the same place. Build one item, with the check that the plan gives it as the run's verification:
-
-```bash
-next_steps=.agents/skills/product-file/scripts/next_steps.py
-agent-forge run --repo . \
-  --task "$(python3 $next_steps docs/product --brief B1)" \
-  --verify-command "<the command under 'Done when'>"
-```
-
-The brief carries every decision and assumption, so each agent builds on the same answers. Set the item to `Done` in the plan once it is merged.
+Each item is built in its own copy of the project and has to pass the plan's check for it. See [build from a plan](build-from-a-plan.md) for the options, what waits for you and how to stop.
 
 ### Keep the decision records
 
