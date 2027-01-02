@@ -269,6 +269,8 @@ class CostTracker:
     run_id: str
     entries: list[CostEntry] = field(default_factory=list)
     pricing_overrides: dict[str, dict[str, float]] = field(default_factory=dict)
+    #: Spent by the same run before it paused, in another process.
+    earlier_cost_usd: float = 0.0
 
     # -- Recording ---------------------------------------------------------
 
@@ -306,7 +308,7 @@ class CostTracker:
 
     def total_cost(self) -> float:
         """Sum of estimated costs across all recorded calls."""
-        return sum(e.estimated_cost_usd for e in self.entries)
+        return self.earlier_cost_usd + sum(e.estimated_cost_usd for e in self.entries)
 
     def summary(self) -> dict[str, Any]:
         """Return an aggregated summary dict."""

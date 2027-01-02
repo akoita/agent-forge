@@ -30,6 +30,7 @@ import copy
 import os
 import shutil
 import tempfile
+import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,11 +38,13 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+    from datetime import timedelta
 
     from agent_forge.agent.approvals import ApprovalRequest
     from agent_forge.agent.frozen_spec import FrozenSpec
     from agent_forge.agent.journal import RunJournal
     from agent_forge.agent.models import AgentConfig, AgentRun
+    from agent_forge.agent.waiting_approvals import ApprovalAnswer, WaitingApproval, WaitingGate
     from agent_forge.config import ForgeConfig
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.events import EventBus
@@ -98,6 +101,9 @@ class RunResult:
             ``None`` when the run ended without one.
         workspace: The folder the run worked on: *repo*, or the scratch
             folder (removed after the run unless kept).
+        waiting_approval: What a ``paused`` run waits for, with
+            ``Agent(wait_for_approval=True)``. Show it to a person, then call
+            :meth:`Agent.resume`.
     """
 
     run_id: str
@@ -112,6 +118,7 @@ class RunResult:
     artifacts: dict[str, bytes] = field(default_factory=dict, repr=False)
     output: Any = None
     workspace: str = ""
+    waiting_approval: WaitingApproval | None = None
 
     @property
     def ok(self) -> bool:
@@ -119,7 +126,14 @@ class RunResult:
         return self.state == "completed"
 
     @classmethod
-    def from_run(cls, run: AgentRun, *, output: Any = None, workspace: str = "") -> RunResult:
+    def from_run(
+        cls,
+        run: AgentRun,
+        *,
+        output: Any = None,
+        workspace: str = "",
+        waiting_approval: WaitingApproval | None = None,
+    ) -> RunResult:
         """Summarize a finished :class:`AgentRun`, with its structured *output* if any."""
         message = next(
             (
@@ -143,6 +157,7 @@ class RunResult:
             artifacts=verification.artifact_bytes() if verification is not None else {},
             output=output,
             workspace=workspace,
+            waiting_approval=waiting_approval,
         )
 
 
@@ -210,6 +225,8 @@ class Agent:
         instructions: str | None = None,
         profile: str | None = None,
         profiles_dir: str | Path | None = None,
+        wait_for_approval: bool = False,
+        approval_lifetime: timedelta | None = None,
     ) -> None:
         """Configure the agent.
 
@@ -244,13 +261,30 @@ class Agent:
                 from *profiles_dir*). It sets the task guidance, scope, hooks
                 and defaults for provider, model, steps and effort.
             profiles_dir: A folder of extra profile YAML files.
+            wait_for_approval: Pause the run at a gated call instead of asking
+                now. The program may end; :meth:`resume` takes the answer
+                later. ``approval_mode`` then defaults to ``prompt``.
+            approval_lifetime: How long an approval is accepted after the run
+                paused. 24 hours by default.
 
         Raises:
-            ValueError: Two extra tools share a name.
+            ValueError: Two extra tools share a name, or *wait_for_approval* is
+                combined with *on_approval* or *react_loop_fn*.
             KeyError: *profile* does not exist.
         """
+        from agent_forge.agent.waiting_approvals import DEFAULT_LIFETIME
         from agent_forge.config import load_config
+        from agent_forge.sdk_waiting import check_waiting_options
 
+        check_waiting_options(
+            wait_for_approval=wait_for_approval,
+            lifetime=approval_lifetime,
+            on_approval=on_approval,
+            react_loop_fn=react_loop_fn,
+        )
+        self.wait_for_approval = wait_for_approval
+        self.approval_lifetime = approval_lifetime or DEFAULT_LIFETIME
+        asks = on_approval is not None or wait_for_approval
         self.profile = _load_profile(profile, profiles_dir) if profile else None
         cfg = config.model_copy(deep=True) if config is not None else load_config()
         _apply_settings(
@@ -260,7 +294,7 @@ class Agent:
             model=model,
             max_iterations=max_iterations,
             max_cost_usd=max_cost_usd,
-            approval_mode=approval_mode or ("prompt" if on_approval is not None else None),
+            approval_mode=approval_mode or ("prompt" if asks else None),
         )
         self.config = cfg
         from agent_forge.observability.logger import setup_logging
@@ -371,32 +405,49 @@ class Agent:
                 A ``ValueError``.
             ValueError: *outputs* or *protected_paths* is given without
                 *verify_command* or *spec*, a path is not relative to *repo*,
-                or *files* is given with *repo*.
+                *files* is given with *repo*, or the agent waits for approvals
+                and the run has a check.
             TypeError: *output_type* has no JSON Schema.
         """
         if files and repo is not None:
             msg = "files seed a scratch folder; pass them without repo"
             raise ValueError(msg)
+        if self.wait_for_approval and (verify_command is not None or spec is not None):
+            msg = (
+                "wait_for_approval does not work with verify_command or spec yet: "
+                "the copy they check is not kept while the run waits"
+            )
+            raise ValueError(msg)
         scratch = _make_scratch(files or {}) if repo is None else None
         target = scratch if scratch is not None else Path(repo or ".").expanduser().resolve()
         repo_path = str(target)
-        try:
-            return await self._run_in(
-                task,
-                repo_path,
-                verify_command=verify_command,
-                base_revision=base_revision,
-                event_bus=event_bus,
-                outputs=outputs,
-                output_type=output_type,
+        gate, hold = None, contextlib.nullcontext()
+        if self.wait_for_approval:
+            gate, hold = self._waiting_gate(
                 scratch=scratch is not None,
-                stream_text=self._stream_text,
-                protected_paths=protected_paths,
-                allow_check_changes=allow_check_changes,
-                spec=_load_spec(spec, spec_digest, target),
+                remove_folder=scratch is not None and not keep_workspace,
+                output_type=output_type is not None,
             )
+        try:
+            with hold:
+                return await self._run_in(
+                    task,
+                    repo_path,
+                    verify_command=verify_command,
+                    base_revision=base_revision,
+                    event_bus=event_bus,
+                    outputs=outputs,
+                    output_type=output_type,
+                    scratch=scratch is not None,
+                    stream_text=self._stream_text,
+                    protected_paths=protected_paths,
+                    allow_check_changes=allow_check_changes,
+                    spec=_load_spec(spec, spec_digest, target),
+                    gate=gate,
+                )
         finally:
-            if scratch is not None and not keep_workspace:
+            paused = gate is not None and gate.waiting is not None
+            if scratch is not None and not keep_workspace and not paused:
                 shutil.rmtree(scratch, ignore_errors=True)
 
     async def _run_in(
@@ -415,7 +466,10 @@ class Agent:
         protected_paths: list[str] | None = None,
         allow_check_changes: bool | None = None,
         spec: FrozenSpec | None = None,
+        gate: WaitingGate | None = None,
+        saved_run: AgentRun | None = None,
     ) -> RunResult:
+        from agent_forge.agent.approvals import ApprovalGate
         from agent_forge.agent.frozen_spec import describe_spec
         from agent_forge.agent.runner import build_agent_config, run_agent_task
         from agent_forge.agent.verification import VerificationWorkspace, describe_outputs
@@ -482,10 +536,8 @@ class Agent:
             holder[run_id] = self.session_store.open_journal(run_id)
             return holder[run_id]
 
-        approval_gate = None
+        approval_gate: ApprovalGate | None = gate
         if self.on_approval is not None:
-            from agent_forge.agent.approvals import ApprovalGate
-
             approval_gate = ApprovalGate(
                 mode=self.config.agent.approval_mode, callback=self.on_approval
             )
@@ -511,9 +563,79 @@ class Agent:
                 task_guidance=self._task_guidance(scratch=scratch),
                 instructions=self.instructions,
                 dev_session=dev_session,
+                run_id=gate.run_id if gate is not None else None,
+                saved_run=saved_run,
             )
         output = submit.value if submit is not None and submit.submitted else None
-        return RunResult.from_run(run, output=output, workspace=repo_path)
+        return RunResult.from_run(
+            run,
+            output=output,
+            workspace=repo_path,
+            waiting_approval=gate.waiting if gate is not None else None,
+        )
+
+    def _waiting_gate(self, **context: bool) -> tuple[WaitingGate, Any]:
+        """The gate of a new run that may pause, and the hold on that run."""
+        from agent_forge.agent.waiting_approvals import WaitingGate, only_runner
+
+        run_id = str(uuid.uuid4())
+        gate = WaitingGate(
+            run_id,
+            mode=self.config.agent.approval_mode,
+            lifetime=self.approval_lifetime,
+            context=context,
+        )
+        return gate, only_runner(run_id)
+
+    def waiting_approval(self, run_id: str) -> WaitingApproval | None:
+        """What the paused run *run_id* waits for, or ``None`` when nothing waits.
+
+        Raises:
+            WaitingApprovalError: *run_id* is not a run id, or its record
+                cannot be read.
+        """
+        from agent_forge.agent.waiting_approvals import waiting_approval
+
+        return waiting_approval(run_id)
+
+    async def resume(
+        self,
+        run_id: str,
+        answer: ApprovalAnswer | None = None,
+        *,
+        output_type: Any = None,
+        event_bus: EventBus | None = None,
+    ) -> RunResult:
+        """Continue a run that paused for an approval, maybe in another process.
+
+        Create the agent as for the run that paused: same provider, model and
+        tools. The call goes through its checks again, and *answer* counts only
+        for the exact action it names. An approved action runs once. The result
+        may be ``paused`` again, at the next action or because this one changed.
+
+        Args:
+            run_id: ``RunResult.run_id`` of the paused run.
+            answer: The person's answer. ``None`` asks again, for example after
+                the approval expired, or continues a run that was cut off after
+                its answer was used.
+            output_type: The same type as for the run that paused.
+            event_bus: Receives events while running.
+
+        Raises:
+            WaitingApprovalError: The run does not wait, is working now, or the
+                answer is for another action, was used or came too late. A
+                ``ValueError``.
+            ValueError: The agent or *output_type* differs from the paused run's.
+        """
+        from agent_forge.sdk_waiting import resume_run
+
+        return await resume_run(self, run_id, answer, output_type=output_type, event_bus=event_bus)
+
+    def resume_sync(
+        self, run_id: str, answer: ApprovalAnswer | None = None, *, output_type: Any = None
+    ) -> RunResult:
+        """Blocking form of :meth:`resume`, for scripts without an event loop."""
+        return asyncio.run(self.resume(run_id, answer, output_type=output_type))
 
     def _task_guidance(self, *, scratch: bool) -> str | None:
         """The profile's guidance; a scratch run without one uses ``general``."""
@@ -599,7 +721,13 @@ class Agent:
             sessions_dir: Where sessions are saved
                 (``~/.agent-forge/sessions`` by default).
             persist: Save the session after every turn, so it can be resumed.
+
+        Raises:
+            ValueError: The agent waits for approvals, which a session cannot.
         """
+        if self.wait_for_approval:
+            msg = "A session cannot pause for an approval yet; use on_approval"
+            raise ValueError(msg)
         from agent_forge.sdk_session import Session
 
         return Session.open(
@@ -693,7 +821,9 @@ def _load_profile(name: str, profiles_dir: str | Path | None) -> Any:
 
 def _make_scratch(files: Mapping[str, str | bytes]) -> Path:
     """A new temporary folder with *files* written into it."""
-    root = Path(tempfile.mkdtemp(prefix="agent-forge-run-")).resolve()
+    from agent_forge.sdk_waiting import SCRATCH_PREFIX
+
+    root = Path(tempfile.mkdtemp(prefix=SCRATCH_PREFIX)).resolve()
     for name, content in files.items():
         target = (root / name).resolve()
         if not target.is_relative_to(root):

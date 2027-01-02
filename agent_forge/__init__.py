@@ -50,6 +50,9 @@ _PUBLIC: dict[str, str] = {
     "create_default_registry": "agent_forge.tools",
     "ApprovalGate": "agent_forge.agent.approvals",
     "ApprovalRequest": "agent_forge.agent.approvals",
+    "ApprovalAnswer": "agent_forge.agent.waiting_approvals",
+    "WaitingApproval": "agent_forge.agent.waiting_approvals",
+    "WaitingApprovalError": "agent_forge.agent.waiting_approvals",
     "FunctionTool": "agent_forge.tools.function_tool",
     "function_tool": "agent_forge.tools.function_tool",
     "Hook": "agent_forge.agent.hooks",
@@ -62,6 +65,7 @@ __all__ = [
     "Agent",
     "AgentConfig",
     "AgentRun",
+    "ApprovalAnswer",
     "ApprovalGate",
     "ApprovalRequest",
     "EventBus",
@@ -90,6 +94,8 @@ __all__ = [
     "ToolDefinition",
     "ToolRegistry",
     "ToolResult",
+    "WaitingApproval",
+    "WaitingApprovalError",
     "__version__",
     "create_default_registry",
     "create_sandbox",
@@ -106,6 +112,11 @@ if TYPE_CHECKING:
     from agent_forge.agent.hooks import Hook, HookRunner
     from agent_forge.agent.journal import RunJournal, replay_journal
     from agent_forge.agent.models import AgentConfig, AgentRun, RunState
+    from agent_forge.agent.waiting_approvals import (
+        ApprovalAnswer,
+        WaitingApproval,
+        WaitingApprovalError,
+    )
     from agent_forge.config import ForgeConfig, load_config
     from agent_forge.llm.base import (
         LLMConfig,

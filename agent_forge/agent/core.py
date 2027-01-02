@@ -40,6 +40,7 @@ from agent_forge.agent.persistence import save_run
 from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.agent.run_limits import append_note, limits_note, status_line
 from agent_forge.agent.turn_resume import TurnResumes, run_budget_policy
+from agent_forge.agent.waiting_approvals import ApprovalNeededError, pause_for_approval
 from agent_forge.llm.base import LLMConfig, LLMResponse, Message, Role, TokenUsage, ToolCall
 from agent_forge.llm.capabilities import ProviderCapabilities, query_provider_capabilities
 from agent_forge.llm.errors import AgentForgeError, LLMRefusalError
@@ -254,6 +255,7 @@ async def react_loop(
     start_long_run(run, active_journal, llm=llm, tools=active_tools, sandbox=sandbox)
     set_trace_context(run.id)
     tracker = CostTracker(run_id=run.id, pricing_overrides=dict(run.config.pricing_overrides))
+    tracker.earlier_cost_usd = run.earlier_cost_usd
     loop_started = time.monotonic()
 
     llm_config = LLMConfig(
@@ -328,6 +330,11 @@ async def react_loop(
         if raise_on_cancel and not interrupted:
             raise
 
+    except ApprovalNeededError as needed:
+        await pause_for_approval(
+            run, needed, active_journal, event_bus, lifecycle_bus, spent_usd=tracker.total_cost()
+        )
+
     except Exception as exc:  # noqa: BLE001 — logged by _log_unrecoverable
         _log_unrecoverable(exc)
         _transition_and_journal(run, RunState.FAILED, active_journal, reason=str(exc))
@@ -361,12 +368,16 @@ async def react_loop(
             },
         )
 
+    _save_summary(run, tracker)
+    save_run(run)
+    return run
+
+
+def _save_summary(run: AgentRun, tracker: CostTracker) -> None:
     if logging.getLogger("agent_forge").isEnabledFor(logging.INFO):
         # The detailed box is a diagnostic; front ends print their own result.
         print_run_summary(run, tracker)
     save_summary(run, tracker)
-    save_run(run)
-    return run
 
 
 def _prepare_turn_context(

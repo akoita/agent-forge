@@ -4,7 +4,13 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Approvals that can wait, in the Python SDK (#1036, [guide](docs/features/waiting-approvals.md)):** with `Agent(wait_for_approval=True)`, a run pauses at an action that needs a person and your program may end. `Agent.resume(run_id, answer)` continues it later, also from another process. An answer covers only the exact action that was shown, works once and expires. New public names: `ApprovalAnswer`, `WaitingApproval`, `WaitingApprovalError`, and `RunResult.waiting_approval`.
+
 ### Changed
+
+- **A resumed run keeps its refusal counts,** so pausing does not reset the limit on refused actions.
 
 - **A killed program keeps its turn in the Python SDK ([reference](docs/features/sdk-streaming-and-sessions.md#hold-a-conversation)):** when your program is killed during a turn of a saved session, `resume=` records the turn as `interrupted` with its finished steps, and the next `send` continues from them, as in Studio and the terminal chat.
 - **More refusals count toward the stop ([guide](docs/guide/stay-in-control.md)):** each refused call inside a Code Mode script counts, and a subagent stopped this way stops the turn. Calls left over from the stopping step do not run.

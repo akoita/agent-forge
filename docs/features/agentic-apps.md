@@ -28,6 +28,7 @@ pick a provider with `--provider` (see [Configuration](../configuration.md)).
 | Example | What it shows | SDK feature |
 | --- | --- | --- |
 | [`function_tools.py`](../../examples/apps/function_tools.py) | A support agent that reads orders and asks you before a refund | `Agent(tools=[...])`, `on_approval` |
+| [`approve_later.py`](../../examples/apps/approve_later.py) | A refund that waits for an answer from another program | `wait_for_approval`, `Agent.resume()` |
 | [`extract_invoice.py`](../../examples/apps/extract_invoice.py) | A document turned into a Pydantic model | `output_type=`, `files=`, no repository |
 | [`stream_console.py`](../../examples/apps/stream_console.py) | A live console view of a verified bug fix | `Agent.stream` |
 | [`chat_session.py`](../../examples/apps/chat_session.py) | A conversation whose turns share one folder | `Agent.session()` |
@@ -136,13 +137,13 @@ agent = Agent(config=config, provider="anthropic", model="claude-haiku-5-5")
 
 ## Live results
 
-All six examples were run against Claude Haiku 5.5 on 2026-12-11 for under
+Every example except `approve_later.py` was run against Claude Haiku 5.5 on 2026-12-11 for under
 $0.01 in total. Results: [App examples evaluation](../eval/app-examples-2026-12.md).
 
 ## Limits
 
 - Function tools run in your process with your permissions. Keep side effects
-  behind `on_approval`.
+  behind `on_approval`, or let them [wait for an answer](waiting-approvals.md).
 - `Agent.stream` and sessions are Python-only; the hosted service has its own
   [HTTP stream](hosted-service.md).
 - Systems are experimental; see the [status page](../status.md).

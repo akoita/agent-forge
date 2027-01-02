@@ -59,6 +59,7 @@ For app features (your own functions as tools, and more), see [SDK building bloc
 | `message`, `error` | The model's last reply, and why the run stopped if it did not complete |
 | `iterations`, `total_tokens` | Usage |
 | `run` | The full `AgentRun` |
+| `waiting_approval` | The action a paused run waits for, with [`wait_for_approval=True`](waiting-approvals.md) |
 
 ### The three seams
 

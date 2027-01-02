@@ -715,6 +715,15 @@ def resume(
         )
         sys.exit(1)
 
+    from agent_forge.agent.waiting_approvals import read_record
+
+    if read_record(run_id) is not None:
+        err_console.print(
+            f"[red]Run '{run_id}' paused for an approval.[/red] Continue it from the "
+            "app that started it, which has the run's tools and the answer."
+        )
+        sys.exit(1)
+
     _apply_resume_budget_overrides(
         agent_run.config,
         max_iterations=max_iterations,

@@ -845,6 +845,14 @@ async def _attach_mcp_tools(
     return manager
 
 
+def _continued(saved_run: AgentRun | None, agent_config: AgentConfig) -> AgentRun | None:
+    """A saved run with today's limits and rules, and the prompt it started with."""
+    if saved_run is not None:
+        agent_config.system_prompt = saved_run.config.system_prompt
+        saved_run.config = agent_config
+    return saved_run
+
+
 def _prepare_agent_run_for_task(
     task: str,
     repo_path: str,
@@ -978,6 +986,7 @@ async def run_agent_task(
     instructions: str | None = None,
     renew_prompt: bool = False,
     connections: ConnectionOptions | None = None,
+    saved_run: AgentRun | None = None,
 ) -> AgentRun:
     """Compose dependencies and execute an agent task via :func:`execute_agent_run`.
 
@@ -997,6 +1006,7 @@ async def run_agent_task(
     *renew_prompt* writes a new system prompt for a session that carries another
     role's, instead of keeping the one it has. Pass *connections* to let the agent
     use the services the user connected; without it the run has none.
+    Pass *saved_run* to continue a paused run with *agent_config* as it is now.
 
     Raises:
         ImageInputUnsupportedError: *task_images* is set and the model cannot read images.
@@ -1045,7 +1055,7 @@ async def run_agent_task(
             cancellation_token=cancellation_token,
             react_loop_fn=react_loop_fn,
         )
-        agent_run = _prepare_agent_run_for_task(
+        agent_run = _continued(saved_run, agent_config) or _prepare_agent_run_for_task(
             task,
             repo_path,
             tools,
