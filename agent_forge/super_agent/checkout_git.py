@@ -204,7 +204,8 @@ def _commit_sync(root: Path, message: str, paths: list[str], include_all: bool) 
             added = _run(root, "add", "--update", "--", ".", index=index)
             _check(added, "Staging changed files")
         if to_stage:
-            added = _run(root, "add", "--", *to_stage, index=index)
+            # Each path is a file's name, also where git could read it as a pattern.
+            added = _run(root, "--literal-pathspecs", "add", "--", *to_stage, index=index)
             _check(added, "Staging " + ", ".join(to_stage))
         staged = _run(root, "diff", "--cached", "--name-only", index=index)
         files = [line for line in _check(staged, "git diff").splitlines() if line]
@@ -227,7 +228,7 @@ def _unstage_sync(root: Path, paths: list[str]) -> str:
         args = ["restore", "--staged", "--", *(cleaned or ["."])]
     else:
         args = ["rm", "--cached", "--force", "-r", "--quiet", "--", *(cleaned or ["."])]
-    _check(_run(root, *args), "Unstaging")
+    _check(_run(root, "--literal-pathspecs", *args), "Unstaging")
     left = _status_sync(root)
     return (
         "Unstaged. The changes stay in your files.\n"

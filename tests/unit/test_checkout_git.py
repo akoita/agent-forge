@@ -117,6 +117,17 @@ def test_the_first_commit_and_odd_names(tmp_path: Path) -> None:
     assert _git(tmp_path, "status", "--porcelain").split() == ["??", "sir"]
 
 
+def test_a_path_is_a_name_and_never_a_pattern(repo: Path) -> None:
+    """The user approves the files that are named, so no other file may come along."""
+    (repo / "app.py").write_text("print('b')\n")
+    with pytest.raises(CheckoutGitError, match="did not match any files"):
+        asyncio.run(commit_checkout(repo, "All", paths=["*.py"]))
+    _git(repo, "add", "app.py")
+    with pytest.raises(CheckoutGitError, match="did not match any file"):
+        asyncio.run(unstage_checkout(repo, ["*.py"]))
+    assert _git(repo, "diff", "--cached", "--name-only").split() == ["app.py"]
+
+
 def test_a_merge_the_user_settled_is_committed_whole(repo: Path) -> None:
     _git(repo, "checkout", "-q", "-b", "other")
     (repo / "app.py").write_text("print('other')\n")
