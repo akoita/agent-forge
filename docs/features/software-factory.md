@@ -1,15 +1,18 @@
-# Software Factory decision records
+# Software Factory: plan from an idea, and decision records
 
-Agent Forge executes and verifies a change. The Software Factory prepares the decisions around it: why the product exists, for whom, and when to stop. An agent drafts each decision as a Markdown record and argues the opposite case. A named person decides.
+Describe an idea in plain words and get a plan: who decides what, what the product needs from direction to retirement, and work that coding agents can start. Around it, an agent drafts each important decision as a Markdown record and argues the opposite case. A named person decides.
 
-**See it work first:** [follow one small product from direction to release](https://github.com/akoita/agent-toolkit/blob/main/docs/examples/splitfair/README.md). In about ten minutes, with no model calls, a made-up product gets a direction, an approved change, a release that has to be adjusted and one that is kept.
+**Start from an idea:** [see a plan made from four sentences](https://github.com/akoita/agent-toolkit/blob/main/docs/examples/rehearsal/README.md), then [use your own](#start-from-your-idea).
 
-**Status: partial and experimental.** Six record types exist today. [ADR-054](../adr/054-software-factory-decision-records-as-portable-skills.md) records the design and Epic [#704](https://github.com/akoita/agent-forge/issues/704) tracks the rest.
+**See the records work:** [follow one small product from direction to release](https://github.com/akoita/agent-toolkit/blob/main/docs/examples/splitfair/README.md). In about ten minutes, with no model calls, a made-up product gets a direction, an approved change, a release that has to be adjusted and one that is kept.
+
+**Status: partial and experimental.** Seven record types exist today. [ADR-054](../adr/054-software-factory-decision-records-as-portable-skills.md) records the design, [RFC-019](../rfcs/019-guided-software-factory.md) proposes the next steps and Epic [#704](https://github.com/akoita/agent-forge/issues/704) tracks the rest.
 
 ## What it does
 
 | Record | Question it answers | Aligned with | Status |
 | --- | --- | --- | --- |
+| Plan | What has to happen for this idea to become software people can rely on, and who decides what? | ISO/IEC/IEEE 12207 life cycle processes | available |
 | Direction | Why does this product exist, for whom, and what would make us stop? | TOGAF ADM Phase A | available |
 | Change spec | What must be true for this change to be accepted, and who agreed? | ISO/IEC/IEEE 29148 verification criteria | available |
 | Release | Did the release do its job: keep, adjust or roll back? | ISO/IEC/IEEE 12207 validation and transition | available |
@@ -42,6 +45,33 @@ Install the skill for the current project:
 ```bash
 npx skills add akoita/agent-toolkit --skill product-file -a universal
 ```
+
+### Start from your idea
+
+Run `/product-file` with your idea in Studio or `agent-forge chat`, in a new or existing project:
+
+```text
+/product-file I run a small bakery and want customers to order bread for Saturday
+```
+
+Expected result: a few questions at most, and `docs/product/plan.md` with its assumptions and a backlog. Answer in your own words. Then ask what can start, or run:
+
+```bash
+python3 .agents/skills/product-file/scripts/next_steps.py docs/product
+```
+
+It names the answers that hold up the most work, and the items that can start at the same time without editing the same place. Build one item, with the check that the plan gives it as the run's verification:
+
+```bash
+next_steps=.agents/skills/product-file/scripts/next_steps.py
+agent-forge run --repo . \
+  --task "$(python3 $next_steps docs/product --brief B1)" \
+  --verify-command "<the command under 'Done when'>"
+```
+
+The brief carries every decision and assumption, so each agent builds on the same answers. Set the item to `Done` in the plan once it is merged.
+
+### Keep the decision records
 
 Draft a Direction record:
 
@@ -84,7 +114,7 @@ Keep a record outside the repository when it holds strategy you do not publish. 
 
 ## Limits
 
-- The skill has unit tests for its checker and one recorded live Agent Forge run.
+- The skill has unit tests for its scripts and one recorded live Agent Forge run, for a Retire record. The guided start has not been tried yet by anyone but its author.
 - A record cites evidence by path or link. To tie a record to a run's signed report, put both in an [evidence chain](evidence-chain.md).
 - The records have been tried by one person on two products. They are not shown to save time.
 

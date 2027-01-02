@@ -6,6 +6,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Documentation
 
+- **Start from an idea:** the [Software Factory page](docs/features/software-factory.md#start-from-your-idea) shows how to turn an idea in plain words into a plan and hand its first item to an agent. [RFC-019](docs/rfcs/019-guided-software-factory.md) proposes the next steps.
 - **Follow a product from direction to release:** the [Software Factory page](docs/features/software-factory.md) now links a worked example you can run in about ten minutes, and lists the experiments that were stopped and why.
 
 ### Changed

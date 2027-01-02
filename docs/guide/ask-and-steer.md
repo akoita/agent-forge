@@ -37,6 +37,22 @@ For a bigger change, agree on the steps before anything is touched.
 
 **Ask / Read-Only** in the same list lets the agent answer questions and change nothing.
 
+## Start from an idea
+
+You have an idea and no plan yet? An optional skill turns it into one. Install it once, in the terminal of your project's folder (it needs [Node.js](https://nodejs.org)):
+
+```bash
+npx skills add akoita/agent-toolkit --skill product-file -a universal
+```
+
+Then start a new chat and describe your idea in your own words:
+
+> /product-file I run a small bakery and want customers to order bread for Saturday
+
+The agent asks a few questions at most, then writes a plan in `docs/product/`: what it assumed, who decides what, and small pieces of work in order. Read what it assumed, correct it, and ask it to start the first piece. [See an example](https://github.com/akoita/agent-toolkit/blob/main/docs/examples/rehearsal/README.md).
+
+This is experimental. It prepares legal and security questions for the right person, and does not answer them for you.
+
 ## While it works
 
 - **Add something:** type it and press **Enter**. It is sent when the turn ends.
