@@ -4,7 +4,22 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Approvals that can wait, in the Python SDK (#1036, [guide](docs/features/waiting-approvals.md)):** with `Agent(wait_for_approval=True)`, a run pauses at an action that needs a person and your program may end. `Agent.resume(run_id, answer)` continues it later, also from another process. An answer covers only the exact action that was shown, works once and expires. New public names: `ApprovalAnswer`, `WaitingApproval`, `WaitingApprovalError`, and `RunResult.waiting_approval`.
+- **Agents that call other agents ([guide](docs/features/agent-teams.md)):** `Agent.as_tool` gives one agent to another as a tool. The called agent works on a copy, its check decides whether the work passed, and its cost counts against the caller's limit. `RunResult.delegated` holds each run, with its checked patch. `examples/apps/agent_team.py` runs without a key.
+- **Score your own agent ([guide](docs/features/score-your-agent.md)):** `agent-forge score run` tries your agent on a file of cases and reports the pass rate, cost and time. `agent-forge score compare` shows what a change improved or broke. Checks are texts, typed values, your own functions or sandboxed commands, and a scripted model runs the cases in CI without a key ([#1037](https://github.com/akoita/agent-forge/issues/1037)).
+- **`RunResult.cost_usd`, and `print(result)`:** the printed result says how a run ended, why, and what it used. A run that is not verified also logs the reason.
+
+### Fixed
+- **Your own functions, typed results and many MCP tools work on Gemini:** Gemini refused their descriptions with an HTTP 400 that named `additionalProperties`, and the run failed at its first step.
+- **A missing model key says so in Python:** `Agent` sent the request without a key, and the provider's answer said the key might still be valid. It now raises before the run starts and names the variables to set.
+- **`Agent.run_sync` takes every option of `Agent.run`**, such as `protected_paths` and `spec`.
+- **A cost limit includes subagents:** what `spawn_subagent` runs cost now counts against `max_cost_usd`.
+
 ### Changed
+
+- **A resumed run keeps its refusal counts,** so pausing does not reset the limit on refused actions.
 
 - **A killed program keeps its turn in the Python SDK ([reference](docs/features/sdk-streaming-and-sessions.md#hold-a-conversation)):** when your program is killed during a turn of a saved session, `resume=` records the turn as `interrupted` with its finished steps, and the next `send` continues from them, as in Studio and the terminal chat.
 - **A hosted conversation keeps a stopped turn's steps ([reference](docs/hosted-service.md)):** when the service restarts or crashes during a turn, or the turn is cancelled or fails, the next message continues from the steps that had finished. Before, the agent started again without knowing what it had done.

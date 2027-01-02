@@ -240,7 +240,9 @@ class GeminiProvider(LLMProvider):
                         {
                             "name": t.name,
                             "description": t.description,
-                            "parameters": t.parameters,
+                            # Full JSON Schema. "parameters" takes a subset and refuses
+                            # keys such as additionalProperties, $defs and const.
+                            "parametersJsonSchema": t.parameters,
                         }
                         for t in tools
                     ]

@@ -53,6 +53,8 @@ JournalEntryKind = Literal[
     "hook_decision",
     "change_allowed_for_run",
     "protected_files",
+    "approval_waiting",
+    "approval_answered",
 ]
 
 
@@ -243,6 +245,7 @@ def _message_from_payload(data: dict[str, Any]) -> Message:
                 id=str(tc.get("id", "")),
                 name=str(tc.get("name", "")),
                 arguments=dict(tc.get("arguments", {})),
+                thought_signature=tc.get("thought_signature"),
             )
             for tc in raw_calls
             if isinstance(tc, dict)

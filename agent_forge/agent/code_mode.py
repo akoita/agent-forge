@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalGate, journal_allowed_change
+from agent_forge.agent.delegation import calling
 from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
 from agent_forge.agent.hooks import active_hooks
 from agent_forge.agent.journal import compute_tool_idempotency_key, is_side_effecting_tool
@@ -496,7 +497,7 @@ class HostToolBridge:
         if self.guard is not None:
             self.guard.before(tool_name)
         try:
-            with judging_after(self.run.outside_text):
+            with judging_after(self.run.outside_text), calling(self.run, tool_name):
                 result = await tool_obj.execute(dict(arguments), self.sandbox)
             result = await maybe_attach_post_edit_diagnostics(
                 self.run,

@@ -116,7 +116,7 @@ class TestGeminiComplete:
     @respx.mock
     @pytest.mark.asyncio
     async def test_tool_call_completion(self) -> None:
-        respx.post(_GENERATE_URL).respond(
+        route = respx.post(_GENERATE_URL).respond(
             200, json=_tool_call_response("read_file", {"path": "main.py"})
         )
 
@@ -125,7 +125,11 @@ class TestGeminiComplete:
             ToolDefinition(
                 name="read_file",
                 description="Read a file",
-                parameters={"type": "object", "properties": {"path": {"type": "string"}}},
+                parameters={
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "additionalProperties": False,
+                },
             )
         ]
         messages = [Message(role=Role.USER, content="Read main.py")]
@@ -138,6 +142,10 @@ class TestGeminiComplete:
         assert resp.tool_calls[0].name == "read_file"
         assert resp.tool_calls[0].arguments == {"path": "main.py"}
         assert resp.finish_reason == "tool_calls"
+        # "parameters" refuses JSON Schema keys that function tools and MCP servers use.
+        (declared,) = json.loads(route.calls[0].request.content)["tools"][0]["functionDeclarations"]
+        assert declared["parametersJsonSchema"] == tools[0].parameters
+        assert "parameters" not in declared
 
     @respx.mock
     @pytest.mark.asyncio

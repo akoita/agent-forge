@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from agent_forge.host_programs import find_program
-from agent_forge.llm.credentials import resolve_api_key
+from agent_forge.llm.credentials import ANY_KEY, resolve_api_key
 from agent_forge.sandbox.preflight import (
     PreflightResult,
     check_bwrap,
@@ -187,9 +187,7 @@ def _check_model_key(cfg: ForgeConfig) -> DoctorCheck:
         name,
         "missing",
         f"no key for {provider}/{model}",
-        "Export one key: GEMINI_API_KEY (free tier works), ANTHROPIC_API_KEY, "
-        "OPENAI_API_KEY, MISTRAL_API_KEY, DEEPSEEK_API_KEY, MOONSHOT_API_KEY or "
-        "OPENROUTER_API_KEY. Agent Forge picks the model from it.",
+        f"Export one key: {ANY_KEY}. Agent Forge picks the model from it.",
     )
 
 

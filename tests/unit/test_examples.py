@@ -18,10 +18,12 @@ APPS = Path(__file__).resolve().parents[2] / "examples" / "apps"
 
 #: Example -> a line its scripted run must print.
 EXPECTED = {
+    "agent_team.py": "decision: action='no_charge'",
     "function_tools.py": "refunds issued: [('A-1001', 39.0)]",
     "extract_invoice.py": "total 59.50 EUR (items add up to 59.50)",
     "stream_console.py": "state: completed, verified: True",
     "chat_session.py": "turns: 2",
+    "approve_later.py": "refund issued: A-1002 $240.00\nstate: completed",
     "web_endpoint.py": "POST /triage -> {'title': 'Crash on photo upload'",
 }
 

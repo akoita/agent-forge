@@ -16,6 +16,7 @@ _PUBLIC: dict[str, str] = {
     # High-level API
     "Agent": "agent_forge.sdk",
     "RunResult": "agent_forge.sdk",
+    "DelegatedResult": "agent_forge.sdk",
     "run": "agent_forge.sdk",
     "load_config": "agent_forge.config",
     "ForgeConfig": "agent_forge.config",
@@ -50,6 +51,9 @@ _PUBLIC: dict[str, str] = {
     "create_default_registry": "agent_forge.tools",
     "ApprovalGate": "agent_forge.agent.approvals",
     "ApprovalRequest": "agent_forge.agent.approvals",
+    "ApprovalAnswer": "agent_forge.agent.waiting_approvals",
+    "WaitingApproval": "agent_forge.agent.waiting_approvals",
+    "WaitingApprovalError": "agent_forge.agent.waiting_approvals",
     "FunctionTool": "agent_forge.tools.function_tool",
     "function_tool": "agent_forge.tools.function_tool",
     "Hook": "agent_forge.agent.hooks",
@@ -62,8 +66,10 @@ __all__ = [
     "Agent",
     "AgentConfig",
     "AgentRun",
+    "ApprovalAnswer",
     "ApprovalGate",
     "ApprovalRequest",
+    "DelegatedResult",
     "EventBus",
     "EventType",
     "ExecResult",
@@ -90,6 +96,8 @@ __all__ = [
     "ToolDefinition",
     "ToolRegistry",
     "ToolResult",
+    "WaitingApproval",
+    "WaitingApprovalError",
     "__version__",
     "create_default_registry",
     "create_sandbox",
@@ -106,6 +114,11 @@ if TYPE_CHECKING:
     from agent_forge.agent.hooks import Hook, HookRunner
     from agent_forge.agent.journal import RunJournal, replay_journal
     from agent_forge.agent.models import AgentConfig, AgentRun, RunState
+    from agent_forge.agent.waiting_approvals import (
+        ApprovalAnswer,
+        WaitingApproval,
+        WaitingApprovalError,
+    )
     from agent_forge.config import ForgeConfig, load_config
     from agent_forge.llm.base import (
         LLMConfig,
@@ -120,7 +133,14 @@ if TYPE_CHECKING:
     from agent_forge.orchestration.events import EventBus, EventType
     from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
     from agent_forge.sandbox.factory import create_sandbox
-    from agent_forge.sdk import Agent, FileSessionStore, RunResult, SessionStore, run
+    from agent_forge.sdk import (
+        Agent,
+        DelegatedResult,
+        FileSessionStore,
+        RunResult,
+        SessionStore,
+        run,
+    )
     from agent_forge.sdk_session import Session
     from agent_forge.tools import create_default_registry
     from agent_forge.tools.base import Tool, ToolRegistry, ToolResult

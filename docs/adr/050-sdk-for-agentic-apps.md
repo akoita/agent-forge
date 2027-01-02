@@ -18,6 +18,7 @@ ADR-042 made `Agent` a stable way to run one verified coding task. Apps that use
 4. **`repo=None` means a scratch folder.** The run gets a fresh temporary folder, seeded from `files=`, removed afterwards unless kept. App `instructions` are added to the system prompt; they do not replace the safety rules in it.
 5. **Streaming is a view over the event bus.** `Agent.stream` subscribes to the run's `EventBus` and yields small frozen event dataclasses ending in `RunFinished`. No second event path exists.
 6. **Sessions wrap `DevSession`.** `Agent.session()` exposes the same multi-turn state the CLI chat and Studio use, with the same seams as `Agent.run`.
+7. **One agent calls another as a tool (added 2027-01-02).** `Agent.as_tool` wraps an agent; the calling agent keeps control, as in the "agents as tools" pattern other frameworks share. The called agent works on a copy, and a check decides its result. A run started inside another run's tool call counts for the caller: tokens, cost, limits, the outside-text mark and refusals. Its approvals are at least as strict as the caller's. Handing a whole conversation over to another agent is left out: nobody would own the final check.
 
 ## Consequences
 

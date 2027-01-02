@@ -168,3 +168,18 @@ def missing_key_message(provider_name: str, env_name: str) -> str:
         f"No API key for provider '{provider_name}'. Add one in Studio (API keys) "
         f"or set the {env_name} environment variable."
     )
+
+
+ANY_KEY = (
+    "GEMINI_API_KEY (free tier works), ANTHROPIC_API_KEY, OPENAI_API_KEY, MISTRAL_API_KEY, "
+    "DEEPSEEK_API_KEY, MOONSHOT_API_KEY or OPENROUTER_API_KEY"
+)
+"""The keys any one of which is enough, for messages."""
+
+
+def missing_key_help(provider_name: str, env_name: str) -> str:
+    """:func:`missing_key_message` for a program, with the other ways to go on."""
+    return (
+        f"{missing_key_message(provider_name, env_name)} When you name no provider, any one of "
+        f"these keys is enough: {ANY_KEY}. Run `agent-forge doctor` to check the whole setup."
+    )
