@@ -23,6 +23,7 @@ EXPECTED = {
     "extract_invoice.py": "total 59.50 EUR (items add up to 59.50)",
     "stream_console.py": "state: completed, verified: True",
     "chat_session.py": "turns: 2",
+    "approve_later.py": "refund issued: A-1002 $240.00\nstate: completed",
     "web_endpoint.py": "POST /triage -> {'title': 'Crash on photo upload'",
 }
 

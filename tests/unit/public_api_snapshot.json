@@ -2,14 +2,17 @@
   "Agent": {
     "kind": "class",
     "members": {
-      "__init__": "(self, *, provider: 'str | None' = None, model: 'str | None' = None, api_key: 'str | None' = None, config: 'ForgeConfig | None' = None, max_iterations: 'int | None' = None, max_cost_usd: 'float | None' = None, approval_mode: 'str | None' = None, hooks: 'list[dict[str, Any]] | None' = None, sandbox_factory: 'Callable[[SandboxConfig], Sandbox] | None' = None, tools_factory: 'Callable[[], ToolRegistry] | None' = None, provider_factory: 'Callable[[str, str], LLMProvider] | None' = None, session_store: 'SessionStore | None' = None, react_loop_fn: 'Any' = None, tools: 'Sequence[Tool | Callable[..., Any]] | None' = None, on_approval: 'Callable[[ApprovalRequest], Awaitable[bool]] | None' = None, instructions: 'str | None' = None, profile: 'str | None' = None, profiles_dir: 'str | Path | None' = None) -> 'None'",
+      "__init__": "(self, *, provider: 'str | None' = None, model: 'str | None' = None, api_key: 'str | None' = None, config: 'ForgeConfig | None' = None, max_iterations: 'int | None' = None, max_cost_usd: 'float | None' = None, approval_mode: 'str | None' = None, hooks: 'list[dict[str, Any]] | None' = None, sandbox_factory: 'Callable[[SandboxConfig], Sandbox] | None' = None, tools_factory: 'Callable[[], ToolRegistry] | None' = None, provider_factory: 'Callable[[str, str], LLMProvider] | None' = None, session_store: 'SessionStore | None' = None, react_loop_fn: 'Any' = None, tools: 'Sequence[Tool | Callable[..., Any]] | None' = None, on_approval: 'Callable[[ApprovalRequest], Awaitable[bool]] | None' = None, instructions: 'str | None' = None, profile: 'str | None' = None, profiles_dir: 'str | Path | None' = None, wait_for_approval: 'bool' = False, approval_lifetime: 'timedelta | None' = None) -> 'None'",
       "as_tool": "(self, name: 'str', description: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, protected_paths: 'list[str] | None' = None) -> 'AgentTool'",
       "model": "(self) -> 'str'",
       "provider": "(self) -> 'str'",
+      "resume": "(self, run_id: 'str', answer: 'ApprovalAnswer | None' = None, *, output_type: 'Any' = None, event_bus: 'EventBus | None' = None) -> 'RunResult'",
+      "resume_sync": "(self, run_id: 'str', answer: 'ApprovalAnswer | None' = None, *, output_type: 'Any' = None) -> 'RunResult'",
       "run": "(self, task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, keep_workspace: 'bool' = False, protected_paths: 'list[str] | None' = None, allow_check_changes: 'bool | None' = None, spec: 'str | Path | None' = None, spec_digest: 'str | None' = None) -> 'RunResult'",
       "run_sync": "(self, task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, keep_workspace: 'bool' = False, protected_paths: 'list[str] | None' = None, allow_check_changes: 'bool | None' = None, spec: 'str | Path | None' = None, spec_digest: 'str | None' = None) -> 'RunResult'",
       "session": "(self, *, repo: 'str | Path | None' = None, files: 'Mapping[str, str | bytes] | None' = None, resume: 'str | None' = None, sessions_dir: 'str | Path | None' = None, persist: 'bool' = True) -> 'Session'",
-      "stream": "(self, task: 'str', **run_options: 'Any') -> 'AsyncIterator[StreamEvent]'"
+      "stream": "(self, task: 'str', **run_options: 'Any') -> 'AsyncIterator[StreamEvent]'",
+      "waiting_approval": "(self, run_id: 'str') -> 'WaitingApproval | None'"
     }
   },
   "AgentConfig": {
@@ -23,6 +26,12 @@
     "members": {
       "__init__": "(self, task: 'str', repo_path: 'str', config: 'AgentConfig', id: 'str' = <factory>, state: 'RunState' = <RunState.PENDING: 'pending'>, messages: 'list[Message]' = <factory>, iterations: 'int' = 0, total_tokens: 'TokenUsage' = <factory>, tool_invocations: 'list[ToolInvocation]' = <factory>, created_at: 'datetime' = <factory>, completed_at: 'datetime | None' = None, error: 'str | None' = None, verification: 'VerificationResult | None' = None, contract_evaluation: 'ContractEvaluation | None' = None, context_stats: 'dict[str, Any]' = <factory>, task_images: 'list[ImageContent]' = <factory>) -> None",
       "cost_usd": "(self) -> 'float'"
+    }
+  },
+  "ApprovalAnswer": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, approved: 'bool', digest: 'str', answered_by: 'str', note: 'str' = '') -> None"
     }
   },
   "ApprovalGate": {
@@ -165,8 +174,8 @@
   "RunResult": {
     "kind": "class",
     "members": {
-      "__init__": "(self, run_id: 'str', state: 'str', verified: 'bool', patch: 'str', message: 'str', error: 'str | None', iterations: 'int', total_tokens: 'int', run: 'AgentRun', artifacts: 'dict[str, bytes]' = <factory>, output: 'Any' = None, workspace: 'str' = '', cost_usd: 'float' = 0.0, delegated: 'list[DelegatedResult]' = <factory>) -> None",
-      "from_run": "(cls, run: 'AgentRun', *, output: 'Any' = None, workspace: 'str' = '') -> 'RunResult'",
+      "__init__": "(self, run_id: 'str', state: 'str', verified: 'bool', patch: 'str', message: 'str', error: 'str | None', iterations: 'int', total_tokens: 'int', run: 'AgentRun', artifacts: 'dict[str, bytes]' = <factory>, output: 'Any' = None, workspace: 'str' = '', waiting_approval: 'WaitingApproval | None' = None, cost_usd: 'float' = 0.0, delegated: 'list[DelegatedResult]' = <factory>) -> None",
+      "from_run": "(cls, run: 'AgentRun', *, output: 'Any' = None, workspace: 'str' = '', waiting_approval: 'WaitingApproval | None' = None) -> 'RunResult'",
       "ok": "(self) -> 'bool'"
     }
   },
@@ -283,6 +292,18 @@
     "members": {
       "__init__": "(self, output: 'str', error: 'str | None' = None, exit_code: 'int' = 0, execution_time_ms: 'int' = 0, metadata: 'dict[str, Any]' = <factory>) -> None"
     }
+  },
+  "WaitingApproval": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', tool_name: 'str', arguments: 'dict[str, Any]', category: 'str', reason: 'str', rule: 'str', private_details: 'tuple[str, ...]', digest: 'str', asked_at: 'str', expires_at: 'str') -> None",
+      "describe": "(self) -> 'str'",
+      "expired": "(self) -> 'bool'"
+    }
+  },
+  "WaitingApprovalError": {
+    "kind": "class",
+    "members": {}
   },
   "create_default_registry": {
     "kind": "function",

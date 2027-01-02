@@ -45,7 +45,7 @@ agent = Agent(tools=[lookup_price, refund], on_approval=ask_me)
 | Where it runs | In your process, beside the agent, not in the sandbox. Model-written commands still run only in the sandbox. |
 | Arguments | Validated against the hints before the call (`str`, numbers, `Literal`, lists, Pydantic models, defaults). Invalid ones go back to the model as a tool error. |
 | Result | A `str` is passed as is; anything else is sent as JSON. An exception or a timeout (`timeout_seconds`, 60 by default) becomes a tool error. |
-| Approval | A tool that is not `read_only=True` is side-effecting and goes through the approval gate. With `on_approval`, `approval_mode` defaults to `prompt` and your callback decides; under `auto` it is allowed, under `deny` refused. |
+| Approval | A tool that is not `read_only=True` is side-effecting and goes through the approval gate. With `on_approval`, `approval_mode` defaults to `prompt` and your callback decides; under `auto` it is allowed, under `deny` refused. When nobody can answer right away, [let the run wait](waiting-approvals.md). |
 | Names | A tool may not reuse a built-in tool's name, such as `read_file`. |
 
 Use `FunctionTool(fn, name=..., description=...)` for a function you cannot decorate, and `tool.fn(...)` to call the original. A sync function runs in a worker thread; after a timeout the thread is not killed, so keep blocking work bounded.

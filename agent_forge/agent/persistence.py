@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState, ToolInvocation
+from agent_forge.agent.refusals import Refusals
 from agent_forge.config import USER_CONFIG_DIR
 from agent_forge.llm.base import ImageContent, Message, Role, TokenUsage, ToolCall
 
@@ -87,6 +88,7 @@ def deserialize_message(data: dict[str, Any]) -> Message:
                 id=tc["id"],
                 name=tc["name"],
                 arguments=tc["arguments"],
+                thought_signature=tc.get("thought_signature"),
             )
             for tc in data["tool_calls"]
         ]
@@ -201,11 +203,7 @@ def save_run(run: AgentRun, *, base_dir: Path | str | None = None) -> Path:
         "repo_path": run.repo_path,
         "state": run.state.value,
         "iterations": run.iterations,
-        "total_tokens": {
-            "prompt_tokens": run.total_tokens.prompt_tokens,
-            "completion_tokens": run.total_tokens.completion_tokens,
-            "total_tokens": run.total_tokens.total_tokens,
-        },
+        "total_tokens": serialize_token_usage(run.total_tokens),
         "config": asdict(run.config),
         "created_at": run.created_at.isoformat(),
         "completed_at": run.completed_at.isoformat() if run.completed_at else None,
@@ -218,6 +216,8 @@ def save_run(run: AgentRun, *, base_dir: Path | str | None = None) -> Path:
         ),
         "context_stats": run.context_stats or None,
         "outside_text": run.outside_text,
+        "refusals": run.refusals.to_record(),
+        "earlier_cost_usd": run.earlier_cost_usd,
     }
     _atomic_write_text(run_dir / "run.json", json.dumps(run_meta, indent=2) + "\n")
     if run.verification and run.verification.patch:
@@ -304,4 +304,6 @@ def load_run(run_id: str, *, base_dir: Path | str | None = None) -> AgentRun:
         context_stats=dict(meta.get("context_stats") or {}),
     )
     run.outside_text = bool(meta.get("outside_text"))
+    run.refusals = Refusals.from_record(meta.get("refusals"))
+    run.earlier_cost_usd = float(meta.get("earlier_cost_usd") or 0.0)
     return run

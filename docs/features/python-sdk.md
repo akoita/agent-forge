@@ -77,6 +77,7 @@ For app features (your own functions as tools, and more), see [SDK building bloc
 | `iterations`, `total_tokens`, `cost_usd` | Usage, with the agents this run called |
 | `delegated` | The runs of [other agents](agent-teams.md) this one called |
 | `run` | The full `AgentRun` |
+| `waiting_approval` | The action a paused run waits for, with [`wait_for_approval=True`](waiting-approvals.md) |
 
 ### The three seams
 

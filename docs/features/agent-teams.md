@@ -66,7 +66,7 @@ flowchart LR
 | What the lead is told | How the run ended, `check_passed` when there is a check, the typed `output`, the last message and the patch (first 8,000 characters). |
 | Limits | Tokens and cost of every specialist count for the lead. A specialist gets what the lead has left, or its own lower limit. |
 | At the same time | Calls the lead makes in one step run together when `approval_mode` is `auto`. Each gets what was left when it started, so together they can pass the limit before the lead stops. |
-| Approvals | A specialist without `on_approval` asks the lead's. The stricter `approval_mode` of the two applies. |
+| Approvals | A specialist without `on_approval` asks the lead's. The stricter `approval_mode` of the two applies. When the lead [waits for approvals](waiting-approvals.md), such an action is refused. |
 | Text from outside | When a specialist reads a web page or a connected service, the lead [asks more](../guide/stay-in-control.md#after-the-agent-reads-outside-text) too, and the other way round. |
 | Depth | Specialists can have specialists, up to five levels. |
 

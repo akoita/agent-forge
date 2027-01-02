@@ -98,6 +98,21 @@ class Refusals:
         """Whether the next refused step ends the run."""
         return self.in_a_row == MAX_REFUSALS_IN_A_ROW - 1 or self.total == MAX_REFUSALS_IN_A_RUN - 1
 
+    def to_record(self) -> dict[str, object]:
+        """The counts as plain JSON, so that a run that resumes keeps them."""
+        return {"in_a_row": self.in_a_row, "total": self.total, "categories": self._categories[-3:]}
+
+    @classmethod
+    def from_record(cls, data: object) -> Refusals:
+        """Restore :meth:`to_record`; anything else starts at zero."""
+        if not isinstance(data, dict):
+            return cls()
+        return cls(
+            in_a_row=int(data.get("in_a_row", 0)),
+            total=int(data.get("total", 0)),
+            _categories=[str(item) for item in data.get("categories", [])],
+        )
+
     def stop_reason(self) -> str:
         """Why the run should end now, or ``""``."""
         if self._child:

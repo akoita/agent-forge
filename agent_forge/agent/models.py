@@ -139,6 +139,8 @@ class AgentRun:
     refusals: Refusals = field(default_factory=Refusals, init=False)
     #: The run holds text from outside the project; not a constructor argument.
     outside_text: bool = field(default=False, init=False)
+    #: Spent before the run last paused for an approval; not a constructor argument.
+    earlier_cost_usd: float = field(default=0.0, init=False)
     #: What this run's model calls cost; set by the model loop.
     cost_tracker: CostTracker | None = field(default=None, init=False, repr=False)
     #: Runs of other agents started by this run's tools, as ``(tool name, RunResult)``.

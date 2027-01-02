@@ -6,6 +6,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Added
 
+- **Approvals that can wait, in the Python SDK (#1036, [guide](docs/features/waiting-approvals.md)):** with `Agent(wait_for_approval=True)`, a run pauses at an action that needs a person and your program may end. `Agent.resume(run_id, answer)` continues it later, also from another process. An answer covers only the exact action that was shown, works once and expires. New public names: `ApprovalAnswer`, `WaitingApproval`, `WaitingApprovalError`, and `RunResult.waiting_approval`.
 - **Studio says where to get a key ([guide](docs/guide/install.md#3-add-a-key)):** **API keys** links to each company's key page and says that Google has a free one. `agent-forge doctor` names that page too.
 - **The way to several agents is on the first screen ([guide](docs/guide/super-agent.md#hand-over-work)):** an empty chat with the Agent offers **Hand them to the Super-Agent**, whose first example starts three improvements at once.
 - **See what Apply all changed ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** **See changes** stands beside **Undo**, and both show only in the chat the work came from.
@@ -17,6 +18,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Changed
 
+- **A resumed run keeps its refusal counts,** so pausing does not reset the limit on refused actions.
 - **Shorter thread cards ([guide](docs/guide/super-agent.md)):** a card takes one line in a wide chat. Finished work is now called **Ready** instead of **Committed**, and **Cancel** on a finished thread is now **Discard**.
 - **The mark beside Changes speaks only when files changed ([guide](docs/guide/review-and-undo.md)):** an answer to a question, or work handed to threads, no longer shows **Unchecked**.
 - **A request says why in plain words ([guide](docs/guide/stay-in-control.md#answer-a-request)):** the card shows the command and the reason, and **Details** holds the rule that asked.
