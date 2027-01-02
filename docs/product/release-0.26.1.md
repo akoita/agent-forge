@@ -4,9 +4,9 @@ title: Release 0.26.1
 owner: akoita
 audience: People who install Agent Forge from the GitHub release
 limits: Judges whether the published package installs and carries its headline feature. Does not judge the quality of each merged change. Stops being valid when 0.27.0 is released.
-status: draft
-decided_on:
-review_by:
+status: decided
+decided_on: 2027-01-02
+review_by: 2027-02-01
 released_on: 2026-12-25
 frozen_sha256: fe10c850eba6a11b12470ff1ee81716923e210ef483e1255a1fa0166a1ae6430
 aligned_with: ISO/IEC/IEEE 12207 validation and transition processes
@@ -47,11 +47,11 @@ A person who installs 0.26.1 from the GitHub release gets a package that starts,
 | E1 | yes: the command names 0.26.1 | agent-forge, version 0.26.1 [notice] A new release of pip is available: 26.3 -> 26.3.1 [notice] To update, run: /workspace/v/bin/python3 -m pip install --upgrade pip | Meets | 7.5 s |
 | E2 | yes: the command names 0.26.1 | ... Show this message and exit. Commands: list List the people you let in and the invites nobody used yet. remove Remove a person or an unused invite, by id or name. [notice] A new release of pip is available: 26.3 -> 26.3.1 [notice] To update, run: /workspace/v/bin/python3 -m pip install --upgrade pip | Meets | 7.7 s |
 | E3 | yes: the run of tag v0.26.1 | passed on Linux, macOS and Windows with WSL ([run](https://github.com/akoita/agent-forge/actions/runs/51823781014)) | Meets |  |
-| E4 |  | check due 2027-01-02 | Pending |  |
+| E4 | yes: 0.26.1 is still the latest published release | 0 open issues labelled `bug` on 2027-01-02 | Meets |  |
 
 ## Decision
 
-Not decided. The owner writes keep, adjust or roll back here, with the trigger that fired.
+**Keep.** Decided by the owner on 2027-01-02. Trigger: E1 to E4 meet at C2.
 
 ## Evidence
 
@@ -60,3 +60,4 @@ Not decided. The owner writes keep, adjust or roll back here, with the trigger t
 - C2 is 2027-01-02, about one week after the release.
 - Frozen on 2026-12-26, after the owner approved judging 0.26.1 by the same rules. That is after 0.26.1 was published on 2026-12-25 and before any signal was read.
 - E3 was read on 2026-12-26 by Claude Code for the owner, from the public release run of the tag.
+- E4 was read on 2027-01-02 by Claude Code for the owner, from the open issues labelled `bug`. No issue of any label opened since the release says 0.26.1 cannot be installed or started.
