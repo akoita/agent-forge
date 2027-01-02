@@ -6,7 +6,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Added
 
-- **Build from a plan ([guide](docs/guide/ask-and-steer.md#start-from-an-idea), experimental):** `agent-forge plan next` says who must decide what and which work can start, with no model. `agent-forge plan start` gives those items to coding agents, each with the plan's decisions and its own check, and updates the plan. Work in separate places is built at the same time, and an open decision blocks what needs it. See [build from a plan](docs/features/build-from-a-plan.md).
+- **Build from a plan ([guide](docs/guide/ask-and-steer.md#start-from-an-idea), experimental):** `agent-forge plan next` says who must decide what and which work can start, with no model. `agent-forge plan start` gives those items to coding agents, each with the plan's decisions and its own check, and updates the plan. Work in separate places is built at the same time, and an open decision blocks what needs it. Work that would break a finished item is not merged. See [build from a plan](docs/features/build-from-a-plan.md).
 
 ### Documentation
 

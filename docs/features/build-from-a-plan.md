@@ -48,7 +48,9 @@ flowchart TD
     Before -->|no| Agent["An agent works in its own copy"]
     Agent --> Check{"Its command passes<br/>on a clean copy?"}
     Check -->|"no, after retries"| You2["You decide in the inbox"]
-    Check -->|yes| New{"Did the agent write<br/>the test itself?"}
+    Check -->|yes| Earlier{"Do the checks of<br/>finished items still pass?"}
+    Earlier -->|"no, after retries"| You2
+    Earlier -->|yes| New{"Did the agent write<br/>the test itself?"}
     New -->|yes| You3["You read the test, then merge"]
     New -->|no| Done["Merged, and Done in the plan"]
 ```
@@ -57,6 +59,7 @@ flowchart TD
 - **One answer per question.** An item that needs an open decision does not start. Neither does one whose answer came from someone else than the person who decides.
 - **The same facts for every agent.** The task carries all decisions and assumptions.
 - **One place, one agent.** Two items that touch the same folder or file run one after the other. An item that names no place runs alone.
+- **Finished work stays finished.** The command of every `Done` item runs on the new change too. It runs again just before merging when other work landed meanwhile. An agent that breaks an item is told which one.
 - **A check by hand stays yours.** The work is merged once `--verify-command` passes. Mark the item `Done` after you tried it.
 
 **To let work land without you,** commit an item's test before you start it. A test that the agent writes [waits for you to read it](check-integrity.md#new-files-named-like-the-check-command), because it judges the agent's own work.
@@ -69,18 +72,21 @@ flowchart TD
 | `was not started: its check passes already` | Mark it `Done`, give it a check that fails today, or add `--even-if-passing`. |
 | `Waiting for you` with a ticket id | Run `agent-forge super inbox`. To merge work you have read: `agent-forge super integrate --ticket <id>`, then `agent-forge plan next docs/product --save`. |
 | `the state of B1 is ...` | A `\|` inside a cell splits it. Put such a command in a script. |
+| `Breaks finished work. B1 (...)` | The change is kept, not merged. Ask for another try in `agent-forge super inbox`, or change B1 in the plan if it should no longer hold. |
+| `Fails without this change too: B1` | B1 was broken before. Repair it: until then, it protects nothing. |
 | An item went back to `Todo` | Its work failed or was rejected. Make the outcome or the check clearer, then start it again. |
 
 ## Limits
 
 - The plan's commands run in the sandbox, as any check does. A plan grants no permission.
 - Agents know about each other only through the plan. If two items exchange something, make agreeing on it an item of its own.
-- Earlier items are not checked again yet, except by `--verify-command` ([#1042](https://github.com/akoita/agent-forge/issues/1042)).
+- An agent is told not to edit a finished item's tests, but by default nothing stops it. With [`compare_original_tests`](check-integrity.md), an item that passes only after its tests were edited counts as broken.
+- Finished items that are checked by hand are not checked again. Every other finished item adds its command's time to each new item.
 
 ## Code and tests
 
 - Reading the plan and choosing what can start: [`work_plan.py`](../../agent_forge/orchestration/work_plan.py). It gives the same answer as the skill's `next_steps.py`.
-- Tickets, checks and the run: [`plan_intake.py`](../../agent_forge/orchestration/plan_intake.py). The terminal commands are in [`cli/plan.py`](../../agent_forge/cli/plan.py).
+- Tickets and the run: [`plan_intake.py`](../../agent_forge/orchestration/plan_intake.py). Checks of finished items: [`earlier_checks.py`](../../agent_forge/orchestration/earlier_checks.py). The terminal commands are in [`cli/plan.py`](../../agent_forge/cli/plan.py).
 
 ```bash
 python -m pytest tests/unit/test_plan_intake.py

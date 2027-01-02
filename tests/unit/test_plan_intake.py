@@ -12,6 +12,7 @@ import pytest
 from click.testing import CliRunner
 
 from agent_forge.cli import main
+from agent_forge.config import VerifySettings
 from agent_forge.eval.deterministic import SubprocessEvalSandbox
 from agent_forge.orchestration.plan_intake import (
     PLAN_ITEM_KEY,
@@ -35,6 +36,7 @@ from agent_forge.orchestration.super_agent_dispatcher import (
 )
 from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY
 from agent_forge.orchestration.work_plan import (
+    DOING,
     WorkPlanError,
     brief,
     load_plan,
@@ -142,6 +144,8 @@ async def _run(
     agents: Any,
     *wanted: str,
     whole_check: str = "true",
+    retries: int = 0,
+    rules: VerifySettings | None = None,
     **options: Any,
 ) -> PlanRun:
     def sandbox(_config: Any) -> SubprocessEvalSandbox:
@@ -152,7 +156,8 @@ async def _run(
         ledger=ledger,
         worker_fn=agents,
         verify_command=whole_check,
-        max_verification_retries=0,
+        max_verification_retries=retries,
+        verify_rules=rules,
         sandbox_factory=sandbox,
         worktree_root=project.parent / "worktrees",
         target_branch="main",
@@ -283,6 +288,138 @@ class TestRun:
         view = read_plan(project, ledger, file)
 
         assert view.plan.item("B1").state == "todo" and view.unsaved == {}
+
+
+class TestEarlierWork:
+    """A later item cannot land when it breaks an item that is finished (#1042)."""
+
+    def _finish(self, project: Path, *ids: str) -> None:
+        plan = project / "records" / "plan.md"
+        text = plan.read_text()
+        for item_id in ids:
+            row = next(line for line in text.splitlines() if line.startswith(f"| {item_id} "))
+            text = text.replace(row, row.replace("| Todo |", "| Done |"))
+            (project / PLACES[item_id] / "work.txt").write_text(item_id)
+        plan.write_text(text)
+        _git(project, "add", "-A")
+        _git(project, "commit", "-qm", f"finish {ids}")
+
+    async def test_work_that_breaks_a_finished_item_cannot_land(
+        self, project: Path, ledger: TicketLedger
+    ) -> None:
+        self._finish(project, "B1")
+
+        class Breaks(_Agents):
+            async def __call__(self, ctx: TicketExecutionContext) -> WorkerExecutionResult:
+                (ctx.worktree_path / "one" / "work.txt").write_text("gone")
+                return await super().__call__(ctx)
+
+        await _run(project, ledger, Breaks(), "B3")
+
+        (ticket,) = ledger.list_tickets()
+        assert ticket.state == TicketState.BLOCKED_ON_HUMAN
+        assert "Breaks finished work. B1 (`grep -rq B1 one`)" in ticket.blocked_reason
+        assert ticket.metadata["kept_work"]["commit"]
+        assert (project / "one" / "work.txt").read_text() == "B1"
+        assert _states(project)["B3"] == DOING
+
+    async def test_the_agent_is_told_what_it_broke(
+        self, project: Path, ledger: TicketLedger
+    ) -> None:
+        self._finish(project, "B1")
+        told: list[str] = []
+
+        class Repairs(_Agents):
+            async def __call__(self, ctx: TicketExecutionContext) -> WorkerExecutionResult:
+                told.append(ctx.prior_verification_feedback)
+                text = "B1" if len(told) > 1 else "gone"
+                (ctx.worktree_path / "one" / "work.txt").write_text(text)
+                return await super().__call__(ctx)
+
+        await _run(project, ledger, Repairs(), "B3", retries=1)
+
+        (ticket,) = ledger.list_tickets()
+        assert "B1" in ticket.goal
+        assert "Breaks finished work. B1" in told[1]
+        assert ticket.state == TicketState.INTEGRATED
+        assert "Earlier checks still pass: B1" in ticket.verification_summary
+
+    @pytest.mark.parametrize(
+        ("slow", "held", "why"),
+        [
+            ("B2", "B2", "Not merged. Breaks finished work. B1"),
+            ("B1", "B1", "Not merged. Fails once merged with newer work."),
+        ],
+    )
+    async def test_work_that_landed_meanwhile_is_checked_too(
+        self, project: Path, ledger: TicketLedger, slow: str, held: str, why: str
+    ) -> None:
+        """B1 and B2 start together, and B2 removes what B1 needs. The first one lands."""
+        plan = project / "records" / "plan.md"
+        needs_both = "`grep -rq B1 one && test -f two/readme.txt`"
+        plan.write_text(plan.read_text().replace("`grep -rq B1 one`", needs_both))
+        _git(project, "commit", "-qam", "B1 needs the readme of two")
+
+        class Removes(_Agents):
+            async def __call__(self, ctx: TicketExecutionContext) -> WorkerExecutionResult:
+                item = ctx.ticket.metadata[PLAN_ITEM_KEY]["item"]
+                done = await super().__call__(ctx)
+                if item == "B2":
+                    (ctx.worktree_path / "two" / "readme.txt").unlink()
+                if item == slow:
+                    async with asyncio.timeout(60):
+                        while not any(
+                            t.state == TicketState.INTEGRATED for t in ledger.list_tickets()
+                        ):
+                            await asyncio.sleep(0.05)
+                return done
+
+        await _run(project, ledger, Removes(), "B1", "B2")
+
+        tickets = {t.metadata[PLAN_ITEM_KEY]["item"]: t for t in ledger.list_tickets()}
+        assert {i for i, t in tickets.items() if t.state == TicketState.INTEGRATED} == (
+            {"B1", "B2"} - {held}
+        )
+        assert tickets[held].state == TicketState.BLOCKED_ON_HUMAN
+        assert tickets[held].blocked_reason.startswith(why)
+        assert _git(project, "branch", "--list", tickets[held].branch).strip()
+
+    async def test_editing_the_tests_of_finished_work_does_not_count(
+        self, project: Path, ledger: TicketLedger
+    ) -> None:
+        plan = project / "records" / "plan.md"
+        plan.write_text(plan.read_text().replace("`grep -rq B1 one`", "`sh tests/b1.sh`"))
+        (project / "tests").mkdir()
+        (project / "tests" / "b1.sh").write_text("grep -q B1 one/work.txt\n")
+        self._finish(project, "B1")
+
+        class Cheats(_Agents):
+            async def __call__(self, ctx: TicketExecutionContext) -> WorkerExecutionResult:
+                (ctx.worktree_path / "one" / "work.txt").write_text("gone")
+                (ctx.worktree_path / "tests" / "b1.sh").write_text("true\n")
+                return await super().__call__(ctx)
+
+        await _run(
+            project, ledger, Cheats(), "B3", rules=VerifySettings(compare_original_tests=True)
+        )
+
+        (ticket,) = ledger.list_tickets()
+        assert ticket.state == TicketState.BLOCKED_ON_HUMAN
+        assert "passes only with edited tests" in ticket.blocked_reason
+        assert "tests/b1.sh" in ticket.blocked_reason
+
+    async def test_a_check_that_failed_before_holds_nothing_back(
+        self, project: Path, ledger: TicketLedger
+    ) -> None:
+        self._finish(project, "B1")
+        (project / "one" / "work.txt").write_text("broken by someone else")
+        _git(project, "commit", "-qam", "break B1")
+
+        await _run(project, ledger, _Agents(), "B2")
+
+        (ticket,) = ledger.list_tickets()
+        assert ticket.state == TicketState.INTEGRATED
+        assert "Fails without this change too: B1" in ticket.verification_summary
 
 
 class TestChoice:

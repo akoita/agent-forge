@@ -8,6 +8,8 @@ the chosen items into tickets:
 - the ticket's task is the item's brief, with every decision already taken;
 - the item's command is the ticket's own check, which runs on a clean copy in
   the sandbox, never in the agent's folder;
+- the commands of finished items run on the change too, so new work cannot
+  break earlier work (:mod:`agent_forge.orchestration.earlier_checks`);
 - items without a command are routed one at a time, checked with the folder's
   verify command, and stay open until a person has done the check by hand.
 
@@ -21,6 +23,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.orchestration.earlier_checks import EARLIER_CHECKS_KEY, earlier_checks
 from agent_forge.orchestration.super_agent import (
     RiskLevel,
     Ticket,
@@ -90,6 +93,11 @@ How this is judged:
 - If a test that the command names does not exist yet, write it. It must fail when
   the outcome above is missing. Do not edit or delete tests that exist already.
 - Stay in the places named above. If the work needs another place, say why."""
+
+_EARLIER = """
+
+Work that is finished already must keep working: the checks of {names} run on your
+change too. If one of them has to change, say why instead of editing its tests."""
 
 
 @dataclass
@@ -245,11 +253,17 @@ def _named(plan: WorkPlan, needs: list[str]) -> str:
 
 def item_draft(plan: WorkPlan, item: WorkItem, key: str) -> TicketDraft:
     """Return the ticket that carries out *item*."""
-    metadata: dict[str, Any] = {PLAN_ITEM_KEY: {"plan": key, "item": item.id}}
+    finished = {i.id: i.command for i in plan.items if i.state == DONE and i.command}
+    metadata: dict[str, Any] = {
+        PLAN_ITEM_KEY: {"plan": key, "item": item.id},
+        **earlier_checks(key, item.id, finished),
+    }
     goal = brief(plan, item)
     if item.command:
         metadata[CHECK_COMMAND_KEY] = item.command
         goal += _RULES.format(command=item.command)
+    if metadata[EARLIER_CHECKS_KEY]["checks"]:
+        goal += _EARLIER.format(names=", ".join(metadata[EARLIER_CHECKS_KEY]["checks"]))
     title = f"{item.id}: {item.outcome}"
     return TicketDraft(
         title=title if len(title) <= 100 else title[:97].rstrip() + "...",
@@ -424,7 +438,9 @@ async def run_plan(
             if not items:
                 break
             for group in item_groups(items, limit):
-                route = await route_items(build_router, repo, view.plan, group)
+                # Read again: what an earlier group finished is checked from now on.
+                plan = read_plan(repo, ledger, path).plan
+                route = await route_items(build_router, repo, plan, group)
                 run.started += [item.id for item in group]
                 run.ticket_ids += [ticket.ticket_id for ticket in route.tickets]
                 if route.admitted_ids:

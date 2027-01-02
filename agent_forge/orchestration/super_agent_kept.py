@@ -208,6 +208,39 @@ class KeptWorkMixin:
         await asyncio.to_thread(delete_kept_branch, self.repo_root, kept)
         return now
 
+    async def _fail_worker_run(
+        self,
+        ticket: Ticket,
+        worker_result: WorkerExecutionResult,
+        finalized: Any,
+        kept: KeptWork | None,
+    ) -> TicketDispatchOutcome:
+        """End a ticket whose worker stopped, and note the unfinished work it left."""
+        has_work = finalized is not None and finalized.has_changes and finalized.commit_sha
+        partial = finalized if has_work else None
+        if partial is not None:
+            await asyncio.to_thread(delete_kept_branch, self.repo_root, kept)
+        failed = self.ledger.transition_ticket(
+            ticket.ticket_id,
+            TicketState.FAILED,
+            blocked_reason=worker_result.error or "Worker execution failed.",
+            branch=partial.branch if partial is not None else None,
+            metadata_update={
+                # Unfinished work holds what an earlier attempt kept.
+                **(NO_KEPT_WORK if partial is not None else {}),
+                "stopped_on_limit": bool(worker_result.metadata.get("stopped_on_limit")),
+                "stopped_on_refusals": bool(worker_result.metadata.get("stopped_on_refusals")),
+                "partial_commit": partial.commit_sha if partial is not None else "",
+                "worker_session_id": worker_result.session_id,
+            },
+        )
+        await self._emit_ticket_state(
+            EventType.SUPER_TICKET_FAILED,
+            failed,
+            {"error": worker_result.error or "worker_failed"},
+        )
+        return TicketDispatchOutcome(ticket=failed, worker_result=worker_result)
+
     async def _ask_about_failed_check(
         self,
         verifying: Ticket,
