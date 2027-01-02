@@ -1,38 +1,56 @@
-version: "3.9"
-
 services:
+  # Start it with scripts/self-host.sh, which writes the .env values below.
+  # Guide: docs/self-hosting.md
   agent-forge-service:
     build:
       context: .
       dockerfile: Dockerfile.service
-    ports:
-      - "8000:8000"
+    # Docker creates each sandbox on the host, next to this container. So the
+    # service uses the host's network, and its data folder has one path on both
+    # sides: a sandbox mounts folders by their path on the host.
+    network_mode: host
+    # Not the host's name: the service must not mistake the host's own
+    # Agent Forge processes for its own.
+    hostname: agent-forge-service
+    init: true
+    restart: unless-stopped
+    user: "${AGENT_FORGE_UID:?run scripts/self-host.sh first}:${AGENT_FORGE_GID:?run scripts/self-host.sh first}"
+    group_add:
+      - "${AGENT_FORGE_DOCKER_GID:?run scripts/self-host.sh first}"
     environment:
-      AGENT_FORGE_SERVICE_HOST: "0.0.0.0"
-      AGENT_FORGE_SERVICE_PORT: "8000"
-      AGENT_FORGE_SERVICE_ROOT_DIR: "/var/lib/agent-forge/service"
+      # Only this machine can connect. To open it, see docs/self-hosting.md.
+      AGENT_FORGE_SERVICE_HOST: "127.0.0.1"
+      AGENT_FORGE_SERVICE_PORT: "${AGENT_FORGE_PORT:-8000}"
+      AGENT_FORGE_SERVICE_ROOT_DIR: "${AGENT_FORGE_DATA_DIR}/service"
       AGENT_FORGE_SERVICE_AUTH_ENABLED: "true"
-      AGENT_FORGE_SERVICE_CLIENTS_PATH: "/var/lib/agent-forge/service/clients.toml"
+      AGENT_FORGE_SERVICE_CLIENTS_PATH: "${AGENT_FORGE_DATA_DIR}/clients.toml"
       AGENT_FORGE_QUEUE_BACKEND: "memory"
-      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
-      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
-      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
-      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
-      MISTRAL_API_KEY: "${MISTRAL_API_KEY:-}"
-      MOONSHOT_API_KEY: "${MOONSHOT_API_KEY:-}"
+      HOME: "${AGENT_FORGE_DATA_DIR}/home"
+      TMPDIR: "${AGENT_FORGE_DATA_DIR}/tmp"
+      # A name without a value is passed on only when .env or your shell sets it.
+      AGENT_FORGE_LOCAL_CLIENT_KEY:
+      AGENT_FORGE_AGENT_DEFAULT_PROVIDER:
+      AGENT_FORGE_AGENT_DEFAULT_MODEL:
+      AGENT_FORGE_AGENT_MAX_COST_USD:
+      AGENT_FORGE_SANDBOX_NETWORK_MODE:
+      AGENT_FORGE_PROVIDERS_OPENAI_COMPATIBLE_BASE_URL:
+      GEMINI_API_KEY:
+      OPENAI_API_KEY:
+      ANTHROPIC_API_KEY:
+      DEEPSEEK_API_KEY:
+      MISTRAL_API_KEY:
+      MOONSHOT_API_KEY:
+      OPENROUTER_API_KEY:
     volumes:
-      # Single-tenant / local-dev only: the Docker socket grants host-root
-      # equivalent access. See docs/hosted-service.md ("Trust Model & Single-Tenant Boundary").
+      # Single-tenant only: the Docker socket grants host-root equivalent
+      # access. See docs/hosted-service.md ("Trust Model & Single-Tenant Boundary").
       - /var/run/docker.sock:/var/run/docker.sock
-      - agent_forge_data:/var/lib/agent-forge
-    depends_on:
-      redis:
-        condition: service_healthy
+      - "${AGENT_FORGE_DATA_DIR:?run scripts/self-host.sh first}:${AGENT_FORGE_DATA_DIR}"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
-      interval: 10s
+      test: ["CMD-SHELL", "python -c \"import os, urllib.request as r; r.urlopen('http://127.0.0.1:' + os.environ['AGENT_FORGE_SERVICE_PORT'] + '/healthz')\""]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 12
 
   redis:
     image: redis:7-alpine
@@ -47,5 +65,4 @@ services:
       retries: 5
 
 volumes:
-  agent_forge_data:
   redis_data:

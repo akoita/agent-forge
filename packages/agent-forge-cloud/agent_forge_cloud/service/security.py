@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-AllowedSourceKind = Literal["archive_uri", "repository_uri", "git_repository", "local_path"]
+AllowedSourceKind = Literal[
+    "archive_uri", "repository_uri", "git_repository", "local_path", "upload"
+]
 TenantRole = Literal["viewer", "operator", "deployer", "admin"]
 
 TENANT_ROLE_RANK: dict[TenantRole, int] = {

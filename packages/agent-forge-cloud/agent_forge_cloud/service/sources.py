@@ -8,7 +8,7 @@ import shutil
 import tarfile
 import zipfile
 from pathlib import Path
-from typing import NoReturn
+from typing import TYPE_CHECKING, NoReturn
 from urllib.parse import ParseResult, urlparse
 
 from fastapi import HTTPException
@@ -17,14 +17,78 @@ from agent_forge_cloud.service.models import (
     ErrorResponse,
     RunError,
     RunRequest,
+    UploadedSource,
 )
 from agent_forge_cloud.service.run_record import _HostedRunState
+from agent_forge_cloud.service.uploads import (
+    UPLOAD_TTL_SECONDS,
+    TooManyUploadsError,
+    UploadError,
+    UploadStore,
+    UploadTooLargeError,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from agent_forge_cloud.service.models import ErrorCode
 
 _logger = logging.getLogger("agent_forge_cloud.service.app")
 
 
 class RunSourceMixin(_HostedRunState):
     """Methods of :class:`HostedRunService`; see that class for state."""
+
+    @property
+    def _uploads(self) -> UploadStore:
+        return UploadStore(
+            self._service_root / "uploads",
+            max_bytes=self._config.service.max_source_size_bytes,
+        )
+
+    def _upload_owner(self, client_service_id: str | None) -> str:
+        """Who an upload belongs to. Without sign-in, everyone is one client."""
+        if not self._config.service.auth_enabled or client_service_id is None:
+            return ""
+        return client_service_id
+
+    async def upload_source(
+        self,
+        chunks: AsyncIterator[bytes],
+        *,
+        headers: dict[str, str] | None = None,
+        request_origin: str | None = None,
+        user_agent: str | None = None,
+    ) -> UploadedSource:
+        """Keep a client's archive until a run uses it."""
+        client_id, policy = self._authenticate_headers(
+            headers, request_origin=request_origin, user_agent=user_agent
+        )
+        refusal: tuple[int, ErrorCode, str]
+        if policy is not None and "upload" not in policy.allowed_source_kinds:
+            refusal = (403, "policy_denied", "source kind not allowed for client: upload")
+        else:
+            try:
+                uri, size, digest = await self._uploads.save(self._upload_owner(client_id), chunks)
+                return UploadedSource(
+                    uri=uri,
+                    size_bytes=size,
+                    sha256=digest,
+                    expires_in_seconds=UPLOAD_TTL_SECONDS,
+                )
+            except UploadTooLargeError as exc:
+                refusal = (413, "policy_denied", str(exc))
+            except TooManyUploadsError as exc:
+                refusal = (429, "quota_exceeded", str(exc))
+            except UploadError as exc:
+                refusal = (400, "invalid_request", str(exc))
+        status, code, message = refusal
+        raise HTTPException(
+            status_code=status,
+            detail=ErrorResponse(
+                error=RunError(code=code, message=message, retryable=status == 429)
+            ).model_dump(),
+        )
 
     def _source_size_bytes(self, source_uri: str) -> int:
         parsed = urlparse(source_uri)
@@ -50,7 +114,7 @@ class RunSourceMixin(_HostedRunState):
                     )
                 ).model_dump(),
             )
-        if request.source.kind not in {"archive_uri", "repository_uri", "local_path"}:
+        if request.source.kind not in {"archive_uri", "repository_uri", "local_path", "upload"}:
             raise HTTPException(
                 status_code=400,
                 detail=ErrorResponse(
@@ -64,6 +128,14 @@ class RunSourceMixin(_HostedRunState):
 
     def _materialize_source(self, run_id: str, request: RunRequest) -> Path:
         source_root = self._service_root / "sources" / run_id
+        if request.source.kind == "upload":
+            owner = self._upload_owner(request.client.service_id)
+            try:
+                self._uploads.unpack(owner, request.source.uri, source_root / "repo")
+            except UploadError as exc:
+                shutil.rmtree(source_root, ignore_errors=True)
+                self._raise_source_fetch_failed(str(exc))
+            return source_root / "repo"
         source_root.mkdir(parents=True, exist_ok=True)
         uri_path = self._materialize_source_uri(request.source.uri, source_root / "_downloads")
         repo_root = source_root / "repo"

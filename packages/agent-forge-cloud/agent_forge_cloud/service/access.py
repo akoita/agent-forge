@@ -213,6 +213,9 @@ class RunAccessMixin(_HostedRunState):
                 user_agent=user_agent,
             )
 
+        if request.source.kind == "upload":
+            return  # its size was checked as it arrived
+
         source_size_bytes = self._source_size_bytes(request.source.uri)
         if source_size_bytes > self._config.service.max_source_size_bytes:
             self._append_access_event(

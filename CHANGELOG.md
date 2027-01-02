@@ -4,11 +4,22 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Run Agent Forge on your own server ([guide](docs/self-hosting.md)):** `scripts/self-host.sh` sets up and starts the service in Docker on one Linux machine, with a client key of its own, open to that machine only. Before, its containers could not run a task.
+- **`agent-forge submit` ([guide](docs/guide/terminal.md#use-an-agent-on-your-own-server)):** sends your last commit and a task to your server, waits, and saves or applies the patch that passed your check.
+- **Upload a source to the hosted service ([reference](docs/hosted-service.md#4-exercise-the-api)):** `POST /v1/sources` takes a `tar.gz`, and a run or conversation uses it with `source.kind = "upload"`. Allow it per client in `allowed_source_kinds`.
+- **`agent-forge sandbox-image`:** downloads the Docker image sandboxes run in, or builds it.
+
 ### Changed
 
 - **A killed program keeps its turn in the Python SDK ([reference](docs/features/sdk-streaming-and-sessions.md#hold-a-conversation)):** when your program is killed during a turn of a saved session, `resume=` records the turn as `interrupted` with its finished steps, and the next `send` continues from them, as in Studio and the terminal chat.
 - **More refusals count toward the stop ([guide](docs/guide/stay-in-control.md)):** each refused call inside a Code Mode script counts, and a subagent stopped this way stops the turn. Calls left over from the stopping step do not run.
 - **A stopped thread is not replaced without you ([guide](docs/guide/stay-in-control.md)):** when a thread stops after refused actions, the Super-Agent asks before it starts or messages another one in the same turn, and a swarm starts no further member. A message that was waiting is shown, so you can send it again.
+
+### Fixed
+
+- **A restarted service cleans up after a crash:** when a service in a container died and came back, the sandbox of the run it was doing stayed up. It is now stopped.
 
 ## [0.26.1] - 2026-12-25
 

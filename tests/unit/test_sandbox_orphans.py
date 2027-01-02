@@ -6,8 +6,10 @@ import os
 import socket
 import subprocess
 import sys
-from typing import TYPE_CHECKING
+from pathlib import Path
 from unittest.mock import MagicMock
+
+import pytest
 
 from agent_forge.sandbox import orphans
 from agent_forge.sandbox.orphans import (
@@ -17,9 +19,6 @@ from agent_forge.sandbox.orphans import (
     reap_orphaned_sandboxes,
     reap_orphaned_sandboxes_once,
 )
-
-if TYPE_CHECKING:
-    import pytest
 
 
 def _dead_pid() -> int:
@@ -36,7 +35,17 @@ def _container(owner: str) -> MagicMock:
 
 
 def test_owner_label_names_this_process() -> None:
-    assert owner_label() == f"{socket.gethostname()}:{os.getpid()}"
+    assert owner_label().startswith(f"{socket.gethostname()}:{os.getpid()}")
+
+
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="needs /proc")
+def test_a_later_process_with_the_same_number_is_not_the_owner() -> None:
+    """A restarted container gives its service the same process id again."""
+    host, pid, start = owner_label().split(":")
+
+    assert owner_is_gone(f"{host}:{pid}:{int(start) - 1}")
+    assert not owner_is_gone(f"{host}:{pid}:{start}")
+    assert not owner_is_gone(f"{host}:{pid}")  # a label of an older release
 
 
 def test_only_a_dead_process_on_this_host_counts_as_gone() -> None:

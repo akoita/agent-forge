@@ -17,7 +17,8 @@ Find the one page that answers your question. Feature pages say what a capabilit
 | Call Agent Forge from Python or another agent | [Python SDK](features/python-sdk.md) · [MCP server](features/extensions-and-mcp.md#serving-verified-runs-over-mcp) |
 | Write a `system.yaml` multi-agent system | [System spec](system-spec.md) |
 | Deploy systems with the control plane | [Control plane](control-plane.md) |
-| Deploy and operate the hosted HTTP service | [Hosted service guide](hosted-service.md) |
+| Run Agent Forge on your own server | [Self-hosting](self-hosting.md) |
+| Use and operate the hosted HTTP service | [Hosted service guide](hosted-service.md) |
 | Understand how the components fit together | [Architecture](architecture.md) |
 | Review trust boundaries and abuse paths | [Threat model](security/threat-model.md) |
 | Add a tool, provider, extension or profile | [Extending](extending.md) · [Engineering guides](engineering/README.md) |

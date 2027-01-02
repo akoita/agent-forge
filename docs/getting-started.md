@@ -212,60 +212,16 @@ Agent Forge speaks the [Agent Client Protocol](https://agentclientprotocol.com/g
 
 If you installed from the clone, set `"command"` to the full path of `.venv/bin/agent-forge` and `"args"` to `["acp"]` instead. JetBrains and Neovim setup is in the [ACP and IDE guide](acp-ide-interop.md).
 
-### 6. Deploy it as an HTTP service
+### 6. Run it on your own server
 
-`agent-forge serve` runs a single-tenant API. Clients submit a task with `POST /v1/runs`, then poll it or stream its events, and fetch the verified patch.
-
-The server lives in the optional `agent-forge-cloud` package. Install it first: `pip install -e packages/agent-forge-cloud`.
-
-**1. Register a client.** This writes `~/.agent-forge/service/clients.toml`:
+One script starts Agent Forge as a service in Docker. `agent-forge submit` then sends it your last commit and a task, and brings the verified patch back:
 
 ```bash
-mkdir -p ~/.agent-forge/service
-cat > ~/.agent-forge/service/clients.toml <<'EOF'
-[clients.local-dev]
-api_key_env = "AGENT_FORGE_LOCAL_CLIENT_KEY"
-allowed_profiles = ["thorough"]
-allowed_report_schemas = []
-allowed_source_kinds = ["local_path"]
-allow_local_path = true
-max_active_runs = 1
-max_runs_per_day = 25
-EOF
+echo "GEMINI_API_KEY=your-key" >> .env
+scripts/self-host.sh
 ```
 
-**2. Start the server.** Keep your model key exported in this shell.
-
-```bash
-export AGENT_FORGE_LOCAL_CLIENT_KEY="pick-a-client-secret"
-export AGENT_FORGE_SERVICE_AUTH_ENABLED=true
-export AGENT_FORGE_SERVICE_ALLOW_LOCAL_PATH_SOURCES=true
-agent-forge serve --port 8000
-```
-
-**3. Submit a task** from a second shell, at the root of your clone:
-
-```bash
-bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/buggy-app
-export AGENT_FORGE_LOCAL_CLIENT_KEY="pick-a-client-secret"   # same value as the server shell
-curl -s -X POST http://127.0.0.1:8000/v1/runs \
-  -H "Content-Type: application/json" \
-  -H "X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY" \
-  -d '{
-    "schema_version": "agent-forge-run-request-v1",
-    "client": {"name": "local-dev", "request_id": "demo-1"},
-    "profile": {"id": "thorough"},
-    "task": {
-      "instruction": "Make the health check return 200 with status ok",
-      "verify_command": "python3 -m unittest"
-    },
-    "source": {"kind": "local_path", "uri": "/tmp/buggy-app"}
-  }'
-```
-
-The response holds a `run_id`. Poll `GET /v1/runs/<run_id>` until `status` is `completed`, then read the patch from `GET /v1/runs/<run_id>/report`. Send the same `X-Agent-Forge-API-Key` header on each call.
-
-To run it in containers, use `docker compose up agent-forge-service`. The [hosted service guide](hosted-service.md) covers Git and archive sources, event streams, the Python client, and the trust model. The compose setup mounts the Docker socket, so keep it single-tenant.
+[Run Agent Forge on your own server](self-hosting.md) is the full walkthrough: what you need, the first task, other computers, and what to do when something fails. The [hosted service guide](hosted-service.md) covers the HTTP API and its settings.
 
 ### 7. Split a job across parallel agents (Super-Agent)
 

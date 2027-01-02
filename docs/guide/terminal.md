@@ -194,6 +194,16 @@ Database migrations, sign-in and secrets, billing, dependency files and CI workf
 
 To change the lanes or add rules, add `[lanes]` to your project's `.agent-forge/policy.toml` ([change policy](../features/change-policy.md#lane-rules)), or put `.agent-forge/lanes.toml` in your project ([format](../features/super-agent-and-systems.md#risk-lanes)). The file turns lanes on by itself.
 
+## Use an agent on your own server
+
+Agent Forge can run on a Linux machine you own, and do the work there while your computer is free. After you [set it up](../self-hosting.md), send it your last commit and a task from any project:
+
+```bash
+agent-forge submit --task "Make the health check return 200" --verify-command "python3 -m unittest"
+```
+
+You get a patch file whose change passed your check. Add `--apply` to put it in your files. Changes you have not committed are not sent.
+
 ## Open Studio from the terminal
 
 ```bash

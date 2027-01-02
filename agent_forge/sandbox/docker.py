@@ -1454,8 +1454,9 @@ def _build_hint(image: str) -> str:
         return "Build or pull it, pass --sandbox-image, or use --sandbox-backend bwrap."
     target = "build-sandbox" + ("" if name == "Dockerfile" else "-" + name.split(".", 1)[1])
     return (
-        f"Build it with `make {target}` in the agent-forge checkout (Studio offers to build "
-        "it for you), pass --sandbox-image, or use --sandbox-backend bwrap."
+        "Get it with `agent-forge sandbox-image`, or build it with "
+        f"`make {target}` in the agent-forge checkout (Studio offers to build it for you), "
+        "pass --sandbox-image, or use --sandbox-backend bwrap."
     )
 
 

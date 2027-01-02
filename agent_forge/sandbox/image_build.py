@@ -216,6 +216,16 @@ class SandboxImageBuilder:
         task.add_done_callback(self._tasks.discard)
         return build.to_dict(present=False)
 
+    async def get(self, image: str) -> dict[str, Any]:
+        """Pull or build *image* and wait for the result, as :meth:`status` gives it.
+
+        Raises:
+            ValueError: As :meth:`start`.
+        """
+        self.start(image)
+        await asyncio.gather(*self._tasks)
+        return self.status(image)
+
     async def _run(self, build: ImageBuild, dockerfile: Path) -> None:
         logger.info("sandbox_image_build_started", image=build.image)
         try:

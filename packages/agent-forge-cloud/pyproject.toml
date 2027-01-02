@@ -26,6 +26,7 @@ redis = ["redis>=5.0", "hiredis>=3.0"]
 [project.entry-points."agent_forge.cli"]
 deploy = "agent_forge_cloud.cli.deploy:deploy_group"
 serve = "agent_forge_cloud.cli.serve:serve"
+submit = "agent_forge_cloud.cli.submit:submit"
 system = "agent_forge_cloud.cli.system:system_group"
 
 [tool.hatch.build.targets.wheel]

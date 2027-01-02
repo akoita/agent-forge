@@ -115,6 +115,14 @@ class _HostedRunState:
 
         def _require_record(self, run_id: str) -> HostedRunRecord: ...
 
+        def _authenticate_headers(
+            self,
+            headers: dict[str, str] | None,
+            *,
+            request_origin: str | None = None,
+            user_agent: str | None = None,
+        ) -> tuple[str | None, ServiceClientPolicy | None]: ...
+
         def _source_size_bytes(self, source_uri: str) -> int: ...
 
         def _sync_record_from_store(self, run_id: str) -> HostedRunRecord | None: ...

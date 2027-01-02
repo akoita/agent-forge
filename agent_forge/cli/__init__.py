@@ -41,6 +41,7 @@ _COMMANDS: dict[str, str] = {
     "replay": "agent_forge.cli.runs:replay",
     "resume": "agent_forge.cli.runs:resume",
     "run": "agent_forge.cli.runs:run",
+    "sandbox-image": "agent_forge.cli.sandbox_image:sandbox_image",
     "session": "agent_forge.cli.session:session_group",
     "share": "agent_forge.cli.share:share_group",
     "skills": "agent_forge.cli.standards:skills_group",
@@ -171,6 +172,7 @@ COMMAND_ENTRY_POINT_GROUP = "agent_forge.cli"
 _OPTIONAL_COMMANDS: dict[str, str] = {
     "deploy": "agent-forge-cloud",
     "serve": "agent-forge-cloud",
+    "submit": "agent-forge-cloud",
     "system": "agent-forge-cloud",
 }
 

@@ -18,6 +18,7 @@ from agent_forge_cloud.service.models import (
     RunReport,
     RunRequest,
     RunStatus,
+    UploadedSource,
 )
 
 if TYPE_CHECKING:
@@ -54,6 +55,16 @@ def build_runs_router(service: HostedRunService) -> APIRouter:  # noqa: C901
     """Routes that submit, inspect, cancel and stream hosted runs."""
     router = APIRouter()
     _request_origin = request_origin
+
+    @router.post("/v1/sources", response_model=UploadedSource, status_code=201)
+    async def upload_source(http_request: Request) -> UploadedSource:
+        """Upload a source as a ``tar.gz`` body, for a run or a conversation."""
+        return await service.upload_source(
+            http_request.stream(),
+            headers=dict(http_request.headers),
+            request_origin=_request_origin(http_request),
+            user_agent=http_request.headers.get("user-agent"),
+        )
 
     @router.post("/v1/runs", response_model=RunStatus, status_code=202)
     async def create_run(request: RunRequest, http_request: Request) -> RunStatus:
