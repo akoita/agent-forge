@@ -1,0 +1,66 @@
+{
+  "decide": [
+    {
+      "id": "D2",
+      "question": "Should members sign in, or is a private link for each person enough?",
+      "recommended": "A private link: nobody has to remember a password",
+      "role": "security",
+      "person": "Ben Okafor",
+      "blocks": [
+        "B3",
+        "B5",
+        "B7",
+        "B8"
+      ]
+    },
+    {
+      "id": "D1",
+      "question": "May members under 16 use it?",
+      "recommended": "No, until a specialist confirmed what their consent needs",
+      "role": "law",
+      "person": "Ana Ruiz",
+      "blocks": [
+        "B6",
+        "B8"
+      ]
+    },
+    {
+      "id": "D4",
+      "question": "Who pays if hosting stops being free, and up to how much a month?",
+      "recommended": "Ana, up to 5 euros",
+      "role": "sponsor",
+      "person": "Ana Ruiz",
+      "blocks": [
+        "B7",
+        "B8"
+      ]
+    },
+    {
+      "id": "D3",
+      "question": "How will you know after two months that it was worth it?",
+      "recommended": "",
+      "role": "sponsor",
+      "person": "Ana Ruiz",
+      "blocks": []
+    }
+  ],
+  "doing": [],
+  "start": [
+    {
+      "id": "B1",
+      "outcome": "Ana sees who comes to the next rehearsal, counted per voice",
+      "check": "`python3 -m unittest tests.test_attendance`",
+      "command": "python3 -m unittest tests.test_attendance",
+      "taken_by": "",
+      "touches": [
+        "attendance/",
+        "tests/test_attendance.py"
+      ]
+    }
+  ],
+  "hold": [],
+  "brief": {
+    "item": "B1",
+    "text": "B1: Ana sees who comes to the next rehearsal, counted per voice\n\nDone when: `python3 -m unittest tests.test_attendance`\nExpected to change: attendance/, tests/test_attendance.py\n\nAssumed, say so if the work shows otherwise:\n- An answer can change until the rehearsal starts\n- Members see how many people come per voice, not who\n- A web page is enough, no app to install\n- English only\n\nIf a choice is missing that a user would notice, stop and ask. Do not guess."
+  }
+}

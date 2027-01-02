@@ -30,7 +30,7 @@ Agent Forge is a work in progress. The IDE is the part you can use today. The ot
 | [Agent-based IDE](#agent-based-ide) | Alpha | Studio, in a browser or as a desktop app, and the same agent in a terminal or your own editor | A clearer first visit, and a shared chat tried by two people |
 | [Framework for agent systems](#framework-for-agent-systems) | Early | A Python SDK, and systems of several agents described in one YAML file | Approvals that can wait, and a way to score your own agent |
 | [Infrastructure](#infrastructure) | First steps | Sandboxes, and an HTTP service and control plane you start yourself. No public server is running | Self-hosting that works from start to finish, then agents on a schedule |
-| [Software factory](#software-factory) | Experiments | Separate commands and decision records. Several ideas were tried and stopped | Pull requests that are quick to review, and results posted on the issue |
+| [Software factory](#software-factory) | Experiments | Plan an idea, hand its work to agents, keep decision records. Several ideas were tried and stopped | One flow from idea to release, pull requests that are quick to review, and results posted on the issue |
 
 All four share one agent core. You give it a task and a command that checks the result, and a run passes only when that command passes. The [roadmap](docs/roadmap.md) has the plans in more detail, and the [status page](docs/status.md) says what was measured with real models and what is only tested.
 
@@ -92,7 +92,7 @@ The [feature catalog](docs/features/README.md) lists every feature with its stat
 
 ### Software factory
 
-- Decision records that an agent drafts and a person decides: direction, release, obligations, retirement. [Guide](docs/features/software-factory.md)
+- A plan from an idea in plain words, whose items [agents build](docs/features/build-from-a-plan.md), and decision records that an agent drafts and a person decides: direction, release, obligations, retirement. [Guide](docs/features/software-factory.md)
 - Protected checks, so a run fails when the agent edits them, and signed evidence of a run. [Checks](docs/features/check-integrity.md) &middot; [Evidence](docs/features/signed-evidence.md)
 - A monthly report of cost and waiting time, and a bug report turned into a failing test and a fix. [Report](docs/features/factory-report.md) &middot; [Incidents](docs/features/incident-to-fix.md)
 

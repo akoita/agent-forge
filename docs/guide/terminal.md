@@ -72,7 +72,7 @@ agent-forge factory-report
 
 ## Check a release against its plan
 
-Before a release, you can write down what will show that it did its job, in a [Release record](../features/software-factory.md). After the release, let Agent Forge read those signals on the published package:
+Before a release, you can write down what will show that it did its job, in a [Release record](../features/software-factory.md) ([example to follow](https://github.com/akoita/agent-toolkit/blob/main/docs/examples/splitfair/README.md)). After the release, let Agent Forge read those signals on the published package:
 
 ```bash
 agent-forge release-review docs/product/release-0.26.1.md --gather --write
