@@ -25,7 +25,7 @@ All notable changes to Agent Forge are documented in this file.
 - **Work from a GitHub issue asks before it sends data out ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** its threads start as if the agent had read outside text, and so does a thread that fixes a failed whole check.
 - **Refused steps of a subagent count in the turn's total of 20 ([guide](docs/guide/stay-in-control.md)).**
 - **Linked editor settings and hooks are read-only for the agent ([guide](docs/guide/troubleshooting.md)):** when `.vscode`, `.git/hooks` or a similar path is a link to another folder of the project, that folder is read-only too.
-- **Moving a conversation into a project leaves out Git hooks** and the Git settings that start programs.
+- **Moving a conversation into a project leaves out Git hooks,** the Git settings that start programs, and a `.git` link or file that leads out of the conversation's folder.
 
 ### Fixed
 
@@ -34,6 +34,8 @@ All notable changes to Agent Forge are documented in this file.
 ### Security
 
 - Sandboxes, Git calls and program lookup are stricter in projects with submodules, linked worktrees and folders used in earlier runs. Folders that agents worked in are kept in `agent-folders.json` in your Agent Forge settings folder.
+
+- **Hosted service:** an `archive_uri` or `repository_uri` on the server's own disk now needs local paths allowed for the client, like `local_path`. `service.max_source_size_bytes` also limits what an archive unpacks to, with at most 50,000 entries: raise it if your projects are larger. Zip files must use deflate or no compression. The Redis in `docker-compose.yml` listens on this machine only. See the [hosted service guide](docs/hosted-service.md).
 
 ## [0.26.1] - 2026-12-25
 

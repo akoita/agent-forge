@@ -460,6 +460,43 @@ async def test_service_denies_local_paths_by_policy(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["archive_uri", "repository_uri"])
+@pytest.mark.parametrize("address", ["{}", "file://{}", "FILE://{}", "~", "{}/missing"])
+async def test_no_source_kind_reads_the_servers_disk_without_local_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, address: str
+) -> None:
+    private = tmp_path / "private"
+    private.mkdir()
+    (private / "key").write_text("secret", encoding="utf-8")
+    clients_path = tmp_path / "clients.toml"
+    _write_clients_file(clients_path, allow_local_path=False)
+    clients_path.write_text(
+        clients_path.read_text(encoding="utf-8").replace(
+            '"archive_uri"]', '"archive_uri", "repository_uri"]'
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("POA_SERVICE_API_KEY", "test-service-key")
+    app = create_app(config=_service_config(tmp_path, auth_enabled=True, clients_path=clients_path))
+    payload = _request_payload(address.format(private))
+    payload["source"]["kind"] = kind  # type: ignore[index]
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as client,
+    ):
+        response = await client.post(
+            "/v1/runs", json=payload, headers={"X-Agent-Forge-API-Key": "test-service-key"}
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["error"]["code"] == "policy_denied"
+    assert not list(tmp_path.glob("service-root/sources/*"))
+
+
+@pytest.mark.asyncio
 async def test_service_denies_disallowed_report_schema(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
