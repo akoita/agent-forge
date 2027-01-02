@@ -10,6 +10,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Documentation
 
+- **Work of an agent that hit a limit is no longer thrown away:** it gets the same check on a clean copy as finished work and lands when it passes. If an agent passes its check and then breaks it, the version that passed is used. This holds for the Super-Agent's tickets and threads too.
 - **Start from an idea:** the [Software Factory page](docs/features/software-factory.md#start-from-your-idea) shows how to turn an idea in plain words into a plan and hand its work to agents. [RFC-019](docs/rfcs/019-guided-software-factory.md) proposes the next steps.
 - **Follow a product from direction to release:** the [Software Factory page](docs/features/software-factory.md) now links a worked example you can run in about ten minutes, and lists the experiments that were stopped and why.
 
