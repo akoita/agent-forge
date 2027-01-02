@@ -1,6 +1,6 @@
 # Make several agents work together
 
-**Status:** available. **For:** a Python developer who has one
+**Status:** available, experimental: tested with scripted models, with no live report yet. **For:** a Python developer who has one
 [working agent](python-sdk.md) and wants specialists that share a job.
 
 Give each specialist its own `Agent`, then pass it to another agent as a tool

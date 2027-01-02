@@ -38,6 +38,8 @@ flowchart LR
 | Agent Skills | measured live, single check | 2026-12-09 | [Live check](eval/agent-skills-2026-12.md): an unmodified agent-toolkit skill used by a Claude Haiku 5.5 run |
 | Lifecycle hooks | measured live, single check | 2026-12-09 | [Live check](eval/lifecycle-hooks-2026-12.md) |
 | Python SDK (`from agent_forge import Agent`) | measured live, single check | 2026-12-09 | [Live check](eval/python-sdk-2026-12.md); the API snapshot test runs in CI |
+| Agents that call other agents (`Agent.as_tool`) | tested deterministically; experimental | 2027-01-02 | [Guide](features/agent-teams.md). `pytest tests/unit/test_agent_teams.py` |
+| Scoring your own agent (`agent-forge score`) | tested deterministically | 2027-01-02 | [Guide](features/score-your-agent.md). `pytest tests/unit/test_scoring.py` |
 | OpenTelemetry GenAI spans | measured live, single check | 2026-12-09 | [Live check](eval/opentelemetry-2026-12.md) with a stock collector |
 | MCP client (`2026-07-28` and older servers) | measured live, single check | 2026-12-09 | [Live check](eval/mcp-2026-07-28-2026-12.md) |
 | MCP server mode (`agent-forge mcp serve`) | measured live, single check | 2026-12-24 | [New features live check](eval/new-features-live-2026-12.md) on gpt-6-luna |
@@ -59,8 +61,8 @@ flowchart LR
 
 | Version | Tested on every pull request | Tested at release |
 | --- | --- | --- |
-| 3.13 | yes (`ci.yml`) | yes |
-| 3.11, 3.12 | no | yes (`release.yml` matrix) |
+| 3.11, 3.13 | yes (`ci.yml`) | yes |
+| 3.12 | no | yes (`release.yml` matrix) |
 
 ## Keep this page true
 
