@@ -34,6 +34,7 @@ from agent_forge.orchestration.super_agent import (
 )
 from agent_forge.orchestration.super_agent_work import (
     CHECK_COMMAND_KEY,
+    _git_sync,
     verify_patch_independently,
 )
 from agent_forge.orchestration.work_plan import (
@@ -54,10 +55,9 @@ from agent_forge.orchestration.work_plan import (
     waits_for,
     wrong_answers,
 )
-from agent_forge.token_budget import DEFAULT_TICKET_STEPS, DEFAULT_TICKET_TOKENS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
     from agent_forge.orchestration.super_agent import (
@@ -99,6 +99,14 @@ _EARLIER = """
 Work that is finished already must keep working: the checks of {names} run on your
 change too. If one of them has to change, say why instead of editing its tests."""
 
+_CONTINUE = """
+
+An earlier agent was cut short, and its work is already in your working tree. Look at
+what it did, then finish it. How it ended: {why}"""
+
+RESUME_FROM_KEY = "resume_from"
+"""Ticket metadata: the commit of unfinished work that the ticket's agent starts from."""
+
 
 @dataclass
 class PlanView:
@@ -112,6 +120,8 @@ class PlanView:
     """Work an agent handed over and a person has to land: item, ticket id, why."""
     unsaved: dict[str, str] = field(default_factory=dict)
     """States the ledger knows and the plan's file does not say yet."""
+    unfinished: dict[str, str] = field(default_factory=dict)
+    """Items whose agent was cut short, with the branch that holds its work."""
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-ready summary."""
@@ -123,6 +133,7 @@ class PlanView:
             "by_hand": [{"id": i.id, "check": i.check} for i in self.by_hand],
             "waiting": [{"id": i.id, "ticket_id": t, "why": why} for i, t, why in self.waiting],
             "unsaved": self.unsaved,
+            "unfinished": self.unfinished,
         }
 
 
@@ -141,6 +152,18 @@ def _latest_tickets(ledger: TicketLedger, key: str) -> dict[str, Ticket]:
         link = ticket.metadata.get(PLAN_ITEM_KEY)
         if isinstance(link, dict) and link.get("plan") == key:
             found[str(link.get("item"))] = ticket
+    return found
+
+
+def unfinished_work(repo: Path, ledger: TicketLedger, plan: WorkPlan) -> dict[str, Ticket]:
+    """Return the tickets that left work behind when a limit cut them short, by item."""
+    found = {}
+    for item_id, ticket in _latest_tickets(ledger, plan_key(repo, plan)).items():
+        commit = str(ticket.metadata.get("partial_commit") or "")
+        if ticket.state != TicketState.FAILED or not commit:
+            continue
+        if _git_sync(repo, "cat-file", "-e", f"{commit}^{{commit}}").returncode == 0:
+            found[item_id] = ticket
     return found
 
 
@@ -175,8 +198,14 @@ def read_plan(repo: Path, ledger: TicketLedger, path: Path) -> PlanView:
             states[item_id] = TODO
     unsaved = {i.id: states[i.id] for i in plan.items if states.get(i.id, i.state) != i.state}
     seen = plan.with_states(states)
+    cut = unfinished_work(repo, ledger, plan)
     return PlanView(
-        plan=seen, steps=next_steps(seen), by_hand=by_hand, waiting=waiting, unsaved=unsaved
+        plan=seen,
+        steps=next_steps(seen),
+        by_hand=by_hand,
+        waiting=waiting,
+        unsaved=unsaved,
+        unfinished={i.id: cut[i.id].branch for i in seen.items if i.id in cut and i.state == TODO},
     )
 
 
@@ -251,8 +280,10 @@ def _named(plan: WorkPlan, needs: list[str]) -> str:
     return "; ".join(parts)
 
 
-def item_draft(plan: WorkPlan, item: WorkItem, key: str) -> TicketDraft:
-    """Return the ticket that carries out *item*."""
+def item_draft(
+    plan: WorkPlan, item: WorkItem, key: str, *, budget: TicketBudget | None = None
+) -> TicketDraft:
+    """Return the ticket that carries out *item*, limited by *budget*."""
     finished = {i.id: i.command for i in plan.items if i.state == DONE and i.command}
     metadata: dict[str, Any] = {
         PLAN_ITEM_KEY: {"plan": key, "item": item.id},
@@ -271,7 +302,7 @@ def item_draft(plan: WorkPlan, item: WorkItem, key: str) -> TicketDraft:
         kind=TicketKind.IMPLEMENT,
         scope_globs=_globs(item.touches),
         risk_level=RiskLevel.MEDIUM,
-        budget=TicketBudget(max_iterations=DEFAULT_TICKET_STEPS, max_tokens=DEFAULT_TICKET_TOKENS),
+        budget=budget or TicketBudget(),
         metadata=metadata,
     )
 
@@ -305,6 +336,7 @@ async def route_items(
     repo: Path,
     plan: WorkPlan,
     items: Sequence[WorkItem],
+    unfinished: Mapping[str, Ticket] | None = None,
 ) -> RouteResult:
     """Admit *items* as the tickets of one input. The plan is the split: no model runs.
 
@@ -313,17 +345,31 @@ async def route_items(
         repo: The folder the plan is about.
         plan: The plan, for the decisions each ticket carries.
         items: One group of :func:`item_groups`.
+        unfinished: The ticket an item's earlier agent was cut short on, by item. The
+            new agent continues from its work.
     """
     key = plan_key(repo, plan)
-    drafts = [item_draft(plan, item, key) for item in items]
+    drafts: list[TicketDraft] = []
 
     async def _from_plan(
         _input: ProjectInput, _context: ProjectContextSnapshot, _limit: int
     ) -> list[TicketDraft]:
         return drafts
 
+    router = build_router(_from_plan)
+    budget = TicketBudget(
+        max_iterations=router._default_ticket_max_iterations,
+        max_tokens=router._default_ticket_max_tokens,
+    )
+    for item in items:
+        draft = item_draft(plan, item, key, budget=budget)
+        cut = (unfinished or {}).get(item.id)
+        if cut is not None:
+            draft.metadata[RESUME_FROM_KEY] = cut.metadata["partial_commit"]
+            draft.goal += _CONTINUE.format(why=cut.blocked_reason)
+        drafts.append(draft)
     names = ", ".join(item.id for item in items)
-    return await build_router(_from_plan).route_input(
+    return await router.route_input(
         f"{names} of {key}",
         source="cli",
         idempotency_key=f"plan:{key}#{names}:{uuid.uuid4().hex[:8]}",
@@ -395,6 +441,7 @@ async def run_plan(
     target: str = "HEAD",
     even_if_passing: bool = False,
     keep_going: bool = False,
+    from_scratch: bool = False,
 ) -> PlanRun:
     """Start work items, wait for their agents, and write the result into the plan.
 
@@ -413,6 +460,7 @@ async def run_plan(
         even_if_passing: Start an item whose check passes already.
         keep_going: Once the work has landed, start what it made possible, until
             nothing more can start. Each item is started at most once.
+        from_scratch: Ignore the work of an agent that a limit cut short.
 
     Raises:
         WorkPlanError: The plan cannot be used, or a wanted item cannot start.
@@ -440,7 +488,8 @@ async def run_plan(
             for group in item_groups(items, limit):
                 # Read again: what an earlier group finished is checked from now on.
                 plan = read_plan(repo, ledger, path).plan
-                route = await route_items(build_router, repo, plan, group)
+                cut = {} if from_scratch else unfinished_work(repo, ledger, plan)
+                route = await route_items(build_router, repo, plan, group, cut)
                 run.started += [item.id for item in group]
                 run.ticket_ids += [ticket.ticket_id for ticket in route.tickets]
                 if route.admitted_ids:

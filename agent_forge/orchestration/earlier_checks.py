@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.original_tests import FAILED, OriginalTests
 from agent_forge.orchestration.super_agent import Ticket, TicketState
-from agent_forge.orchestration.super_agent_kept import KeptWork
+from agent_forge.orchestration.super_agent_kept import KeptWork, kept_patch
 from agent_forge.orchestration.super_agent_work import (
     CHECK_COMMAND_KEY,
     TicketDispatchOutcome,
@@ -167,8 +167,11 @@ async def check_earlier_work(
     return replace(own, summary=". ".join(notes)) if len(notes) > 1 else own
 
 
-async def _merged_change(repo: Path, target: str, branch: str) -> str | None:
-    """Return *branch* merged into *target* as a change to *target*; ``None`` on a conflict.
+async def _merge_on(repo: Path, target: str, branch: str) -> str | None:
+    """Commit *branch* merged on top of *target*, without moving any branch.
+
+    Returns:
+        The new commit, or ``None`` when the merge conflicts.
 
     Raises:
         RuntimeError: Git could not merge for another reason.
@@ -178,18 +181,25 @@ async def _merged_change(repo: Path, target: str, branch: str) -> str | None:
         failure = await _checkout_revision(repo, target, copy)
         if failure is not None:
             raise RuntimeError(failure.summary)
-        commit = await asyncio.to_thread(_git_sync, repo, "rev-parse", branch)
+        tip = (await asyncio.to_thread(_git_sync, repo, "rev-parse", branch)).stdout.decode()
         identity = ("-c", "user.name=Agent Forge", "-c", "user.email=agent-forge@localhost")
-        merge = ("merge", "--squash", "--no-commit", commit.stdout.decode().strip())
-        merged = await asyncio.to_thread(_git_sync, copy, *identity, *merge)
+        merged = await asyncio.to_thread(
+            _git_sync, copy, *identity, "merge", "--squash", "--no-commit", tip.strip()
+        )
         if merged.returncode != 0:
             unmerged = await asyncio.to_thread(_git_sync, copy, "ls-files", "--unmerged")
             if unmerged.stdout.strip():
                 return None
             raise RuntimeError(merged.stderr.decode(errors="replace").strip())
-        diff = ("diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
-        done = await asyncio.to_thread(_git_sync, copy, *diff)
-        return done.stdout.decode(errors="surrogateescape")
+        for where, command in (
+            (copy, (*identity, "commit", "--allow-empty", "-m", f"{branch} on newer work")),
+            (repo, ("fetch", "--no-tags", "--no-write-fetch-head", str(copy), "HEAD")),
+        ):
+            done = await asyncio.to_thread(_git_sync, where, *command)
+            if done.returncode != 0:
+                raise RuntimeError(done.stderr.decode(errors="replace").strip())
+        head = await asyncio.to_thread(_git_sync, copy, "rev-parse", "HEAD")
+        return head.stdout.decode().strip()
 
 
 async def _check_merged(
@@ -224,21 +234,25 @@ async def hold_for_earlier_work(
     if based.returncode != 0 or base == target:
         return None
     try:
-        patch = await _merged_change(repo, target, ticket.branch)
+        merged = await _merge_on(repo, target, ticket.branch)
     except (RuntimeError, OSError) as exc:
+        tip = await asyncio.to_thread(_git_sync, repo, "rev-parse", ticket.branch)
+        kept = KeptWork(commit=tip.stdout.decode().strip(), base=base, branch=ticket.branch)
         result = TicketVerificationResult(
             passed=False, summary=f"The merge could not be checked: {exc}", reason=_NOT_RUN
         )
     else:
-        if not patch:
+        if merged is None:
             return None
+        # Another try starts from the newer work, with this change on top of it.
+        kept = KeptWork(commit=merged, base=target, branch=ticket.branch)
+        patch = await asyncio.to_thread(kept_patch, repo, kept)
         result = await _check_merged(dispatcher, ticket, target, patch)
-    if result.passed:
-        return None
-    head = await asyncio.to_thread(_git_sync, repo, "rev-parse", ticket.branch)
-    kept = KeptWork(commit=head.stdout.decode().strip(), base=base, branch=ticket.branch, hosts=())
+        if result.passed:
+            return None
     if run_id:
         await dispatcher.worktree_manager.remove(run_id, delete_branch=False)
+    await asyncio.to_thread(_git_sync, repo, "branch", "-f", ticket.branch, kept.commit)
     dispatcher.ledger.update_ticket_metadata(ticket.ticket_id, kept.to_metadata())
     blocked = await dispatcher._ask_about_failed_check(
         ticket, result, f"Not merged. {result.summary}", kept

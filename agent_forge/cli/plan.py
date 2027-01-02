@@ -114,7 +114,13 @@ def _render_view(view: PlanView) -> None:
             if i.id not in shown
         ],
         f"Can start now{together}:": [
-            f"  {i.id}  {i.outcome}\n      Done when: {i.check}" for i in steps.start
+            f"  {i.id}  {i.outcome}\n      Done when: {i.check}"
+            + (
+                f"\n      Continues the unfinished work on {view.unfinished[i.id]}"
+                if i.id in view.unfinished
+                else ""
+            )
+            for i in steps.start
         ],
         "Ready, but would edit the same place as other work:": [
             f"  {item.id}  after {', '.join(after)}: {item.outcome}" for item, after in steps.hold
@@ -136,6 +142,9 @@ def _render_view(view: PlanView) -> None:
 @click.option("--keep-going", is_flag=True, help="When work lands, start what it made possible.")
 @click.option(
     "--even-if-passing", is_flag=True, help="Start an item whose check passes before any work."
+)
+@click.option(
+    "--from-scratch", is_flag=True, help="Ignore the work of an agent that a limit cut short."
 )
 @click.option("--verify-command", default=None, help="The project's whole check.")
 @click.option(
@@ -166,6 +175,7 @@ def plan_start(
     dry_run: bool,
     keep_going: bool,
     even_if_passing: bool,
+    from_scratch: bool,
     verify_command: str | None,
     auto_integrate: bool | None,
     max_workers: int | None,
@@ -243,6 +253,7 @@ def plan_start(
                     thread_network=cfg.super_agent.thread_network,
                     even_if_passing=even_if_passing,
                     keep_going=keep_going,
+                    from_scratch=from_scratch,
                 )
             )
         view = read_plan(root, ledger, path)

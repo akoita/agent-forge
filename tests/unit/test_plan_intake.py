@@ -37,12 +37,16 @@ from agent_forge.orchestration.super_agent_dispatcher import (
 from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY
 from agent_forge.orchestration.work_plan import (
     DOING,
+    DONE,
     WorkPlanError,
     brief,
     load_plan,
     next_steps,
     save_states,
 )
+from agent_forge.sandbox.base import SandboxConfig
+from agent_forge.tools.base import ToolRegistry
+from agent_forge.tools.run_shell import RunShellTool
 
 SHARED = Path(__file__).parents[1] / "fixtures" / "work_plans"
 
@@ -146,6 +150,7 @@ async def _run(
     whole_check: str = "true",
     retries: int = 0,
     rules: VerifySettings | None = None,
+    steps: int = 12,
     **options: Any,
 ) -> PlanRun:
     def sandbox(_config: Any) -> SubprocessEvalSandbox:
@@ -173,6 +178,7 @@ async def _run(
             admission=AdmissionPolicy(mode="guarded", max_total_tokens=60_000_000),
             planner_fn=planner,
             verify_command=whole_check,
+            default_ticket_max_iterations=steps,
         ),
         dispatcher=dispatcher,
         limit=8,
@@ -382,7 +388,10 @@ class TestEarlierWork:
         )
         assert tickets[held].state == TicketState.BLOCKED_ON_HUMAN
         assert tickets[held].blocked_reason.startswith(why)
-        assert _git(project, "branch", "--list", tickets[held].branch).strip()
+        kept = tickets[held].metadata["kept_work"]
+        assert _git(project, "rev-parse", tickets[held].branch).strip() == kept["commit"]
+        # Another try starts from the work that landed.
+        assert _git(project, "rev-parse", "main").strip() == kept["base"]
 
     async def test_editing_the_tests_of_finished_work_does_not_count(
         self, project: Path, ledger: TicketLedger
@@ -422,6 +431,115 @@ class TestEarlierWork:
         assert "Fails without this change too: B1" in ticket.verification_summary
 
 
+class TestCutShort:
+    """A limit stops the agent: its work is checked, and kept (#1056, #1057)."""
+
+    def _ends(self, success: bool) -> WorkerExecutionResult:
+        return WorkerExecutionResult(
+            success=success,
+            error="" if success else "Max iterations reached",
+            metadata={"stopped_on_limit": not success},
+            session_id="s",
+        )
+
+    async def test_finished_work_lands_although_the_agent_was_cut_short(
+        self, project: Path, ledger: TicketLedger
+    ) -> None:
+        class Cut(_Agents):
+            async def __call__(inner, ctx: TicketExecutionContext) -> WorkerExecutionResult:  # noqa: N805
+                await super().__call__(ctx)
+                return self._ends(False)
+
+        await _run(project, ledger, Cut(), "B1")
+
+        (ticket,) = ledger.list_tickets()
+        assert ticket.state == TicketState.INTEGRATED
+        assert "cut short (Max iterations reached)" in ticket.verification_summary
+        assert _states(project)["B1"] == DONE
+
+    async def test_unfinished_work_is_named_and_the_next_agent_continues_it(
+        self, project: Path, ledger: TicketLedger
+    ) -> None:
+        found: list[bool] = []
+
+        class Slow(_Agents):
+            async def __call__(inner, ctx: TicketExecutionContext) -> WorkerExecutionResult:  # noqa: N805
+                half = ctx.worktree_path / "one" / "half.txt"
+                found.append(half.exists())
+                half.write_text("half")
+                if len(found) == 1:
+                    return self._ends(False)
+                return await super().__call__(ctx)
+
+        agents = Slow()
+        await _run(project, ledger, agents, "B1")
+
+        (ticket,) = ledger.list_tickets()
+        assert ticket.state == TicketState.FAILED
+        assert "fails its check" in ticket.blocked_reason
+        assert ticket.branch in ticket.blocked_reason
+        assert read_plan(project, ledger, project / "records").unfinished == {"B1": ticket.branch}
+
+        await _run(project, ledger, agents, "B1")
+
+        assert found == [False, True]
+        assert "An earlier agent was cut short" in ledger.list_tickets()[-1].goal
+        assert _states(project)["B1"] == DONE
+        assert (project / "one" / "half.txt").exists()
+
+    async def test_from_scratch_ignores_it(self, project: Path, ledger: TicketLedger) -> None:
+        found: list[bool] = []
+
+        class Slow(_Agents):
+            async def __call__(inner, ctx: TicketExecutionContext) -> WorkerExecutionResult:  # noqa: N805
+                half = ctx.worktree_path / "one" / "half.txt"
+                found.append(half.exists())
+                half.write_text("half")
+                return self._ends(False)
+
+        await _run(project, ledger, Slow(), "B1")
+        await _run(project, ledger, Slow(), "B1", from_scratch=True)
+        assert found == [False, False]
+
+    @pytest.mark.parametrize("success", [True, False])
+    async def test_the_version_that_passed_is_used_when_later_edits_break_it(
+        self, project: Path, ledger: TicketLedger, success: bool
+    ) -> None:
+        class Polishes(_Agents):
+            async def __call__(inner, ctx: TicketExecutionContext) -> WorkerExecutionResult:  # noqa: N805
+                tools = ToolRegistry()
+                tools.register(RunShellTool())
+                assert ctx.passing is not None
+                ctx.passing.watch(tools)
+                made = ctx.worktree_path / "one" / "made.txt"
+                made.write_text("B1")
+                sandbox = SubprocessEvalSandbox()
+                await sandbox.start(str(ctx.worktree_path), SandboxConfig())
+                said = await tools.get("run_shell").execute(
+                    {"command": "grep -rq B1 one && echo fine"}, sandbox
+                )
+                await sandbox.stop()
+                assert "it passes now" in said.output
+                made.write_text("polished away")
+                (ctx.worktree_path / "one" / "icon.txt").write_text("icon")
+                return self._ends(success)
+
+        await _run(project, ledger, Polishes(), "B1")
+
+        (ticket,) = ledger.list_tickets()
+        assert ticket.state == TicketState.INTEGRATED
+        assert (project / "one" / "made.txt").read_text() == "B1"
+        assert not (project / "one" / "icon.txt").exists()
+        assert "left out: one/icon.txt, one/made.txt" in ticket.verification_summary
+        assert len(_git(project, "branch", "--list", "agent-forge/*").split()) == 0
+
+    async def test_items_use_the_configured_limits(
+        self, project: Path, ledger: TicketLedger
+    ) -> None:
+        await _run(project, ledger, _Agents(), "B1", steps=33)
+        assert ledger.list_tickets()[0].budget.max_iterations == 33
+
+
 class TestChoice:
     @pytest.mark.parametrize(
         ("wanted", "says"),
@@ -454,6 +572,15 @@ class TestChoice:
         assert [i.id for i in choose_items(view, [])] == ["B2"]
         with pytest.raises(WorkPlanError, match="D2 was answered by Ben, but Ana decides"):
             choose_items(view, ["B1"])
+
+    def test_the_task_says_what_the_product_will_not_do(self, project: Path) -> None:
+        (project / "records" / "direction.md").write_text(
+            "---\nrecord: direction\nstatus: decided\n---\n\n## Non-goals\n\n"
+            "- No accounts,\n  even for teams\n- <what this will not do>\n"
+        )
+        plan = load_plan(project / "records")
+        assert plan.non_goals == ("No accounts, even for teams",)
+        assert "- No accounts, even for teams" in brief(plan, plan.item("B1"))
 
     def test_the_task_carries_every_decision_and_its_own_check(self, project: Path) -> None:
         plan = load_plan(project / "records")
