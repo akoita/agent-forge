@@ -6,7 +6,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Added
 - **Agents that call other agents ([guide](docs/features/agent-teams.md)):** `Agent.as_tool` gives one agent to another as a tool. The called agent works on a copy, its check decides whether the work passed, and its cost counts against the caller's limit. `RunResult.delegated` holds each run, with its checked patch. `examples/apps/agent_team.py` runs without a key.
-- **`RunResult.cost_usd`, and `print(result)`** says how a run ended, why, and what it used. A run that is not verified also logs the reason.
+- **`RunResult.cost_usd`, and `print(result)`:** the printed result says how a run ended, why, and what it used. A run that is not verified also logs the reason.
 
 ### Fixed
 - **Your own functions, typed results and many MCP tools work on Gemini:** Gemini refused their descriptions with an HTTP 400 that named `additionalProperties`, and the run failed at its first step.
