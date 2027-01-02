@@ -1,0 +1,53 @@
+{
+  "decide": [],
+  "doing": [
+    {
+      "id": "B2",
+      "outcome": "Answers are still there after a restart",
+      "taken_by": "Ben Okafor"
+    },
+    {
+      "id": "B4",
+      "outcome": "A member changes their answer until the rehearsal starts",
+      "taken_by": "Coding agent"
+    }
+  ],
+  "start": [
+    {
+      "id": "B3",
+      "outcome": "A member answers yes or no from a phone in under ten seconds",
+      "check": "By hand: Ana tries it with two members",
+      "command": "",
+      "taken_by": "",
+      "touches": [
+        "web/"
+      ]
+    },
+    {
+      "id": "B5",
+      "outcome": "One member's link never opens another member's answer",
+      "check": "`python3 -m unittest tests.test_links`",
+      "command": "python3 -m unittest tests.test_links",
+      "taken_by": "",
+      "touches": [
+        "links/",
+        "tests/test_links.py"
+      ]
+    },
+    {
+      "id": "B6",
+      "outcome": "Members read what is kept about them, and can have it deleted",
+      "check": "By hand: Ana reads the page, a specialist confirms the text",
+      "command": "",
+      "taken_by": "",
+      "touches": [
+        "privacy/"
+      ]
+    }
+  ],
+  "hold": [],
+  "brief": {
+    "item": "B3",
+    "text": "B3: A member answers yes or no from a phone in under ten seconds\n\nDone when: By hand: Ana tries it with two members\nExpected to change: web/\n\nDecided, do not reopen:\n- May members under 16 use it? Not for now. Two are 15, I will keep asking them myself (Ana Ruiz)\n- Should members sign in, or is a private link for each person enough? Private link, and Ana can replace a lost one (Ben Okafor)\n- How will you know after two months that it was worth it? If I know by Wednesday evening who comes, for 8 rehearsals out of 10 (Ana Ruiz)\n- Who pays if hosting stops being free, and up to how much a month? 5 euros is fine (Ben Okafor)\n\nAssumed, say so if the work shows otherwise:\n- An answer can change until the rehearsal starts\n- Members see how many people come per voice, not who\n- A web page is enough, no app to install\n- English only\n\nIf a choice is missing that a user would notice, stop and ask. Do not guess."
+  }
+}

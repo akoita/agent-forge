@@ -4,7 +4,7 @@ Compare a published release with the plan its owner froze before it, and get a p
 
 ## How to use it
 
-Prerequisite: a [Release record](software-factory.md) for the release, frozen before the tag.
+Prerequisite: a [Release record](software-factory.md) for the release, frozen before the tag. New to them? [This example](https://github.com/akoita/agent-toolkit/blob/main/docs/examples/splitfair/README.md) takes a small product through one release that is adjusted and one that is kept.
 
 ```bash
 agent-forge release-review docs/product/release-0.26.1.md \

@@ -4,6 +4,15 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Build from a plan ([guide](docs/guide/ask-and-steer.md#start-from-an-idea), experimental):** `agent-forge plan next` says who must decide what and which work can start, with no model. `agent-forge plan start` gives those items to coding agents, each with the plan's decisions and its own check, and updates the plan. Work in separate places is built at the same time, and an open decision blocks what needs it. See [build from a plan](docs/features/build-from-a-plan.md).
+
+### Documentation
+
+- **Start from an idea:** the [Software Factory page](docs/features/software-factory.md#start-from-your-idea) shows how to turn an idea in plain words into a plan and hand its work to agents. [RFC-019](docs/rfcs/019-guided-software-factory.md) proposes the next steps.
+- **Follow a product from direction to release:** the [Software Factory page](docs/features/software-factory.md) now links a worked example you can run in about ten minutes, and lists the experiments that were stopped and why.
+
 ### Changed
 
 - **A killed program keeps its turn in the Python SDK ([reference](docs/features/sdk-streaming-and-sessions.md#hold-a-conversation)):** when your program is killed during a turn of a saved session, `resume=` records the turn as `interrupted` with its finished steps, and the next `send` continues from them, as in Studio and the terminal chat.
