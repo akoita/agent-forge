@@ -432,8 +432,10 @@ def _default_sessions_dir() -> Path:
 class SessionStore:
     """Disk-backed store persisting :class:`DevSession` instances across restarts."""
 
-    def __init__(self, base_dir: Path | str | None = None) -> None:
+    def __init__(self, base_dir: Path | str | None = None, *, journals: Path | None = None) -> None:
+        """Open the store in *base_dir*; *journals* is the runs' folder if it is not the default."""
         self._base_dir = Path(base_dir) if base_dir is not None else _default_sessions_dir()
+        self._journals = journals
 
     @property
     def base_dir(self) -> Path:
@@ -549,7 +551,7 @@ class SessionStore:
             updated_at=datetime.fromisoformat(str(meta["updated_at"])),
             metadata=dict(meta.get("metadata") or {}),
         )
-        recover_cut_turn(session)
+        recover_cut_turn(session, journals=self._journals)
         return session
 
     def list_sessions(

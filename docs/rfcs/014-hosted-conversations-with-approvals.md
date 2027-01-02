@@ -83,7 +83,7 @@ These follow OWASP's guidance for [AI agents](https://cheatsheetseries.owasp.org
 | Cost and time per turn | `agent.max_cost_usd`, `agent.max_duration_seconds` |
 | Idle time before the sandbox stops (`conversation_idle_seconds`) | 1,800 seconds. The folder and the history stay |
 
-After a restart, a turn that was running is marked `interrupted`. The conversation continues with the next message.
+After a restart, a turn that was running is marked `interrupted` and keeps its finished steps ([ADR-071](../adr/071-a-killed-turn-keeps-its-finished-steps.md)). The conversation continues with the next message.
 
 ## Alternatives
 
