@@ -59,8 +59,8 @@ flowchart LR
 
 | Version | Tested on every pull request | Tested at release |
 | --- | --- | --- |
-| 3.13 | yes (`ci.yml`) | yes |
-| 3.11, 3.12 | no | yes (`release.yml` matrix) |
+| 3.11, 3.13 | yes (`ci.yml`) | yes |
+| 3.12 | no | yes (`release.yml` matrix) |
 
 ## Keep this page true
 
