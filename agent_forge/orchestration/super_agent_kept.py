@@ -9,12 +9,13 @@ and the check alone can run on it again without a model.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.command_names import NAMED_LIKE_COMMAND_KEY
 from agent_forge.orchestration.events import EventType
+from agent_forge.orchestration.passing_work import PassingWork, left_out
 from agent_forge.orchestration.super_agent import TicketState
 from agent_forge.orchestration.super_agent_work import (
     CHECK_FAILED_KEY,
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
     from agent_forge.orchestration.super_agent import Ticket, TicketLedger
     from agent_forge.orchestration.super_agent_work import (
         TicketVerificationResult,
+        TicketVerifierFn,
         WorkerExecutionResult,
     )
     from agent_forge.orchestration.worktree import WorktreeManager
@@ -155,6 +157,10 @@ class KeptWorkMixin:
         worktree_manager: WorktreeManager
         _ticket_run_ids: dict[str, str]
         _ticket_patches: dict[str, str]
+        _passing_work: dict[str, PassingWork]
+
+        def _ticket_check(self, ticket: Ticket) -> tuple[TicketVerifierFn | None, str]: ...
+        def _mark_cancelled_sync(self, ticket_id: str) -> None: ...
 
         async def _emit_ticket_state(
             self, event_type: EventType, ticket: Ticket, extra: dict[str, Any] | None = None
@@ -206,6 +212,144 @@ class KeptWorkMixin:
         self.ledger.update_ticket_metadata(verifying.ticket_id, now.to_metadata())
         await asyncio.to_thread(delete_kept_branch, self.repo_root, kept)
         return now
+
+    def _can_check_cut_run(self, ticket: Ticket, finalized: Any) -> bool:
+        """Whether the work of a run cut short by a limit can be checked like finished work."""
+        if not finalized.has_changes or not finalized.patch.strip():
+            return False
+        verifier, command = self._ticket_check(ticket)
+        return verifier is not None or bool(command.strip())
+
+    def _note_passing_work(self, ticket: Ticket, run_id: str, lease: Any) -> PassingWork:
+        """Prepare to note the change of *run_id* each time the ticket's check passes in it."""
+        passing = PassingWork(
+            self._ticket_check(ticket)[1], lambda: self.worktree_manager.capture_diff(lease)
+        )
+        self._passing_work[run_id] = passing
+        return passing
+
+    async def _verify_run(
+        self,
+        verifying: Ticket,
+        finalized: Any,
+        run_id: str,
+        worker_result: WorkerExecutionResult,
+    ) -> tuple[Any, str, TicketVerificationResult]:
+        """Check the change a run ended with, or else the last one that passed inside it.
+
+        Returns:
+            The change to go on with, the run its worktree belongs to, and what the
+            check said about it.
+        """
+        passing = self._passing_work.pop(run_id, None)
+        hosts = granted_hosts(worker_result)
+        try:
+            result = await self._verify_candidate(
+                verifying, finalized.base_revision, finalized.patch, granted_hosts=hosts
+            )
+            if not result.passed and passing is not None and passing.patch.strip():
+                used = await self._use_passing_work(verifying, finalized, run_id, passing, hosts)
+                if used is not None:
+                    finalized, run_id, result = used
+        except asyncio.CancelledError:
+            await self.worktree_manager.remove(run_id, delete_branch=True)
+            self._mark_cancelled_sync(verifying.ticket_id)
+            raise
+        if result.passed and not worker_result.success:
+            why = worker_result.error.rstrip(".") or "it reached a limit"
+            result = replace(
+                result, summary=f"{result.summary}. The agent was cut short ({why}): look it over"
+            )
+        return finalized, run_id, result
+
+    async def _use_passing_work(
+        self,
+        verifying: Ticket,
+        finalized: Any,
+        run_id: str,
+        passing: PassingWork,
+        hosts: tuple[str, ...],
+    ) -> tuple[Any, str, TicketVerificationResult] | None:
+        """Return the version noted in *passing* as the run's change, when it passes."""
+        if passing.patch == finalized.patch:
+            return None
+        result = await self._verify_candidate(
+            verifying, finalized.base_revision, passing.patch, granted_hosts=hosts
+        )
+        if not result.passed:
+            return None
+        manager = self.worktree_manager
+        passed_id = f"{run_id}-passed"
+        lease = await manager.create(passed_id, base_ref=finalized.base_revision)
+        applied = await asyncio.to_thread(
+            _git_sync,
+            lease.worktree_path,
+            "apply",
+            "-",
+            input_bytes=passing.patch.encode(errors="surrogateescape"),
+        )
+        if applied.returncode != 0:
+            await manager.remove(passed_id, delete_branch=True)
+            return None
+        used = await manager.finalize(
+            passed_id,
+            commit_message=f"super-agent({verifying.ticket_id}): {verifying.title[:60]}",
+            keep_changed_worktree=False,
+        )
+        files = await asyncio.to_thread(
+            left_out, self.repo_root, used.commit_sha or "", finalized.commit_sha or ""
+        )
+        await manager.remove(run_id, delete_branch=True)
+        summary = (
+            f"{result.summary}. This is the last version that passed inside the run. Later "
+            f"edits broke the check and were left out: {', '.join(files)}"
+        )
+        return used, passed_id, replace(result, summary=summary)
+
+    async def _fail_worker_run(
+        self,
+        ticket: Ticket,
+        worker_result: WorkerExecutionResult,
+        finalized: Any,
+        kept: KeptWork | None,
+        verification: TicketVerificationResult | None = None,
+    ) -> TicketDispatchOutcome:
+        """End a ticket whose worker stopped, and note the unfinished work it left.
+
+        *verification* is what the check said about that work, when it ran.
+        """
+        has_work = finalized is not None and finalized.has_changes and finalized.commit_sha
+        partial = finalized if has_work else None
+        if partial is not None:
+            await asyncio.to_thread(delete_kept_branch, self.repo_root, kept)
+        reason = worker_result.error or "Worker execution failed."
+        if partial is not None and verification is not None:
+            reason = (
+                f"{reason.rstrip('.')}. The unfinished work fails its check "
+                f"({verification.summary}). It is kept on {partial.branch}"
+            )
+        failed = self.ledger.transition_ticket(
+            ticket.ticket_id,
+            TicketState.FAILED,
+            blocked_reason=reason,
+            branch=partial.branch if partial is not None else None,
+            metadata_update={
+                # Unfinished work holds what an earlier attempt kept.
+                **(NO_KEPT_WORK if partial is not None else {}),
+                "stopped_on_limit": bool(worker_result.metadata.get("stopped_on_limit")),
+                "stopped_on_refusals": bool(worker_result.metadata.get("stopped_on_refusals")),
+                "partial_commit": partial.commit_sha if partial is not None else "",
+                "worker_session_id": worker_result.session_id,
+            },
+        )
+        await self._emit_ticket_state(
+            EventType.SUPER_TICKET_FAILED,
+            failed,
+            {"error": worker_result.error or "worker_failed"},
+        )
+        return TicketDispatchOutcome(
+            ticket=failed, worker_result=worker_result, verification=verification
+        )
 
     async def _ask_about_failed_check(
         self,

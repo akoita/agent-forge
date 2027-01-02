@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.approvals import ApprovalGate
+from agent_forge.orchestration.earlier_checks import check_earlier_work, hold_for_earlier_work
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.lanes import ask_person_to_land, hold_for_person
 from agent_forge.orchestration.super_agent import (
@@ -24,7 +25,6 @@ from agent_forge.orchestration.super_agent import (
 from agent_forge.orchestration.super_agent_kept import (
     KEPT_WORK_NOTE,
     NO_FAILED_CHECK,
-    NO_KEPT_WORK,
     RECHECK_KEY,
     KeptWork,
     KeptWorkMixin,
@@ -83,6 +83,7 @@ if TYPE_CHECKING:
 
     from agent_forge.config import VerifySettings
     from agent_forge.orchestration.lanes import LanePolicy
+    from agent_forge.orchestration.passing_work import PassingWork
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
 __all__ = [
     "CHECK_COMMAND_KEY",
@@ -180,6 +181,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
         self._active_verification_sandboxes: set[Sandbox] = set()
         self._ticket_run_ids: dict[str, str] = {}
         self._ticket_patches: dict[str, str] = {}
+        self._passing_work: dict[str, PassingWork] = {}
 
     def _base_ref_for(self, ticket: Ticket) -> str | None:
         """Where the ticket's change starts: the user's files it began from, else the branch."""
@@ -475,6 +477,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 approval_gate=self.approval_gate,
                 prior_verification_feedback=prior_feedback,
                 conflict_context=conflict_context,
+                passing=self._note_passing_work(ticket, run_id, lease),
             )
             worker_result = await work_to_spec(self.ledger, ctx, fn, _git_sync)
             self._record_worker_usage(ticket.ticket_id, worker_result)
@@ -523,39 +526,6 @@ class SuperAgentDispatcher(KeptWorkMixin):
         )
         return worker_result, finalized
 
-    async def _fail_worker_run(
-        self,
-        ticket: Ticket,
-        worker_result: WorkerExecutionResult,
-        finalized: Any,
-        kept: KeptWork | None,
-    ) -> TicketDispatchOutcome:
-        """End a ticket whose worker stopped, and note the unfinished work it left."""
-        has_work = finalized is not None and finalized.has_changes and finalized.commit_sha
-        partial = finalized if has_work else None
-        if partial is not None:
-            await asyncio.to_thread(delete_kept_branch, self.repo_root, kept)
-        failed = self.ledger.transition_ticket(
-            ticket.ticket_id,
-            TicketState.FAILED,
-            blocked_reason=worker_result.error or "Worker execution failed.",
-            branch=partial.branch if partial is not None else None,
-            metadata_update={
-                # Unfinished work holds what an earlier attempt kept.
-                **(NO_KEPT_WORK if partial is not None else {}),
-                "stopped_on_limit": bool(worker_result.metadata.get("stopped_on_limit")),
-                "stopped_on_refusals": bool(worker_result.metadata.get("stopped_on_refusals")),
-                "partial_commit": partial.commit_sha if partial is not None else "",
-                "worker_session_id": worker_result.session_id,
-            },
-        )
-        await self._emit_ticket_state(
-            EventType.SUPER_TICKET_FAILED,
-            failed,
-            {"error": worker_result.error or "worker_failed"},
-        )
-        return TicketDispatchOutcome(ticket=failed, worker_result=worker_result)
-
     async def _execute_mutating_ticket(self, initial_ticket: Ticket) -> TicketDispatchOutcome:
         ticket = initial_ticket
         kept = await asyncio.to_thread(usable_kept_work, self.repo_root, ticket)
@@ -598,7 +568,9 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 return TicketDispatchOutcome(ticket=failed, worker_result=last_worker_result)
 
             last_worker_result = worker_result
-            if not worker_result.success or finalized is None:
+            if finalized is None or not (
+                worker_result.success or self._can_check_cut_run(ticket, finalized)
+            ):
                 return await self._fail_worker_run(ticket, worker_result, finalized, kept)
 
             candidate_branch = finalized.branch if finalized.has_changes else ""
@@ -622,19 +594,15 @@ class SuperAgentDispatcher(KeptWorkMixin):
                     reason="empty_patch",
                 )
             else:
-                try:
-                    verification = await self._verify_candidate(
-                        verifying,
-                        finalized.base_revision,
-                        finalized.patch,
-                        granted_hosts=granted_hosts(worker_result),
-                    )
-                except asyncio.CancelledError:
-                    await self.worktree_manager.remove(run_id, delete_branch=True)
-                    self._mark_cancelled_sync(verifying.ticket_id)
-                    raise
+                finalized, run_id, verification = await self._verify_run(
+                    verifying, finalized, run_id, worker_result
+                )
 
             last_verification = verification
+            if not worker_result.success and not verification.passed:
+                return await self._fail_worker_run(
+                    verifying, worker_result, finalized, kept, verification
+                )
             if verification.passed or verification.reason in (
                 "no_verifier",
                 CHECK_TIMED_OUT_REASON,
@@ -732,7 +700,9 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 spec=spec,
             )
             record_spec_result(self.ledger, verifying.ticket_id, result)
-            return result
+            return await check_earlier_work(
+                self, verifying, base_revision, patch, result, hosts=granted_hosts
+            )
         except Exception as exc:  # noqa: BLE001
             return TicketVerificationResult(
                 passed=False,
@@ -947,6 +917,15 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 active_sandboxes=self._active_verification_sandboxes,
                 spec=ticket_spec(self.ledger, conflict_ticket),
             )
+            verification = await check_earlier_work(
+                self,
+                conflict_ticket,
+                finalized.base_revision,
+                finalized.patch,
+                verification,
+                hosts=granted_hosts(worker_res),
+                merged=True,
+            )
             last_verification = verification
             if not verification.passed:
                 await self.worktree_manager.remove(rem_run_id, delete_branch=True)
@@ -1016,6 +995,23 @@ class SuperAgentDispatcher(KeptWorkMixin):
             return False
         return all(self.ledger._dependency_satisfied(dep) for dep in ticket.depends_on)
 
+    async def _merge_ticket(self, ticket: Ticket, run_id: str) -> IntegrationResult:
+        """Merge *ticket*'s change from its worktree, or from its branch when that is gone."""
+        if run_id and self.worktree_manager.get_lease(run_id) is not None:
+            return await self.worktree_manager.integrate(
+                run_id,
+                target_branch=self._target_branch,
+                strategy=self._merge_strategy,
+                delete_branch_on_success=True,
+            )
+        return await self.worktree_manager.integrate_branch(
+            ticket.branch,
+            run_id=ticket.ticket_id,
+            target_branch=self._target_branch,
+            strategy=self._merge_strategy,
+            delete_branch_on_success=True,
+        )
+
     async def integrate_ready_tickets(
         self,
         *,
@@ -1053,6 +1049,10 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 run_id = self._ticket_run_ids.get(ticket.ticket_id) or str(
                     ticket.metadata.get("worktree_run_id", "")
                 )
+                broke = await hold_for_earlier_work(self, ticket, run_id)
+                if broke is not None:
+                    outcomes.append(broke)
+                    continue
                 repo_root = getattr(self.worktree_manager, "repo_root", None)
                 if ticket.branch and repo_root is not None:
                     # Keep the change viewable after the merge deletes its branch.
@@ -1064,21 +1064,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                             ticket.branch,
                             self._target_branch,
                         )
-                if run_id and self.worktree_manager.get_lease(run_id) is not None:
-                    int_result = await self.worktree_manager.integrate(
-                        run_id,
-                        target_branch=self._target_branch,
-                        strategy=self._merge_strategy,
-                        delete_branch_on_success=True,
-                    )
-                else:
-                    int_result = await self.worktree_manager.integrate_branch(
-                        ticket.branch,
-                        run_id=ticket.ticket_id,
-                        target_branch=self._target_branch,
-                        strategy=self._merge_strategy,
-                        delete_branch_on_success=True,
-                    )
+                int_result = await self._merge_ticket(ticket, run_id)
 
                 if int_result.status in {"merged", "no_changes"}:
                     integrated = self.ledger.transition_ticket(

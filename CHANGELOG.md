@@ -18,6 +18,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Changed
 
+- **New work cannot break finished work of a plan ([reference](docs/features/build-from-a-plan.md)):** the checks of finished items run on each new change, and a change that fails one is not merged.
 - **A resumed run keeps its refusal counts,** so pausing does not reset the limit on refused actions.
 - **Shorter thread cards ([guide](docs/guide/super-agent.md)):** a card takes one line in a wide chat. Finished work is now called **Ready** instead of **Committed**, and **Cancel** on a finished thread is now **Discard**.
 - **The mark beside Changes speaks only when files changed ([guide](docs/guide/review-and-undo.md)):** an answer to a question, or work handed to threads, no longer shows **Unchecked**.
@@ -28,6 +29,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Fixed
 
+- **Work of an agent that hit a limit is no longer thrown away:** it gets the same check on a clean copy as finished work and lands when it passes. If an agent passes its check and then breaks it, the version that passed is used. This holds for the Super-Agent's tickets and threads too.
 - **Opening a thread keeps your place:** the chat no longer jumps to its first message, and keeps following new output.
 - **The newest line stays in view:** "3 threads are working" is no longer hidden under the prompt box.
 - **New starts clean:** a new chat closes the threads that were open in the last one.

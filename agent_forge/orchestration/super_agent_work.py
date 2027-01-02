@@ -79,6 +79,7 @@ if TYPE_CHECKING:
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.check_record import CheckRecord
     from agent_forge.orchestration.events import EventBus
+    from agent_forge.orchestration.passing_work import PassingWork
     from agent_forge.orchestration.worktree import IntegrationResult
     from agent_forge.sandbox.base import Sandbox
 
@@ -199,6 +200,8 @@ class TicketExecutionContext:
     conflict_context: ConflictContext | None = None
     spec_text: str = ""
     """The approved spec the ticket belongs to, in words for the worker (#837)."""
+    passing: PassingWork | None = None
+    """Notes the change each time the ticket's check passes inside the run (#1057)."""
 
 
 @dataclass(frozen=True)
@@ -525,6 +528,8 @@ class SubagentTicketWorker:
         host_access = RequestHostAccessTool()
         if can_request_hosts:
             child_tools.register(host_access, replace=True)
+        if ctx.passing is not None and not is_read_only:
+            ctx.passing.watch(child_tools)
         prompt = _format_ticket_prompt(ctx)
         if not is_read_only and not is_investigation:
             prompt += describe_protected_paths(
