@@ -902,6 +902,10 @@ export interface ProviderKeyStatus {
   hasStoredKey: boolean;
   storedLast4: string | null;
   canTest: boolean;
+  /** Where the company hands out keys; empty for a provider Agent Forge does not know. */
+  keyUrl?: string;
+  /** What to know before getting one, such as a free tier. */
+  keyNote?: string;
 }
 
 export interface ProviderKeyCheck {

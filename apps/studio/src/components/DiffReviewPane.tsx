@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { X } from "lucide-react";
 import * as monaco from "monaco-editor";
 import { ensureMonacoWorkers } from "../monacoWorkers";
 import { followMonacoTheme } from "../theme/monacoTheme";
@@ -99,8 +100,6 @@ export function DiffReviewPane({
     <section className="diff-review-pane" aria-label="Diff Review">
       <div className="diff-review-bar">
         <div className="diff-review-meta">
-          <span className="diff-badge">Diff Review</span>
-          <span className="diff-path">{activeDiff.path}</span>
           {diffs.length > 1 ? (
             <select
               aria-label="Select pending diff"
@@ -114,7 +113,9 @@ export function DiffReviewPane({
                 </option>
               ))}
             </select>
-          ) : null}
+          ) : (
+            <span className="diff-path" title={activeDiff.path}>{activeDiff.path}</span>
+          )}
         </div>
         <div className="diff-review-actions">
           <button
@@ -128,7 +129,7 @@ export function DiffReviewPane({
             }
             onClick={() => void onApplyDiff(activeDiff)}
           >
-            {activeDiff.applied ? "Applied" : fromThread ? "Apply to my file" : "Apply Diff"}
+            {activeDiff.applied ? "Applied" : fromThread ? "Apply this file" : "Apply Diff"}
           </button>
           {fromThread ? null : (
             <button
@@ -140,8 +141,8 @@ export function DiffReviewPane({
               Undo Diff
             </button>
           )}
-          <button type="button" className="btn-secondary" onClick={onClose}>
-            Close Diff
+          <button type="button" className="super-icon-btn" aria-label="Close Diff" title="Close the review" onClick={onClose}>
+            <X size={14} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -155,7 +156,11 @@ export function DiffReviewPane({
           })}
         </div>
       ) : (
-        <div ref={containerRef} className="diff-host" data-testid="monaco-diff-container" />
+        <div
+          ref={containerRef}
+          className={activeDiff.oldText ? "diff-host" : "diff-host is-new-file"}
+          data-testid="monaco-diff-container"
+        />
       )}
     </section>
   );

@@ -99,7 +99,7 @@ The pill beside **Changes** in the top bar shows whether the open chat is workin
 | Running | The agent is working on your prompt. The result replaces this when the turn ends. |
 | Passed | The turn's verify command passed. |
 | Failed | The verify command failed, the run hit an error, or the turn did not end normally. |
-| Unchecked | The turn finished, but no verify command ran. Read the receipt before you trust the change. |
+| Unchecked | The turn changed files, but no verify command ran. Read the receipt before you trust the change. A turn without file edits, or whose work went to threads, shows no pill. |
 
 A failed command in the middle of a turn does not fail the pill: agents often probe with commands that are expected to fail.
 

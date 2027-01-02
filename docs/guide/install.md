@@ -59,7 +59,7 @@ A key connects Agent Forge to an AI company. You need one.
 
 Mistral, DeepSeek, Moonshot (Kimi) and OpenRouter keys work too. A ChatGPT or Claude subscription is not a key.
 
-1. Choose **Add key** above the prompt box, or **Settings → API keys…** at the bottom left.
+1. Choose **Add key** above the prompt box, or **Settings → API keys…** at the bottom left. **Get a key** beside each company opens the page that gives you one.
 2. Paste the key and choose **Save**. Studio tests it first, and does not save one the company rejects.
 3. Choose **Done**.
 

@@ -1,19 +1,16 @@
 import { formatCost, formatTokens } from "./RunMeter";
 import { ThreadHostRequestCard } from "./ThreadHostRequest";
 import { ThreadSpecNote } from "./ThreadSpecNote";
+import { InlineCode } from "./InlineCode";
+import { formatElapsed, ICON, isActive, statusLook, useNow } from "./threadStatus";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowDownToLine,
   FileDown,
   MoreHorizontal,
-  CheckCircle2,
   ChevronRight,
-  CircleSlash,
-  MessageSquareText,
-  Clock,
   FileDiff,
-  GitMerge,
   Wand2,
   Layers,
   Loader2,
@@ -50,82 +47,7 @@ import type {
   ThreadStatus,
 } from "../types/workspace";
 
-type Tone = "neutral" | "info" | "warn" | "danger" | "success" | "muted";
-
-interface StatusLook {
-  label: string;
-  tone: Tone;
-  icon: ReactNode;
-}
-
-const ICON = 14;
-
-/** Label, color and icon of a thread status, shared by rows, badges and counts. */
-export function statusLook(
-  status: ThreadStatus,
-  unchecked = false,
-  noChange = false,
-  landed = "",
-  needsPull = false,
-): StatusLook {
-  switch (status) {
-    case "queued":
-      return { label: "Queued", tone: "neutral", icon: <Clock size={ICON} /> };
-    case "running":
-      return { label: "Working", tone: "info", icon: <Loader2 size={ICON} className="super-spin" /> };
-    case "checking":
-      return {
-        label: "Checking",
-        tone: "info",
-        icon: <Loader2 size={ICON} className="super-spin" />,
-      };
-    case "needs_you":
-      return { label: "Needs you", tone: "warn", icon: <ShieldAlert size={ICON} /> };
-    case "ready":
-      return unchecked
-        ? { label: "Committed, unchecked", tone: "warn", icon: <AlertTriangle size={ICON} /> }
-        : { label: "Committed", tone: "success", icon: <CheckCircle2 size={ICON} /> };
-    case "answered":
-      return { label: "Answered", tone: "success", icon: <MessageSquareText size={ICON} /> };
-    case "conflict":
-      return { label: "Conflict", tone: "warn", icon: <GitMerge size={ICON} /> };
-    case "merged":
-      if (noChange) return { label: "Nothing to change", tone: "muted", icon: <CheckCircle2 size={ICON} /> };
-      if (landed === "applied") return { label: "Applied, not committed", tone: "success", icon: <FileDown size={ICON} /> };
-      if (needsPull) return { label: "Merged on GitHub", tone: "info", icon: <GitPullRequest size={ICON} /> };
-      return { label: "Merged", tone: "success", icon: <GitMerge size={ICON} /> };
-    case "failed":
-      return { label: "Failed", tone: "danger", icon: <XCircle size={ICON} /> };
-    case "cancelled":
-      return { label: "Cancelled", tone: "muted", icon: <CircleSlash size={ICON} /> };
-  }
-}
-
-const ACTIVE: ReadonlySet<ThreadStatus> = new Set(["queued", "running", "checking"]);
-
-export function isActive(thread: Pick<SuperThread, "status" | "live">): boolean {
-  return ACTIVE.has(thread.status) || thread.live;
-}
-
-/** "45s", "3m", "1h 5m": how long a thread has run, or ran. */
-export function formatElapsed(startedAt: number | null, endedAt: number | null, now: number): string {
-  if (!startedAt) return "";
-  const seconds = Math.max(0, Math.round((endedAt ?? now) - startedAt));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now() / 1000);
-  useEffect(() => {
-    if (!active) return undefined;
-    const timer = window.setInterval(() => setNow(Date.now() / 1000), 1000);
-    return () => window.clearInterval(timer);
-  }, [active]);
-  return now;
-}
+export { formatElapsed, isActive, statusLook } from "./threadStatus";
 
 /** Order of the counts in the threads bar: what needs the user first. */
 const COUNT_ORDER: ThreadStatus[] = [
@@ -304,7 +226,7 @@ export function ThreadList({ threads, selectedId, onSelect }: ThreadListProps) {
                   <span className="thread-row-icon">{look.icon}</span>
                   <span className="thread-row-main">
                     <span className="thread-row-title">{thread.title}</span>
-                    {secondary ? <span className="thread-row-sub">{secondary}</span> : null}
+                    {secondary ? <span className="thread-row-sub"><InlineCode text={secondary} /></span> : null}
                   </span>
                   <span className="thread-row-status">{look.label}</span>
                   <span className="thread-row-time">
@@ -592,8 +514,8 @@ function EarlierResultAction({
   );
 }
 
-/** Where the work is. */
-function CommittedNote({ thread }: { thread: SuperThread }) {
+/** Where the work is. A card leaves out the branch of finished work: the opened thread names it. */
+function CommittedNote({ thread, compact = false }: { thread: SuperThread; compact?: boolean }) {
   if (thread.can_recheck && thread.branch) {
     return (
       <p className="thread-committed">
@@ -601,7 +523,7 @@ function CommittedNote({ thread }: { thread: SuperThread }) {
       </p>
     );
   }
-  if (!isCommitted(thread) || !thread.branch) return null;
+  if (!isCommitted(thread) || !thread.branch || (compact && !thread.pr_url)) return null;
   return (
     <p className="thread-committed">
       Committed on <code>{thread.branch}</code>
@@ -786,12 +708,17 @@ export function ThreadErrorCard({
   );
 }
 
+/** How the bridge words a plain apply; one with conflict markers says more, so the card keeps it. */
+const APPLIED_DETAIL = "Applied to your files, not committed.";
+
 /** The card's second line: the live step, why it waits, or how it ended. */
 export function cardSubtitle(
-  thread: Pick<SuperThread, "status" | "live" | "current_step" | "detail" | "error">,
+  thread: Pick<SuperThread, "status" | "live" | "current_step" | "detail" | "error" | "landed">,
 ): string {
   // A running worker that waits for the user, such as a host request, says what it asks.
   if (thread.status === "needs_you" && thread.detail) return thread.detail;
+  // The badge already says that applied work is in the files and not committed.
+  if (thread.status === "merged" && thread.landed === "applied" && thread.detail.startsWith(APPLIED_DETAIL)) return "";
   if (!isActive(thread)) return thread.error?.title || thread.detail;
   if (thread.current_step) return thread.current_step;
   return thread.status === "queued" ? thread.detail || "Queued" : "Starting";
@@ -822,11 +749,12 @@ export function ThreadCard({
   const hasDiff = thread.has_diff ?? Boolean(thread.branch);
   return (
     <div className={`thread-card tone-${look.tone}`} aria-label={`Thread card ${thread.title}`}>
+      <div className="thread-card-top">
       <div className="thread-card-main">
         <span className="thread-row-icon">{look.icon}</span>
         <div className="thread-card-text">
           <span className="thread-card-title">{thread.title}</span>
-          {sub ? <span className="thread-card-sub">{sub}</span> : null}
+          {sub ? <span className="thread-card-sub" title={sub}><InlineCode text={sub} /></span> : null}
           {isActive(thread) && thread.step_progress ? (
             <span className="thread-card-progress">{thread.step_progress}</span>
           ) : null}
@@ -861,7 +789,8 @@ export function ThreadCard({
           onPull={onPull}
         />
       </div>
-      <CommittedNote thread={thread} />
+      </div>
+      <CommittedNote thread={thread} compact />
       <ThreadSpecNote thread={thread} />
       <ProblemNote thread={thread} />
       <ThreadNetworkNote thread={thread} />
@@ -933,8 +862,8 @@ export function updateSentence(threads: SuperThread[], batched = false): string 
   const uncheckedReady = threads.filter((t) => t.status === "ready" && t.unchecked).length;
   const checkedReady = count("ready") - uncheckedReady;
   const parts = [
-    checkedReady && !batched ? `${checkedReady} committed, to open a PR, merge or apply` : "",
-    uncheckedReady && !batched ? `${uncheckedReady} committed but unchecked, to review before you merge` : "",
+    checkedReady && !batched ? `${checkedReady} ready, to open a PR, merge or apply` : "",
+    uncheckedReady && !batched ? `${uncheckedReady} ready but unchecked, to review before you merge` : "",
     count("answered") ? `${count("answered")} answered, to read` : "",
     toPull ? `${toPull} merged on GitHub, to pull` : "",
     count("needs_you") ? `${count("needs_you")} ${count("needs_you") === 1 ? "needs" : "need"} you` : "",
@@ -1026,12 +955,21 @@ export function ThreadUpdate({
   const shown = working.length > 0 ? [...working, ...waiting] : waiting;
   // Apply all takes the threads on screen: an earlier chat's count only once they are shown.
   const ready = onApplyAll ? threadsToApply(showEarlier ? [...waiting, ...earlier] : waiting, folder) : [];
-  const showBar = hasBatchBar({ ready, batch, onApply: onApplyAll });
+  // What another chat applied, and its Undo, stay in that chat.
+  const byId = new Map(threads.map((t) => [t.id, t]));
+  const ownBatch = batch?.thread_ids.some((id) => {
+    const thread = byId.get(id);
+    return !thread?.chat_id || inChat(thread, chatId, shownInline);
+  })
+    ? batch
+    : null;
+  const showBar = hasBatchBar({ ready, batch: ownBatch, onApply: onApplyAll });
   if (shown.length === 0 && earlier.length === 0 && !showBar) return null;
   const bar = (
     <ThreadBatchBar
       ready={ready}
-      batch={batch}
+      batch={ownBatch}
+      applied={ownBatch ? ownBatch.applied.flatMap((id) => byId.get(id) ?? []) : []}
       busy={busy}
       onApply={onApplyAll}
       onReview={onReviewAll}
@@ -1039,6 +977,11 @@ export function ThreadUpdate({
     />
   );
   const sentence = updateSentence(shown, ready.length > 0);
+  // When the line with Undo or Apply says it all, the sentence above it adds nothing.
+  const barSaysIt =
+    (ready.length > 0 && sentence === "Threads finished.") ||
+    (Boolean(ownBatch?.can_undo) &&
+      shown.every((t) => t.landed === "applied" && ownBatch!.applied.includes(t.id) && !t.problems?.length));
   const cards = shown.filter((t) => !shownInline?.has(t.id));
   const earlierNote =
     earlier.length === 0 ? null : (
@@ -1067,8 +1010,7 @@ export function ThreadUpdate({
       <div className="timeline-role">
         Super-Agent <span className="thread-update-live">{working.length > 0 ? "live" : "update"}</span>
       </div>
-      {/* When the Apply line says it all, "Threads finished." alone adds nothing. */}
-      {ready.length > 0 && sentence === "Threads finished." ? null : (
+      {barSaysIt ? null : (
         <p className="thread-update-text">{sentence}</p>
       )}
       {bar}
@@ -1255,9 +1197,11 @@ export function ThreadView({
               {look.icon}
               {look.label}
             </span>
-            <span title={KIND_HINTS[base.kind]}>
-              {READ_ONLY_KINDS.has(base.kind) ? `${base.kind}, read-only` : base.kind}
-            </span>
+            {KIND_HINTS[base.kind] ? (
+              <span title={KIND_HINTS[base.kind]}>
+                {READ_ONLY_KINDS.has(base.kind) ? `${base.kind}, read-only` : base.kind}
+              </span>
+            ) : null}
             {base.attempts > 1 ? <span>attempt {base.attempts}</span> : null}
             {base.started_at ? (
               <span>{formatElapsed(base.started_at, base.finished_at, now)}</span>
@@ -1304,8 +1248,14 @@ export function ThreadView({
           </button>
         ) : null}
         {canCancel && onCancel ? (
-          <button type="button" className="super-btn super-btn-danger" disabled={busy} onClick={onCancel}>
-            <X size={ICON} /> {live ? "Stop" : "Cancel"}
+          <button
+            type="button"
+            className="super-btn super-btn-danger"
+            title={live ? undefined : "Drop this thread's work. Your files stay as they are."}
+            disabled={busy}
+            onClick={onCancel}
+          >
+            <X size={ICON} /> {live ? "Stop" : "Discard"}
           </button>
         ) : null}
           </div>
@@ -1335,7 +1285,7 @@ export function ThreadView({
             onRetry={onRetry}
           />
         ) : base.detail && !live ? (
-          <p className={`thread-detail tone-${look.tone}`}>{base.detail}</p>
+          <p className={`thread-detail tone-${look.tone}`}><InlineCode text={base.detail} /></p>
         ) : null}
         {thread?.check_output && !live ? (
           <details className="thread-check-output" open>

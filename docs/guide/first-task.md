@@ -47,7 +47,7 @@ No key yet? **Try a dry run**, under the example cards, shows a turn with a pret
 2. Choose **Changes** at the top right. Removed lines are red, added lines are green.
 3. Choose **Accept** for what you like and **Reject** for what you do not. **Reject** puts the old lines back.
 
-The mark at the top right says **Unchecked**. That is normal for a chat with the Agent: it means nobody but the agent itself checked the work. Look at **Commands run** in the receipt: here the tests ran and say `ok`.
+After a turn that changed files, the mark at the top right says **Unchecked**. That is normal for a chat with the Agent: it means nobody but the agent itself checked the work. Look at **Commands run** in the receipt: here the tests ran and say `ok`.
 
 ## 5. Change your mind
 
@@ -56,4 +56,5 @@ Move the mouse over your message and choose **Rewind → Rewind files and conver
 ## Next
 
 - [Ask and steer](ask-and-steer.md): get better results.
+- [The Super-Agent](super-agent.md): hand over several tasks at once.
 - [Review and undo](review-and-undo.md): every way to check and go back.

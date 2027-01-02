@@ -24,6 +24,6 @@ for (const [width, height] of [[1024, 768], [1440, 900]]) {
     await expect(box).toHaveValue("Export to CSV and PDF");
     await expect(box).toBeFocused();
     expect(await places()).toEqual(before);
-    await expect(page.getByText("Split a feature into threads")).toBeVisible();
+    await expect(page.getByText("Improve three things at once")).toBeVisible();
   });
 }

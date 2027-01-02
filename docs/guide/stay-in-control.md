@@ -42,7 +42,7 @@ What this does not cover:
 
 ![A request to run "rm README.md", with four answers](images/approval.png)
 
-Read the command, then choose:
+Read the command and the reason below it, then choose. **Details** names the rule that asked.
 
 | Answer | Key | What it does |
 | --- | --- | --- |
@@ -53,7 +53,9 @@ Read the command, then choose:
 
 Not sure? Reject and ask "why do you need this?". Nothing is lost.
 
-**Keep these new files?** means a command created editor settings or Git hooks, which programs on your computer may run later. They are already out of your project. Read them, then choose **Keep in the project** or **Leave them out**. If you do not answer, they stay out, and the turn receipt lets you [decide later](review-and-undo.md#files-to-check). After you choose **Leave them out** 3 times in one turn, more new files stay out without a question, and the receipt lists them. Files held while a subagent works show only in `agent-forge held`, not in the receipt of your turn.
+**Keep these new files in the project?** means a command created editor settings or Git hooks, which programs on your computer may run later. They are already out of your project. Read them, then choose **Keep in the project** or **Leave them out**. If you do not answer, they stay out, and the turn receipt lets you [decide later](review-and-undo.md#files-to-check). After you choose **Leave them out** 3 times in one turn, more new files stay out without a question, and the receipt lists them. Files held while a subagent works show only in `agent-forge held`, not in the receipt of your turn.
+
+![A request to keep a new editor file, .vscode/tasks.json, with its content and two answers](images/keep-files.png)
 
 A card that starts with "Found since the last turn. It may be yours." can be about a file you made yourself. Choose **Keep in the project** then.
 

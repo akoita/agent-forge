@@ -28,7 +28,7 @@ test("the Super-Agent fits a 1024x768 window with threads, a thread open and set
     json(route, { ...THREADS[0], goal: "Return 404 ...", follow_ups: [], pending_notes: [], verification_summary: "", blocked_reason: "", activity: [], conversation: [] }),
   );
   await connect(page);
-  await page.getByRole("button", { name: "Super-Agent" }).click();
+  await page.getByRole("button", { name: "Super-Agent", exact: true }).click();
   const panel = page.getByRole("complementary", { name: "Chat" });
   const header = page.getByRole("group", { name: "Chat controls" });
   const toggle = header.getByRole("button", { name: /^Threads/ });

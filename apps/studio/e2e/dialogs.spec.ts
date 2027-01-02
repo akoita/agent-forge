@@ -30,7 +30,7 @@ async function mockDialogData(page: Page): Promise<void> {
         providers: [
           { provider: "anthropic", envVar: "ANTHROPIC_API_KEY", source: "env", last4: "9x2Q", hasStoredKey: false, storedLast4: null, canTest: true },
           { provider: "openai", envVar: "OPENAI_API_KEY", source: "stored", last4: "4mLp", hasStoredKey: true, storedLast4: "4mLp", canTest: true },
-          { provider: "gemini", envVar: "GEMINI_API_KEY", source: null, last4: null, hasStoredKey: false, storedLast4: null, canTest: true },
+          { provider: "gemini", envVar: "GEMINI_API_KEY", source: null, last4: null, hasStoredKey: false, storedLast4: null, canTest: true, keyUrl: "https://aistudio.google.com/apikey", keyNote: "A free one works, with a daily limit." },
         ],
       }),
     }),
@@ -69,7 +69,9 @@ test("API keys dialog shows each provider's key source", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "API keys" });
   await expect(dialog.locator('[data-provider="anthropic"]')).toContainText("From environment");
   await expect(dialog.locator('[data-provider="openai"]')).toContainText("Saved");
-  await expect(dialog.locator('[data-provider="gemini"]')).toContainText("No key");
+  const gemini = dialog.locator('[data-provider="gemini"]');
+  await expect(gemini.getByRole("link", { name: "Get a key" })).toHaveAttribute("href", /aistudio\.google\.com/);
+  await expect(gemini).toContainText("A free one works");
   await expect(dialog).toHaveScreenshot("api-keys-dark.png", { animations: "disabled", caret: "hide" });
   await dialog.getByRole("button", { name: "Close API keys" }).click();
   await expect(dialog).toBeHidden();

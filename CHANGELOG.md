@@ -4,11 +4,27 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Studio says where to get a key ([guide](docs/guide/install.md#3-add-a-key)):** **API keys** links to each company's key page and says that Google has a free one. `agent-forge doctor` names that page too.
+- **The way to several agents is on the first screen ([guide](docs/guide/super-agent.md#hand-over-work)):** an empty chat with the Agent offers **Hand them to the Super-Agent**, whose first example starts three improvements at once.
+- **See what Apply all changed ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** **See changes** stands beside **Undo**, and both show only in the chat the work came from.
+
 ### Changed
 
+- **Shorter thread cards ([guide](docs/guide/super-agent.md)):** a card takes one line in a wide chat. Finished work is now called **Ready** instead of **Committed**, and **Cancel** on a finished thread is now **Discard**.
+- **The mark beside Changes speaks only when files changed ([guide](docs/guide/review-and-undo.md)):** an answer to a question, or work handed to threads, no longer shows **Unchecked**.
+- **A request says why in plain words ([guide](docs/guide/stay-in-control.md#answer-a-request)):** the card shows the command and the reason, and **Details** holds the rule that asked.
+- **Diffs are easier to read:** red and green keep their colours on the change you are at, the review bar fits a narrow pane, a new file no longer starts with an empty red line, and the editor uses Studio's colours in the light and dark themes. A small window gives the diff more room, and a thread opened next to a diff covers the chat until you choose **Chat**.
 - **A killed program keeps its turn in the Python SDK ([reference](docs/features/sdk-streaming-and-sessions.md#hold-a-conversation)):** when your program is killed during a turn of a saved session, `resume=` records the turn as `interrupted` with its finished steps, and the next `send` continues from them, as in Studio and the terminal chat.
 - **More refusals count toward the stop ([guide](docs/guide/stay-in-control.md)):** each refused call inside a Code Mode script counts, and a subagent stopped this way stops the turn. Calls left over from the stopping step do not run.
 - **A stopped thread is not replaced without you ([guide](docs/guide/stay-in-control.md)):** when a thread stops after refused actions, the Super-Agent asks before it starts or messages another one in the same turn, and a swarm starts no further member. A message that was waiting is shown, so you can send it again.
+
+### Fixed
+
+- **Opening a thread keeps your place:** the chat no longer jumps to its first message, and keeps following new output.
+- **The newest line stays in view:** "3 threads are working" is no longer hidden under the prompt box.
+- **New starts clean:** a new chat closes the threads that were open in the last one.
 
 ## [0.26.1] - 2026-12-25
 

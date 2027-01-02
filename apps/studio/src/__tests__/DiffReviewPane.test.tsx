@@ -50,7 +50,8 @@ describe("DiffReviewPane", () => {
       />,
     );
 
-    expect(screen.getByText("src/main.py")).toBeInTheDocument();
+    // With several files, the picker names the one on screen.
+    expect(screen.getByLabelText("Select pending diff")).toHaveDisplayValue(/src\/main\.py/);
     expect(screen.getByTestId("fake-diff")).toHaveTextContent("a = 1 => a = 2");
 
     await user.click(screen.getByRole("button", { name: "Apply Diff" }));
