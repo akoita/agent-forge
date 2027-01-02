@@ -24,7 +24,8 @@ from agent_forge.orchestration.super_agent_store import (
     keep_ticket_change,
     ticket_diff_revisions,
 )
-from agent_forge.sandbox.base import protected_workspace_path
+from agent_forge.sandbox.base import PROTECTED_WORKSPACE_PATHS, protected_workspace_path
+from agent_forge.sandbox.protected_links import holds, lies_in, linked_places
 from agent_forge.super_agent.checkout_snapshot import SnapshotError, rebase_onto_head
 from agent_forge.super_agent.cut_threads import thread_worktrees
 from agent_forge.super_agent.ownership import acts_on_threads, runs_elsewhere
@@ -409,9 +410,17 @@ class ThreadLandingMixin(_ThreadServiceState):
         def _read() -> list[str]:
             ledger = self._load(root)
             found: set[str] = set()
+            # Programs also run what a link at such a path leads to.
+            linked = linked_places(root, PROTECTED_WORKSPACE_PATHS)
+            # A file or link in place of a folder above one decides what is there.
+            above = (*PROTECTED_WORKSPACE_PATHS, *linked)
             for ticket_id in ticket_ids:
                 old, new = self._apply_revisions(root, self._get(ledger, ticket_id))
-                found |= {p for p in changed_files(root, old, new) if protected_workspace_path(p)}
+                found |= {
+                    p
+                    for p in changed_files(root, old, new)
+                    if protected_workspace_path(p) or lies_in(p, linked) or holds(p, above)
+                }
             return sorted(found)
 
         try:

@@ -13,7 +13,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from agent_forge.host_programs import find_program
+from agent_forge.host_programs import find_program, only_inside_project, why_missing
 
 _APPARMOR_USERNS_SYSCTL = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
 _PROBE_TIMEOUT_SECONDS = 10
@@ -38,6 +38,8 @@ def check_bwrap() -> PreflightResult:
     if platform.system() != "Linux":
         return PreflightResult(False, "Bubblewrap runs on Linux only", "Use Docker instead.")
     bwrap = find_program("bwrap")
+    if only_inside_project("bwrap"):
+        return PreflightResult(False, why_missing("bwrap"), "")
     if bwrap is None:
         return PreflightResult(
             False,
@@ -64,6 +66,8 @@ def check_bwrap() -> PreflightResult:
     except (OSError, subprocess.TimeoutExpired) as exc:
         return PreflightResult(False, f"bwrap could not start: {exc}", "")
     if result.returncode == 0:
+        if only_inside_project("nsenter"):
+            return PreflightResult(False, why_missing("nsenter"), "")
         if find_program("nsenter") is None:
             return PreflightResult(
                 False,

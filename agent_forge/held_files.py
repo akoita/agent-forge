@@ -90,7 +90,10 @@ class HeldFiles:
     @property
     def has_repository(self) -> bool:
         """Whether a whole Git repository is held, with its commits."""
-        return any(item.kind == "folder" and names_git_dir(item.path) for item in self.items)
+        return any(
+            item.kind == "folder" and names_git_dir(item.path.rsplit("/", 1)[-1])
+            for item in self.items
+        )
 
 
 def store_dir(project: str | os.PathLike[str]) -> Path:

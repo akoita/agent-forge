@@ -13,6 +13,7 @@ import shutil
 from pathlib import Path
 
 from agent_forge.agent.session import validate_session_id
+from agent_forge.copied_repositories import copy_entries
 
 #: Environment variable that moves the parent folder.
 SCRATCH_DIR_ENV = "AGENT_FORGE_STUDIO_CONVERSATIONS_DIR"
@@ -90,35 +91,27 @@ def copy_into_project(source: str | Path, target: str | Path) -> list[str]:
     """Copy everything in *source* into the folder *target*; return the names copied.
 
     Nothing in *target* is ever replaced: one name in use refuses the whole copy.
+    A repository among the files comes without its hooks and the settings that
+    start programs, and without a ``.git`` that leads out of the files.
 
     Raises:
         ConversationFolderError: A name is taken, or a file cannot be copied.
     """
     origin, destination = Path(source).resolve(), Path(target).resolve()
-    items = sorted(origin.iterdir())
-    taken = [item.name for item in items if os.path.lexists(destination / item.name)]
-    if taken:
+
+    def _refuse_taken(names: list[str]) -> None:
+        taken = [name for name in names if os.path.lexists(destination / name)]
+        if not taken:
+            return
         shown = ", ".join(taken[:5]) + (f" and {len(taken) - 5} more" if len(taken) > 5 else "")
         raise ConversationFolderError(
             f"{destination.name} already has {shown}. Rename or remove it there, "
             "or pick another folder. Nothing was moved."
         )
-    copied: list[Path] = []
+
     try:
-        for item in items:
-            place = destination / item.name
-            copied.append(place)
-            if item.is_dir() and not item.is_symlink():
-                shutil.copytree(item, place, symlinks=True)
-            else:
-                shutil.copy2(item, place, follow_symlinks=False)
+        return copy_entries(origin, destination, _refuse_taken)
     except (OSError, shutil.Error) as exc:
-        for place in copied:
-            if place.is_dir() and not place.is_symlink():
-                shutil.rmtree(place, ignore_errors=True)
-            else:
-                place.unlink(missing_ok=True)
         raise ConversationFolderError(
             f"Could not copy the files, so nothing was moved: {exc}"
         ) from exc
-    return [item.name for item in items]

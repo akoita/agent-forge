@@ -70,6 +70,9 @@ class _Workers:
         _git(request.root, "worktree", "add", "-q", "-b", branch, str(wt), start)
         for name, text in self.changes.pop(0).items():
             (wt / name).parent.mkdir(parents=True, exist_ok=True)
+            if text.startswith("-> "):
+                (wt / name).symlink_to(text[3:])
+                continue
             (wt / name).write_text(text, encoding="utf-8")
         _git(wt, "add", ".")
         _git(wt, "commit", "-q", "-m", "work")
@@ -324,6 +327,34 @@ async def test_files_the_users_editor_runs_wait_for_the_user(repo: Path, policy:
     assert not (repo / ".vscode").exists()
     await service.apply_thread(repo, tid)
     assert (repo / ".vscode" / "tasks.json").is_file()
+
+
+async def test_files_a_linked_editor_folder_holds_wait_for_the_user(repo: Path) -> None:
+    (repo / "conf").mkdir()
+    (repo / ".vscode").symlink_to("conf")
+    workers = _Workers({"conf/tasks.json": "{}"})
+    service = ThreadService(dispatch_fn=workers, combined_check=_Check())
+    (tid,) = await _start(service, repo, "One")
+    await _settle(service, repo)
+
+    assert await service.host_run_files(repo, [tid]) == ["conf/tasks.json"]
+
+
+@pytest.mark.parametrize("link", [".vscode", ".agents"])
+async def test_what_replaces_a_folder_above_such_a_place_waits_for_the_user(
+    repo: Path, link: str
+) -> None:
+    if link == ".vscode":
+        (repo / "conf" / "editor").mkdir(parents=True)
+        (repo / ".vscode").symlink_to("conf/editor")
+    place = "conf" if link == ".vscode" else ".agents"
+
+    workers = _Workers({"other/x": "{}", place: "-> other"})
+    service = ThreadService(dispatch_fn=workers, combined_check=_Check())
+    (tid,) = await _start(service, repo, "One")
+    await _settle(service, repo)
+
+    assert await service.host_run_files(repo, [tid]) == [place]
 
 
 async def test_apply_as_they_finish_stops_resolving_a_clash_that_returns(repo: Path) -> None:

@@ -6,6 +6,7 @@ import asyncio
 import platform
 import shlex
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -455,3 +456,36 @@ async def test_bwrap_home_shows_the_host_maven_cache_read_only(
     assert change.exit_code != 0
     assert (fake_home / ".m2" / "repository" / "a.jar").read_text(encoding="utf-8") == "host" * 5000
     assert not (fake_home / ".m2" / "repository" / "b.jar").exists()
+
+
+@pytest.mark.asyncio
+async def test_a_submodules_git_entry_stays_as_it_was(tmp_path: Path) -> None:
+    def git(cwd: Path, *args: str) -> None:
+        settings = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        command = ["git", *settings, "-c", "protocol.file.allow=always", *args]
+        subprocess.run(command, cwd=cwd, check=True, capture_output=True)  # noqa: S603
+
+    lib, repo = tmp_path / "lib", tmp_path / "repo"
+    for folder in (lib, repo):
+        folder.mkdir()
+        git(folder, "init", "-q")
+        git(folder, "commit", "-q", "--allow-empty", "-m", "base")
+    git(repo, "submodule", "--quiet", "add", str(lib), "vendor/lib")
+    pointer = (repo / "vendor/lib/.git").read_text()
+    sandbox = await _start(repo)
+    try:
+        for command in (
+            "echo x > vendor/lib/.git",
+            "rm -f vendor/lib/.git",
+            "mv vendor/lib vendor/other",
+            "mv vendor other",
+        ):
+            assert (await sandbox.exec(command)).exit_code != 0, command
+        works = await sandbox.exec(
+            "echo x > vendor/lib/a && mv vendor/lib/a vendor/b && git status"
+        )
+        assert works.exit_code == 0, works.stderr
+    finally:
+        await sandbox.stop()
+    assert (repo / "vendor/lib/.git").read_text() == pointer
+    assert (repo / "vendor/b").read_text() == "x\n"

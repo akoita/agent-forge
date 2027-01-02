@@ -65,7 +65,7 @@ When it falls back, the same line ends with the reason, for example `sandbox.lau
 | Message | Cause | What to do |
 | --- | --- | --- |
 | `forge-sandbox is not installed` | No binary in the two places above | Install the Linux wheel, or set `AGENT_FORGE_FORGE_SANDBOX`. |
-| `forge-sandbox was found only inside the project` | The binary, or a link to it, is in a folder a sandbox can write | Copy it outside your projects and set `AGENT_FORGE_FORGE_SANDBOX` to the copy. |
+| `forge-sandbox was found only inside a project` | The binary, or a link to it, is in a folder a sandbox can write | Copy it outside your projects and set `AGENT_FORGE_FORGE_SANDBOX` to the copy. |
 | `forge-sandbox is installed but cannot create a sandbox` on Ubuntu 23.10 or later | AppArmor blocks user namespaces for programs without a profile | Add the profile below. |
 | `Another sandbox is running on a folder that contains this one` | A project that contains this project is open in another sandbox | Close that sandbox, or set `launcher = "bwrap"`. Commands are refused until then. |
 

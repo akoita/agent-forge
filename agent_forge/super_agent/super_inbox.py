@@ -17,8 +17,9 @@ from agent_forge.orchestration.super_agent import AttentionBudget, InboxItem
 from agent_forge.orchestration.super_agent_dispatcher import SuperAgentDispatcher
 from agent_forge.orchestration.super_agent_kept import discard_kept_work
 from agent_forge.orchestration.super_agent_store import close_settled_inbox_items
-from agent_forge.orchestration.super_agent_work import INPUT_CHECK_KEY
+from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY, INPUT_CHECK_KEY
 from agent_forge.orchestration.team_queue import asking, may_answer, may_assign
+from agent_forge.outside_text import METADATA_KEY
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -186,6 +187,15 @@ def fix_thread_request(item: InboxItem) -> tuple[str, str]:
         "Find the cause, fix it, and run the check again to confirm."
     )
     return "Fix the failing whole check", instructions
+
+
+def fix_thread_metadata(ledger: TicketLedger, item: InboxItem) -> dict[str, Any]:
+    """What the ticket of a fix thread starts with: its check, and the outside-text mark.
+
+    The log in its instructions is what commands printed, which they may have fetched.
+    """
+    command = failed_check_command(ledger, item)
+    return {METADATA_KEY: True, **({CHECK_COMMAND_KEY: command} if command else {})}
 
 
 def failed_check_command(ledger: TicketLedger, item: InboxItem) -> str:

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge import contained_files
 from agent_forge.sandbox.cache_folders import new_cache_folder
+from agent_forge.sandbox.protected_links import follow
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -92,15 +93,17 @@ def protected_workspace_path(rel: str) -> str:
     """The entry of :data:`PROTECTED_WORKSPACE_PATHS` that *rel* is or lies in, or ``""``.
 
     Each part is compared as the least strict disk reads it: macOS and Windows
-    ignore case, and Windows ignores trailing dots and spaces.
+    ignore case, and Windows ignores trailing dots and spaces and gives a long
+    name a short one.
     """
-    from agent_forge.host_git import loose_name, names_git_dir
+    from agent_forge.host_git import may_open
 
-    parts = [loose_name(part) for part in posixpath.normpath(rel).split("/")]
-    if parts and names_git_dir(parts[0]):
-        parts[0] = ".git"
-    path = "/".join(parts) + "/"
-    return next((p for p in PROTECTED_WORKSPACE_PATHS if path.startswith(f"{p}/")), "")
+    parts = posixpath.normpath(rel).split("/")
+    for path in PROTECTED_WORKSPACE_PATHS:
+        wanted = path.split("/")
+        if len(parts) >= len(wanted) and all(map(may_open, parts, wanted)):
+            return path
+    return ""
 
 
 def refuse_disk_that_ignores_case(repo_path: str) -> None:
@@ -135,6 +138,9 @@ def refuse_disk_that_ignores_case(repo_path: str) -> None:
 GIT_METADATA_PATHS: tuple[str, ...] = (".git/worktrees", ".git/config.worktree", ".git/modules")
 
 
+_MAX_GIT_SETTINGS_BYTES = 1024 * 1024
+
+
 def _prepare_git_metadata(root: Path) -> None:
     """Create the git metadata a read-only mount needs, so the agent cannot be first.
 
@@ -163,13 +169,15 @@ def _prepare_git_metadata(root: Path) -> None:
 def _may_read_worktree_settings(git_dir: int, config: str) -> bool:
     """Whether git may read ``config.worktree``: only when an extension is on.
 
-    Settings that cannot be read here, such as a link, may turn it on.
+    Settings that cannot be read here, such as a link or a huge file, may turn it on.
     """
     try:
-        text = contained_files.read_entry(git_dir, config, ".git/config")
+        text = contained_files.read_entry(
+            git_dir, config, ".git/config", max_bytes=_MAX_GIT_SETTINGS_BYTES
+        )
     except FileNotFoundError:
         return False
-    except OSError:
+    except (OSError, ValueError):
         return True
     return b"worktreeconfig" in text.lower()
 
@@ -200,30 +208,44 @@ def protected_workspace_paths(repo_path: str) -> list[tuple[str, str]]:
     """Return ``(host path, relative path)`` for each protected path that exists.
 
     A missing path is skipped: mounting it would create it in the user's folder.
-    Only inside ``.git`` are missing folders created first, empty.
+    Only inside ``.git`` are missing folders created first, empty. The ``.git`` of
+    each folder that holds another repository on record follows them.
+
+    A path that is a link, or is reached through one, stands for the place it
+    leads to. Outside the project a sandbox cannot write, so nothing is needed.
+    The link itself is compared after each command.
+
+    Raises:
+        SandboxStartupError: A path cannot be looked at, so nobody can tell
+            whether there is something to protect.
     """
+    from agent_forge.linked_folders import linked_git_entries
+
     root = Path(repo_path)
     _prepare_git_metadata(root)
-    found: list[tuple[str, str]] = []
-    for rel in (*PROTECTED_WORKSPACE_PATHS, *GIT_METADATA_PATHS):
-        host = root / rel
-        if host.exists() and not host.is_symlink():
-            found.append((str(host), rel))
-    return found
+    places = (follow(root, rel) for rel in (*PROTECTED_WORKSPACE_PATHS, *GIT_METADATA_PATHS))
+    found = dict.fromkeys(found.place for found in places if found.place and found.exists)
+    found.update(dict.fromkeys(linked_git_entries(repo_path)))
+    return [(str(root / rel), rel) for rel in found]
 
 
 def pinned_parents(repo_path: str, protected: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
-    """Return ``(host path, relative path)`` of each folder that holds a *protected* path.
+    """Return ``(host path, relative path)`` of each folder on the way to a *protected* path.
 
     Backends mount it, writable, at its own path, as they do with ``.git``
-    (:func:`pinned_git_marker`).
+    (:func:`pinned_git_marker`). A folder comes before those in it.
 
     Args:
         repo_path: The workspace on the host.
         protected: What :func:`protected_workspace_paths` returned.
     """
-    names = dict.fromkeys(rel.partition("/")[0] for _, rel in protected if "/" in rel)
-    folders = ((Path(repo_path) / name, name) for name in names if name != ".git")
+    names = {
+        "/".join(parts[:depth])
+        for parts in (rel.split("/") for _, rel in protected)
+        if parts[0] != ".git"
+        for depth in range(1, len(parts))
+    }
+    folders = ((Path(repo_path) / name, name) for name in sorted(names))
     return [(str(host), name) for host, name in folders if not host.is_symlink()]
 
 

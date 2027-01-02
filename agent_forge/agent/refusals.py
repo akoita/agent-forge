@@ -24,6 +24,9 @@ COUNTED_DECIDERS = frozenset({"human", "policy:deny", "policy:no_approver"})
 #: Result metadata of a subagent tool: why the subagent stopped for refusals.
 CHILD_STOP_KEY = "stopped_on_refusals"
 
+#: Result metadata of a subagent tool: how many refused actions it had.
+CHILD_COUNT_KEY = "refused_actions"
+
 #: What the model is told when one more refused action would end the run.
 LAST_CHANCE_NOTE = (
     "If one more action is refused, the run ends. Go on without it, or report that you could not."
@@ -75,11 +78,21 @@ class Refusals:
         return f" {LAST_CHANCE_NOTE}" if self.last_chance() else ""
 
     def inherit(self, result: ToolResult) -> None:
-        """End this run too when *result* comes from a subagent stopped for refusals."""
+        """Add what a subagent was refused, and end this run too when that stopped it.
+
+        Its refusals count in this run's total, so work split over several
+        subagents does not get a new limit with each of them.
+        """
         metadata = getattr(result, "metadata", None)
-        reason = metadata.get(CHILD_STOP_KEY) if isinstance(metadata, dict) else None
+        if not isinstance(metadata, dict):
+            return
+        reason = metadata.get(CHILD_STOP_KEY)
         if isinstance(reason, str) and reason:
             self._child = reason
+        count = metadata.get(CHILD_COUNT_KEY)
+        if isinstance(count, int) and count > 0:
+            self.total += count
+            self._categories.append("in a subagent")
 
     def last_chance(self) -> bool:
         """Whether the next refused step ends the run."""
@@ -97,6 +110,12 @@ class Refusals:
             return ""
         kinds = ", ".join(dict.fromkeys(self._categories[-MAX_REFUSALS_IN_A_ROW:]))
         return f"Stopped after {count} (last: {kinds}). Send a message to go on."
+
+
+def refused_count(run: object) -> int:
+    """How many actions of *run* were refused, its subagents' included."""
+    refusals = getattr(run, "refusals", None)
+    return refusals.total if isinstance(refusals, Refusals) else 0
 
 
 def refusal_stop(run: object) -> str:

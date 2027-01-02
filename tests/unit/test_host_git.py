@@ -303,14 +303,34 @@ def test_a_setting_changed_after_the_sandbox_started_is_refused(repo: Path, plan
 
 @pytest.mark.usefixtures("loose_disk")
 def test_what_host_git_writes_itself_is_not_refused(repo: Path) -> None:
-    remember_git_dir(repo)
     _git(repo, "remote", "add", "origin", "https://example.invalid/r.git")
+    remember_git_dir(repo)
     _git(repo, "config", "branch.main.remote", "origin")
     _git(repo, "config", "branch.main.merge", "refs/heads/main")
     check_git_dir(repo)
     # A comment or other spacing changes nothing git reads.
     _append(repo / ".git" / "config", "# note\n")
     check_git_dir(repo)
+
+
+@pytest.mark.usefixtures("loose_disk")
+def test_a_changed_place_to_push_to_is_refused(repo: Path) -> None:
+    _git(repo, "remote", "add", "origin", "https://example.invalid/r.git")
+    remember_git_dir(repo)
+    _git(repo, "remote", "set-url", "origin", "https://other.invalid/r.git")
+    with pytest.raises(UnsafeGitDirError, match=r"remote\.origin\.url"):
+        check_git_dir(repo)
+
+
+@pytest.mark.usefixtures("loose_disk")
+def test_a_worktree_is_held_to_the_settings_of_its_repository(repo: Path, tmp_path: Path) -> None:
+    tree = tmp_path / "tree"
+    _git(repo, "worktree", "add", "-q", str(tree))
+    remember_git_dir(repo)
+    check_git_dir(tree)
+    _append(repo / ".git" / "config", "[diff]\n\texternal = true\n")
+    with pytest.raises(UnsafeGitDirError, match=r"diff\.external"):
+        check_git_dir(tree)
 
 
 @pytest.mark.usefixtures("loose_disk")

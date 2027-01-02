@@ -441,7 +441,7 @@ def test_a_launcher_in_a_folder_a_sandbox_can_write_is_refused(
     assert forge.forge_sandbox_path() is None
     result = preflight.check_forge()
     assert not result.ok
-    assert "only inside the project" in result.detail
+    assert "only inside a project" in result.detail
     assert str(tmp_path) not in result.detail
     assert not list(tmp_path.rglob("ran"))
 
@@ -477,7 +477,7 @@ async def test_start_looks_the_launcher_up_with_the_project_on_record(
     monkeypatch.setenv(forge.BINARY_ENV, _refused(project))
     monkeypatch.setattr("platform.system", lambda: "Linux")
     sandbox = forge.ForgeSandbox()  # the project is not on record yet
-    with pytest.raises(SandboxStartupError, match="only inside the project"):
+    with pytest.raises(SandboxStartupError, match="only inside a project"):
         await sandbox.start(str(project), SandboxConfig(backend="bwrap"))
     assert not list(tmp_path.rglob("ran"))
 

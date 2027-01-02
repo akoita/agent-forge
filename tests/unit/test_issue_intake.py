@@ -27,6 +27,7 @@ from agent_forge.orchestration.super_agent import (
     TicketLedger,
     TicketState,
 )
+from agent_forge.outside_text import METADATA_KEY
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -92,6 +93,7 @@ class TestSyncIssues:
             "number": 7,
             "url": f"https://github.com/{REPO}/issues/7",
         }
+        assert tickets[0].metadata[METADATA_KEY] is True
         project_input = router.ledger.get_input(tickets[0].parent_input_id)
         assert project_input.source == "issue"
         assert project_input.metadata["labels"] == [LABEL]

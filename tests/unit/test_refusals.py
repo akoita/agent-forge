@@ -17,7 +17,13 @@ from agent_forge.agent.core import react_loop
 from agent_forge.agent.journal import RunJournal
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.persistence import save_run
-from agent_forge.agent.refusals import CHILD_STOP_KEY, LAST_CHANCE_NOTE, Refusals, refusal_stop
+from agent_forge.agent.refusals import (
+    CHILD_COUNT_KEY,
+    CHILD_STOP_KEY,
+    LAST_CHANCE_NOTE,
+    Refusals,
+    refusal_stop,
+)
 from agent_forge.agent.tool_execution import _execute_parallel_read_only_batch
 from agent_forge.error_catalog import describe_error
 from agent_forge.llm.base import LLMResponse, Message, Role, TokenUsage, ToolCall
@@ -246,6 +252,19 @@ async def test_a_refusal_outside_a_script_counts_inside_it(tmp_path: Path) -> No
     await bridge.invoke("run_shell", {"command": "rm a"}, parent_call_id="c", seq=0)
 
     assert "3 refused actions in a row" in run.refusals.stop_reason()
+
+
+def test_refusals_of_several_subagents_add_up_in_their_parent() -> None:
+    refusals = Refusals()
+    for _ in range(9):
+        refusals.inherit(ToolResult(output="", metadata={CHILD_STOP_KEY: "", CHILD_COUNT_KEY: 2}))
+    assert not refusals.stop_reason()
+    assert refusals.in_a_row == 0
+
+    refusals.inherit(ToolResult(output="", metadata={CHILD_STOP_KEY: "", CHILD_COUNT_KEY: 2}))
+
+    assert "20 refused actions in this run" in refusals.stop_reason()
+    assert "in a subagent" in refusals.stop_reason()
 
 
 @pytest.mark.parametrize(

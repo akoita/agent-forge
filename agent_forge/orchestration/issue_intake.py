@@ -27,6 +27,7 @@ from agent_forge.orchestration.super_agent import (
     TicketLedger,
     TicketState,
 )
+from agent_forge.outside_text import judging_after
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -356,22 +357,24 @@ async def sync_issues(
         if incident and not verify_command.strip():
             result.incidents_without_check.append(issue.number)
             continue
-        if incident:
-            route = await route_incident(
-                router,
-                issue,
-                issue_request_text(issue),
-                verify_command=verify_command,
-                metadata=metadata,
-            )
-        else:
-            route = await router.route_input(
-                issue_request_text(issue),
-                source="issue",
-                idempotency_key=issue.key,
-                metadata=metadata,
-                whole=True,
-            )
+        # Anyone who can open an issue wrote it: its tickets start with the mark.
+        with judging_after(True):
+            if incident:
+                route = await route_incident(
+                    router,
+                    issue,
+                    issue_request_text(issue),
+                    verify_command=verify_command,
+                    metadata=metadata,
+                )
+            else:
+                route = await router.route_input(
+                    issue_request_text(issue),
+                    source="issue",
+                    idempotency_key=issue.key,
+                    metadata=metadata,
+                    whole=True,
+                )
         for ticket in route.tickets:
             ledger.update_ticket_metadata(ticket.ticket_id, {ISSUE_METADATA_KEY: issue.link()})
         result.created.append(

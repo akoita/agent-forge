@@ -11,9 +11,15 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_forge.host_programs import find_program
+from agent_forge.host_programs import (
+    find_program,
+    harness_code_inside,
+    why_missing,
+    work_tree_top,
+)
 from agent_forge.llm.credentials import resolve_api_key
 from agent_forge.sandbox.preflight import (
     PreflightResult,
@@ -26,8 +32,6 @@ from agent_forge.sandbox.preflight import (
 from agent_forge.sandbox.toolchain import resolve_sandbox_image
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from agent_forge.config import ForgeConfig
 
 Status = Literal["ok", "missing", "optional"]
@@ -51,6 +55,7 @@ class DoctorCheck:
 def run_checks(cfg: ForgeConfig, *, studio_app: Path | None = None) -> list[DoctorCheck]:
     """Return every check, in the order a new user sets things up."""
     checks = [_check_python(), _check_git(), _check_sandbox(cfg), _check_model_key(cfg)]
+    checks.extend(_check_own_place())
     if studio_app is not None and (studio_app / "package.json").is_file():
         checks.append(_check_studio(studio_app))
     return checks
@@ -65,10 +70,25 @@ def _check_python() -> DoctorCheck:
     )
 
 
+def _check_own_place() -> list[DoctorCheck]:
+    """A line when Agent Forge is installed inside the project of the current folder."""
+    code = harness_code_inside(work_tree_top(Path.cwd()))
+    if code is None:
+        return []
+    return [
+        DoctorCheck(
+            "Installation",
+            "optional",
+            f"Agent Forge runs from inside this project ({code}), where an agent can change it",
+            "Install it outside the projects you open with it.",
+        )
+    ]
+
+
 def _check_git() -> DoctorCheck:
     git = find_program("git")
     if git is None:
-        return DoctorCheck("Git", "missing", "git is not installed", "Install Git.")
+        return DoctorCheck("Git", "missing", why_missing("git"), "Install Git.")
     return DoctorCheck("Git", "ok", git)
 
 

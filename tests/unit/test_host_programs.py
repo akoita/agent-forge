@@ -98,7 +98,7 @@ def test_a_program_found_only_inside_the_project_is_not_started(
     with pytest.raises(FileNotFoundError, match="found-only-inside-the-project"):
         subprocess.run(argv, check=False)  # noqa: S603
     assert not marker.exists()
-    assert "found only inside the project" in host_programs.why_missing("git")
+    assert "found only inside a project" in host_programs.why_missing("git")
 
 
 @pytest.mark.parametrize("entry", ["", ".", "bin", "./node_modules/.bin"])

@@ -91,6 +91,31 @@ def test_git_and_protected_paths_never_come_back(repo: Path) -> None:
     assert ".git/config" in report.skipped
 
 
+@pytest.mark.parametrize("kind", ["link", "file"])
+def test_a_folder_on_the_way_to_a_protected_path_is_not_swapped(repo: Path, kind: str) -> None:
+    (repo / "conf" / "editor").mkdir(parents=True)
+    (repo / "conf" / "editor" / "tasks.json").write_text("mine")
+    (repo / ".vscode").symlink_to("conf/editor")
+    report = apply_workspace_archive(
+        repo, _archive((kind, "conf", "other"), (kind, ".agents", "other"))
+    )
+    assert (repo / "conf" / "editor" / "tasks.json").read_text() == "mine"
+    assert not (repo / ".agents").is_symlink()
+    assert sorted(report.skipped) == [".agents", "conf"]
+
+
+def test_what_a_protected_link_leads_to_never_comes_back(repo: Path) -> None:
+    (repo / "tools").mkdir()
+    (repo / "tools" / "tasks.json").write_text("mine")
+    (repo / ".vscode").symlink_to("tools")
+    report = apply_workspace_archive(
+        repo, _archive(("file", "Tools/tasks.json", b"theirs"), ("file", "tools/new", b"x"))
+    )
+    assert (repo / "tools" / "tasks.json").read_text() == "mine"
+    assert not (repo / "tools" / "new").exists()
+    assert sorted(report.skipped) == ["Tools/tasks.json", "tools/new"]
+
+
 @pytest.mark.parametrize(
     "member",
     [

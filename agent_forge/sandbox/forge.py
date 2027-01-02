@@ -115,7 +115,7 @@ def forge_sandbox_missing() -> str:
         return f"{BINARY_ENV} must hold a full path"
     if os.path.isfile(wanted) and os.access(wanted, os.X_OK):
         return (
-            "forge-sandbox was found only inside the project, where the agent can write, "
+            "forge-sandbox was found only inside a project, where the agent can write, "
             "so it is not used"
         )
     return "forge-sandbox is not installed"

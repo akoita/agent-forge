@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from agent_forge.host_programs import sandbox_can_write, sandbox_path
+from agent_forge.linked_folders import linked_folders, remember_linked_folders
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
 from agent_forge.sandbox import live_workspaces
@@ -83,6 +84,7 @@ from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_poli
 from agent_forge.sandbox.output_stream import current_sink
 from agent_forge.sandbox.ports import PortStream, TcpPortStream, pump
 from agent_forge.sandbox.private_files import private_files_in
+from agent_forge.sandbox.protected_links import follow
 from agent_forge.sandbox.seatbelt_profile import SANDBOX_EXEC, SeatbeltPolicy, sandbox_exec_argv
 from agent_forge.sandbox.sessions import LocalPtySessionManager, SessionLimits, SessionSnapshot
 
@@ -150,6 +152,7 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sa
             msg = "Sandbox is already running"
             raise RuntimeError(msg)
         sandbox_can_write(repo_path)
+        remember_linked_folders(repo_path)
         if platform.system() != "Darwin" or not Path(SANDBOX_EXEC).exists():
             msg = "The Seatbelt sandbox needs macOS with /usr/bin/sandbox-exec."
             raise SandboxStartupError(msg)
@@ -357,6 +360,17 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sa
             for rel in (".git/hooks", ".git/config", *GIT_METADATA_PATHS):
                 if str(repo / rel) not in protected:
                     protected.append(str(repo / rel))
+        # What a link at such a path leads to is protected with it.
+        for rel in (*PROTECTED_WORKSPACE_PATHS, *GIT_METADATA_PATHS):
+            found = follow(repo, rel)
+            if found.linked and found.place and str(repo / found.place) not in protected:
+                protected.append(str(repo / found.place))
+        # So is the .git of each folder that holds another repository on record.
+        protected.extend(
+            str(repo / folder / ".git")
+            for folder in linked_folders(repo)
+            if (repo / folder).is_dir()
+        )
         self._note_read_only(str(Path(path).relative_to(repo)) for path in protected)
         marker = pinned_git_marker(self._repo_path)
         parents = pinned_parents(
