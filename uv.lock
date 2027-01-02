@@ -112,7 +112,7 @@ requires-dist = [
     { name = "tree-sitter", specifier = ">=0.25,<0.28" },
     { name = "tree-sitter", marker = "extra == 'code-intel'", specifier = ">=0.23" },
     { name = "tree-sitter-bash", specifier = "==0.25.1" },
-    { name = "tree-sitter-language-pack", marker = "extra == 'code-intel'", specifier = ">=0.7" },
+    { name = "tree-sitter-language-pack", marker = "extra == 'code-intel'", specifier = ">=0.7,<2" },
     { name = "types-docker", marker = "extra == 'dev'", specifier = ">=7.0" },
     { name = "types-pyyaml", marker = "extra == 'dev'", specifier = ">=6.0" },
     { name = "uvicorn", marker = "extra == 'mcp'", specifier = ">=0.34" },
