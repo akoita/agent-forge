@@ -1,14 +1,21 @@
 version: 2
 # Patch and minor bumps land as one weekly PR per group and auto-merge once the
 # required `build` check passes (.github/workflows/dependabot-auto-merge.yml).
-# Main requires PRs to be up to date, so a green PR waits as behind until its
-# branch is updated. Majors stay one PR each for review. Security fixes skip
-# the groups and the cooldown, so they open at once.
+# Main requires PRs to be up to date, so each ecosystem has its own night and one
+# group: two PRs opened together would leave the second one behind. If main still
+# moves before a PR merges, press "Update branch" on it, and it merges by itself.
+# (GitHub holds the checks of a branch updated with the workflow token until a
+# person approves them, so no workflow does this.)
+# Majors stay one PR each for review. Security fixes skip the groups and the
+# cooldown, so they open at once.
 updates:
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
       interval: "weekly"
+      day: "monday"
+      time: "04:00"
+      timezone: "Europe/Paris"
     cooldown:
       default-days: 7
     groups:
@@ -21,6 +28,9 @@ updates:
     directory: "/tools/forge-verify"
     schedule:
       interval: "weekly"
+      day: "tuesday"
+      time: "04:00"
+      timezone: "Europe/Paris"
     cooldown:
       default-days: 7
     groups:
@@ -33,16 +43,13 @@ updates:
     directory: "/apps/studio"
     schedule:
       interval: "weekly"
+      day: "wednesday"
+      time: "04:00"
+      timezone: "Europe/Paris"
     cooldown:
       default-days: 7
     groups:
-      studio-dev-dependencies:
-        dependency-type: "development"
-        update-types:
-          - "minor"
-          - "patch"
-      studio-production-dependencies:
-        dependency-type: "production"
+      studio-dependencies:
         update-types:
           - "minor"
           - "patch"
@@ -51,6 +58,9 @@ updates:
     directory: "/apps/desktop"
     schedule:
       interval: "weekly"
+      day: "thursday"
+      time: "04:00"
+      timezone: "Europe/Paris"
     # @types/node follows the Node major in .nvmrc (22); raise both together.
     ignore:
       - dependency-name: "@types/node"
@@ -67,6 +77,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+      day: "friday"
+      time: "04:00"
+      timezone: "Europe/Paris"
     cooldown:
       default-days: 7
     groups:

@@ -9,6 +9,7 @@ continues from them.
 
 from __future__ import annotations
 
+import re
 import uuid
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -102,15 +103,43 @@ def end_turn(dev: DevSession) -> bool:
     return True
 
 
+def close_turn(dev: DevSession, *, journals: Path | None = None) -> bool:
+    """End the turn in flight, and keep its finished steps when it was not recorded.
+
+    For a caller whose run can end without returning, because it was stopped or
+    it failed. A turn that never started a run leaves nothing.
+
+    Args:
+        dev: The session of the turn.
+        journals: The folder of run journals, when it is not the default one.
+
+    Returns:
+        Whether there was a turn in flight, so *dev* needs saving.
+    """
+    pending = dev.metadata.get(PENDING_TURN_KEY)
+    if not end_turn(dev):
+        return False
+    run_id = _pending_run_id(pending)
+    if isinstance(pending, dict) and not any(turn.run_id == run_id for turn in dev.turns):
+        run = _saved_run(dev, run_id, journals)
+        if run is not None:
+            _record_cut_turn(dev, pending, run)
+    return True
+
+
 def pending_run_id(dev: DevSession) -> str:
     """The run id of *dev*'s turn in flight, or ``""``."""
     return _pending_run_id(dev.metadata.get(PENDING_TURN_KEY))
 
 
-def recover_cut_turn(dev: DevSession) -> bool:
+def recover_cut_turn(dev: DevSession, *, journals: Path | None = None) -> bool:
     """Record the turn a killed program left in flight, with its finished steps.
 
     A turn that still runs, here or in another program, is left alone.
+
+    Args:
+        dev: The session, as it was saved.
+        journals: The folder of run journals, when it is not the default one.
 
     Returns:
         Whether *dev* changed. The caller decides when to save it.
@@ -125,8 +154,15 @@ def recover_cut_turn(dev: DevSession) -> bool:
     prompt = str(pending.get("prompt") or "")
     if not prompt or (run_id and any(turn.run_id == run_id for turn in dev.turns)):
         return True  # it was recorded just before the program ended
-    run = _saved_run(dev, run_id) or _run_without_steps(dev, prompt, run_id)
-    turn = dev.record_turn(prompt=prompt, run=run, started_at=_started_at(pending))
+    run = _saved_run(dev, run_id, journals) or _run_without_steps(dev, prompt, run_id)
+    _record_cut_turn(dev, pending, run)
+    return True
+
+
+def _record_cut_turn(dev: DevSession, pending: dict[str, Any], run: AgentRun) -> None:
+    turn = dev.record_turn(
+        prompt=str(pending.get("prompt") or ""), run=run, started_at=_started_at(pending)
+    )
     if run.state in (RunState.PENDING, RunState.RUNNING):
         turn.state = CUT_OFF_STATE
         dev.metadata["last_outcome"] = "stopped"
@@ -134,7 +170,6 @@ def recover_cut_turn(dev: DevSession) -> bool:
         from agent_forge.super_agent.turn_roles import keep_turn_role
 
         keep_turn_role(dev, str(pending["role"]))
-    return True
 
 
 def cut_turn_text(dev: DevSession) -> str:
@@ -156,20 +191,21 @@ def cut_turn_text(dev: DevSession) -> str:
 def _pending_run_id(pending: Any) -> str:
     raw = pending.get("run_id") if isinstance(pending, dict) else None
     # It names a folder, and the session file may have been edited.
-    return raw if isinstance(raw, str) and raw.replace("-", "").isalnum() else ""
+    return raw if isinstance(raw, str) and re.fullmatch(r"[\w-]+", raw) else ""
 
 
 def _run_dir(run_id: str) -> Path:
     return persistence._default_runs_dir() / run_id
 
 
-def _saved_run(dev: DevSession, run_id: str) -> AgentRun | None:
+def _saved_run(dev: DevSession, run_id: str, journals: Path | None) -> AgentRun | None:
     """The cut run with every step its journal holds, or ``None`` when it saved none."""
     if not run_id:
         return None
     try:
         run = persistence.load_run(run_id)
-        reconcile_run_from_journal(run, _run_dir(run_id) / JOURNAL_FILENAME)
+        folder = journals / run_id if journals is not None else _run_dir(run_id)
+        reconcile_run_from_journal(run, folder / JOURNAL_FILENAME)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         logger.warning("cut_turn_unreadable", run_id=run_id, error=str(exc))
         return None

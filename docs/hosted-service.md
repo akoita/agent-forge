@@ -365,7 +365,7 @@ curl -s -X POST "$API/$ID/approvals/$APPROVAL_ID" -H "$KEY" -H "Content-Type: ap
 | `409 digest_mismatch` | The digest is not the one of this action. Read the pending action again |
 | `409 approval_not_pending` | Already answered, expired or cancelled |
 
-After a restart, a turn that was running shows `interrupted`. Send the next message to go on.
+After a restart or a crash of the service, a turn that was running shows `interrupted`. Send the next message to go on: the agent sees the steps that had finished. This also holds after a cancelled turn. Files that a turn changed stay changed.
 
 ## Operations And Debugging
 

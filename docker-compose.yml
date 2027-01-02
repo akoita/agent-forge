@@ -14,9 +14,11 @@ services:
     hostname: agent-forge-service
     init: true
     restart: unless-stopped
-    user: "${AGENT_FORGE_UID:?run scripts/self-host.sh first}:${AGENT_FORGE_GID:?run scripts/self-host.sh first}"
+    # These defaults own nothing and reach nothing. They only let this file be
+    # read without .env, as docker-compose.extensions.yml needs.
+    user: "${AGENT_FORGE_UID:-65534}:${AGENT_FORGE_GID:-65534}"
     group_add:
-      - "${AGENT_FORGE_DOCKER_GID:?run scripts/self-host.sh first}"
+      - "${AGENT_FORGE_DOCKER_GID:-65534}"
     environment:
       # Only this machine can connect. To open it, see docs/self-hosting.md.
       AGENT_FORGE_SERVICE_HOST: "127.0.0.1"
@@ -45,7 +47,12 @@ services:
       # Single-tenant only: the Docker socket grants host-root equivalent
       # access. See docs/hosted-service.md ("Trust Model & Single-Tenant Boundary").
       - /var/run/docker.sock:/var/run/docker.sock
-      - "${AGENT_FORGE_DATA_DIR:?run scripts/self-host.sh first}:${AGENT_FORGE_DATA_DIR}"
+      # Without .env, Docker stops here and its error names the script to run.
+      - type: bind
+        source: "${AGENT_FORGE_DATA_DIR:-/run-this-first/scripts/self-host.sh}"
+        target: "${AGENT_FORGE_DATA_DIR:-/run-this-first/scripts/self-host.sh}"
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import os, urllib.request as r; r.urlopen('http://127.0.0.1:' + os.environ['AGENT_FORGE_SERVICE_PORT'] + '/healthz')\""]
       interval: 5s
