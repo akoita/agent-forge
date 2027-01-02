@@ -13,6 +13,19 @@ For readers who want to know what Agent Forge does today and what comes next. It
 
 The [status page](status.md) has the evidence for each capability. The [vision](vision.md) describes the outcomes, the [strategy](strategy.md) how progress is measured, and the [decision records](adr) why things are built this way.
 
+## What comes next
+
+These are plans, in order for each part. They can change, and none has a date.
+
+| Part | Next | Then |
+| --- | --- | --- |
+| **Agent-based IDE** | A clearer first visit to Studio, with guide pictures that match it ([#1026](https://github.com/akoita/agent-forge/issues/1026)). | Two people finish one task in a shared chat ([#872](https://github.com/akoita/agent-forge/issues/872)). Later, other agents inside Studio ([#241](https://github.com/akoita/agent-forge/issues/241)): the [security design](rfcs/017-outside-agents-in-the-sandbox.md) is written, and building waits for a specific agent to use. |
+| **Framework for agent systems** | Approvals that can wait, so a run pauses and resumes after a later answer ([#1036](https://github.com/akoita/agent-forge/issues/1036)). | A command that scores your own agent on a file of cases ([#1037](https://github.com/akoita/agent-forge/issues/1037)). |
+| **Infrastructure** | Self-hosting that works from start to finish on one machine. | Agents that run on a schedule, with a budget per run and a history ([#1038](https://github.com/akoita/agent-forge/issues/1038)). Then a Studio screen for deployed agent systems ([#254](https://github.com/akoita/agent-forge/issues/254)). |
+| **Software factory** | Pull requests that are quick to review ([#1039](https://github.com/akoita/agent-forge/issues/1039)), and results posted back on the issue with the state of their check ([#843](https://github.com/akoita/agent-forge/issues/843)). | One month of real use on this repository ([#844](https://github.com/akoita/agent-forge/issues/844)). |
+
+The open milestones below hold the rest of the backlog. Each Software Factory milestone has a stop rule, and the table says which ones it ended.
+
 ## Delivery milestones
 
 | Milestone | User outcome |
@@ -82,22 +95,13 @@ flowchart LR
 - Studio packages (`apps/studio/` and `apps/desktop/`) live outside `agent_forge/*` in the monorepo, use standard ACP JSON-RPC for coding sessions, and ship as a lightweight React + Monaco + `xterm.js` shell rather than a VS Code/Theia fork.
 - Measure the effect of harness, Super-Agent, and multi-agent system changes on task success, cost, latency, human interruptions, and tool failures. Use live-model runs for any claim about model outcomes, and deterministic suites for harness regressions.
 
-## Current and later work
-
-Milestones 11–17, 19–29 and 51 have landed, and Milestone 18 has delivered the system spec and control plane. Open work, in order:
-
-1. **Software Factory v2** ([RFC-015](rfcs/015-verified-software-factory.md), Milestones 37 to 46). Most parts are built, and what is left is mainly trying them on real work. Each milestone has a stop rule, and the table above says which ones it ended.
-2. The Admin Console ([#254](https://github.com/akoita/agent-forge/issues/254)) has an API to build on and no screen yet.
-3. **Software Factory decision records** ([ADR-054](adr/054-software-factory-decision-records-as-portable-skills.md), Epic [#704](https://github.com/akoita/agent-forge/issues/704)) add one record type at a time, each after a trial by hand. The work needs no model budget.
-4. **Other agents in Studio** ([#241](https://github.com/akoita/agent-forge/issues/241)) start through the bridge, so the browser and the desktop app both get them. The proposed security design is [RFC-017](rfcs/017-outside-agents-in-the-sandbox.md): the whole agent runs inside the sandbox. Building it waits until there is a specific agent to use, as the maintainer decided on 2026-12-24.
-
-### Software Factory stages
+## Software Factory stages
 
 The Software Factory prepares the decisions around a change for a named person to take, and links them to evidence. It supports the Verified property of the [vision](vision.md). The [feature page](features/software-factory.md) shows how to use it.
 
 | Stage | Outcome | Status |
 | --- | --- | --- |
-| Evaluator v0 and v1 | An offline command explains which decisions a change reopens and checks saved evidence against the candidate. | Delivered in Milestones 30 and 31, then stopped by its own rule. The gate ([#683](https://github.com/akoita/agent-forge/issues/683)) and signed evidence ([#684](https://github.com/akoita/agent-forge/issues/684)) are not planned. |
+| Evaluator v0 and v1 | An offline command explains which decisions a change reopens and checks saved evidence against the candidate. | Delivered in Milestones 30 and 31, then stopped by its own rule. The gate ([#683](https://github.com/akoita/agent-forge/issues/683)) is not planned. Signed evidence came later, in Milestone 41. |
 | Direction record | An agent drafts why the product exists, for whom and when to stop, and argues the opposite case. | Available as the `product-file` skill. |
 | Release record | The owner decides keep, adjust or roll back against signals written before the release and frozen. | Available after a trial on v0.20.0: the release note missed that the published wheel lacks the Studio UI. |
 | Obligations record | Which legal, regulatory and security duties apply, each with a dated source and one person who decides. | Available after a trial that caught a duty whose grace period had ended. |
