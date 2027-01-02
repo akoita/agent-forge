@@ -312,6 +312,76 @@
     "kind": "function",
     "signature": "(task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, provider: 'str | None' = None, model: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, **agent_options: 'Any') -> 'RunResult'"
   },
+  "scoring.Answer": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, case: 'Case', text: 'str', output: 'Any' = None, result: 'RunResult | None' = None) -> None"
+    }
+  },
+  "scoring.Case": {
+    "kind": "class",
+    "members": {
+      "digest": "(self) -> 'str'",
+      "model_post_init": "(self: 'BaseModel', context: 'Any', /) -> 'None'",
+      "repo_path": "(self) -> 'Path | None'"
+    }
+  },
+  "scoring.Check": {
+    "kind": "class",
+    "members": {
+      "label": "(self) -> 'str'"
+    }
+  },
+  "scoring.CheckResult": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, check: 'str', passed: 'bool', detail: 'str' = '') -> None"
+    }
+  },
+  "scoring.Comparison": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, improved: 'list[str]', worse: 'list[str]', same: 'list[str]', not_compared: 'list[str]', before_rate: 'float', after_rate: 'float', before_cost_usd: 'float', after_cost_usd: 'float') -> None"
+    }
+  },
+  "scoring.ScoreReport": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, target: 'str', results: 'list[Scored]', not_run: 'list[str]' = <factory>, schema: 'str' = 'agent-score-v1') -> None",
+      "cost_usd": "(self) -> 'float'",
+      "pass_rate": "(self) -> 'float'",
+      "passed": "(self) -> 'int'",
+      "seconds": "(self) -> 'float'",
+      "to_json": "(self) -> 'dict[str, Any]'",
+      "total": "(self) -> 'int'"
+    }
+  },
+  "scoring.Scored": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, case: 'str', digest: 'str', passed: 'bool', reason: 'str' = '', checks: 'list[CheckResult]' = <factory>, answer: 'str' = '', cost_usd: 'float' = 0.0, tokens: 'int' = 0, seconds: 'float' = 0.0, run_id: 'str' = '') -> None"
+    }
+  },
+  "scoring.compare": {
+    "kind": "function",
+    "signature": "(before: 'ScoreReport', after: 'ScoreReport') -> 'Comparison'"
+  },
+  "scoring.load_cases": {
+    "kind": "function",
+    "signature": "(path: 'str | Path') -> 'list[Case]'"
+  },
+  "scoring.load_report": {
+    "kind": "function",
+    "signature": "(path: 'str | Path') -> 'ScoreReport'"
+  },
+  "scoring.load_target": {
+    "kind": "function",
+    "signature": "(spec: 'str') -> 'tuple[Any, Any]'"
+  },
+  "scoring.score": {
+    "kind": "function",
+    "signature": "(target: 'Any', cases: 'Sequence[Case]', *, name: 'str' = '', functions: 'Any' = None, repeat: 'int' = 1, jobs: 'int' = 1, max_cost_usd: 'float | None' = None, on_scored: 'Callable[[Scored], None] | None' = None) -> 'ScoreReport'"
+  },
   "stream.Progress": {
     "kind": "class",
     "members": {

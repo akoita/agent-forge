@@ -101,7 +101,7 @@ assert agent.run_sync("...", output_type=Answer).output.population == 2_100_000
 ```
 
 [`tests/unit/test_examples.py`](../../tests/unit/test_examples.py) runs every
-example this way in CI. More: [Python SDK testing](python-sdk.md#test-your-app-without-a-key).
+example this way in CI. To measure answers on a real model, [score your agent](score-your-agent.md).
 
 ## Go multi-agent
 

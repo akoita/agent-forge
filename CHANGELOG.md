@@ -6,6 +6,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Added
 - **Agents that call other agents ([guide](docs/features/agent-teams.md)):** `Agent.as_tool` gives one agent to another as a tool. The called agent works on a copy, its check decides whether the work passed, and its cost counts against the caller's limit. `RunResult.delegated` holds each run, with its checked patch. `examples/apps/agent_team.py` runs without a key.
+- **Score your own agent ([guide](docs/features/score-your-agent.md)):** `agent-forge score run` tries your agent on a file of cases and reports the pass rate, cost and time. `agent-forge score compare` shows what a change improved or broke. Checks are texts, typed values, your own functions or sandboxed commands, and a scripted model runs the cases in CI without a key ([#1037](https://github.com/akoita/agent-forge/issues/1037)).
 - **`RunResult.cost_usd`, and `print(result)`:** the printed result says how a run ended, why, and what it used. A run that is not verified also logs the reason.
 
 ### Fixed
