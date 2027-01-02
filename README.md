@@ -28,7 +28,7 @@ Agent Forge is a work in progress. The IDE is the part you can use today. The ot
 | Part | Stage | What works today | What I plan next |
 | --- | --- | --- | --- |
 | [Agent-based IDE](#agent-based-ide) | Alpha | Studio, in a browser or as a desktop app, and the same agent in a terminal or your own editor | A clearer first visit, and a shared chat tried by two people |
-| [Framework for agent systems](#framework-for-agent-systems) | Early | A Python SDK, and systems of several agents described in one YAML file | Approvals that can wait, and a way to score your own agent |
+| [Framework for agent systems](#framework-for-agent-systems) | Early | A Python SDK, agents that call other agents, a command that scores your own agent, and systems described in one YAML file | Approvals that can wait |
 | [Infrastructure](#infrastructure) | First steps | Sandboxes, and an HTTP service and control plane you start yourself. No public server is running | Self-hosting that works from start to finish, then agents on a schedule |
 | [Software factory](#software-factory) | Experiments | Plan an idea, hand its work to agents, keep decision records. Several ideas were tried and stopped | One flow from idea to release, pull requests that are quick to review, and results posted on the issue |
 
@@ -79,9 +79,9 @@ The [feature catalog](docs/features/README.md) lists every feature with its stat
 
 ### Framework for agent systems
 
-- A **Python SDK** for agents in your own program: your functions as tools, typed results, streaming and sessions. [Guide](docs/features/agentic-apps.md) &middot; [SDK](docs/features/python-sdk.md)
-- Systems of several agents in a `system.yaml` file, simulated by default or run with real models (experimental). [Guide](docs/system-spec.md)
-- Gemini, Claude, GPT, DeepSeek, Kimi, Mistral, OpenRouter or a local model. [Configuration](docs/configuration.md)
+- A **Python SDK** for agents in your own program: your functions as tools, typed results, streaming and sessions. [Guide](docs/features/agentic-apps.md) &middot; [First run](docs/features/python-sdk.md#first-run)
+- Several agents: agents that call other agents from Python, or a `system.yaml` file, simulated by default or run with real models (both experimental). [Agent teams](docs/features/agent-teams.md) &middot; [`system.yaml`](docs/system-spec.md)
+- Gemini, Claude, GPT, DeepSeek, Kimi, Mistral, OpenRouter or a local model, and a command that scores your agent on a file of cases. [Configuration](docs/configuration.md) &middot; [Scoring](docs/features/score-your-agent.md)
 - Agent Skills, hooks, plugins and MCP servers. [Extensions](docs/features/extensions-and-mcp.md) &middot; [Skills](docs/features/agent-skills.md) &middot; [Hooks](docs/features/lifecycle-hooks.md)
 
 ### Infrastructure

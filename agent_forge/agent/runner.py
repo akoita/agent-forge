@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, cast
 
 from agent_forge.agent.context import ContextEngine, ContextPolicy
+from agent_forge.agent.delegation import inherit_outside_text
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.prompts import build_hosted_system_prompt, build_system_prompt
 from agent_forge.config import ContextSettings
@@ -1067,6 +1068,7 @@ async def run_agent_task(
             connections_note=connection_session.note if connection_session else "",
         )
         run_holder.append(agent_run)
+        inherit_outside_text(agent_run)
 
         llm = _build_llm_instance(cfg, provider_name, api_key, provider_factory)
         await _ensure_image_support(llm, agent_config, task_images)

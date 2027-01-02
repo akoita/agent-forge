@@ -49,6 +49,18 @@ _SECTION_RE = re.compile(
 )
 
 
+def check_tool_name(name: str) -> str:
+    """Return *name* if providers accept it as a tool name.
+
+    Raises:
+        ValueError: They do not.
+    """
+    if not _NAME_RE.match(name):
+        msg = f"Invalid tool name {name!r}: use letters, digits, '_' or '-' (max 64)."
+        raise ValueError(msg)
+    return name
+
+
 def parse_docstring(doc: str | None) -> tuple[str, dict[str, str]]:
     """Split a Google-style docstring into its summary and per-argument text."""
     if not doc:
@@ -138,10 +150,7 @@ class FunctionTool(Tool):
             ValueError: The name is not a valid tool name.
         """
         self.fn = fn
-        self._name = name or fn.__name__
-        if not _NAME_RE.match(self._name):
-            msg = f"Invalid tool name {self._name!r}: use letters, digits, '_' or '-' (max 64)."
-            raise ValueError(msg)
+        self._name = check_tool_name(name or fn.__name__)
         summary, arg_docs = parse_docstring(inspect.getdoc(fn))
         self._description = (description or summary or f"Call {self._name}.").strip()
         self._read_only = read_only

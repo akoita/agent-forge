@@ -269,6 +269,13 @@ class CostTracker:
     run_id: str
     entries: list[CostEntry] = field(default_factory=list)
     pricing_overrides: dict[str, dict[str, float]] = field(default_factory=dict)
+    run: AgentRun | None = field(default=None, repr=False)
+    """The tracked run, whose delegated runs count in :meth:`total_cost`."""
+
+    def __post_init__(self) -> None:
+        """Let the run report its own cost."""
+        if self.run is not None:
+            self.run.cost_tracker = self
 
     # -- Recording ---------------------------------------------------------
 
@@ -304,9 +311,13 @@ class CostTracker:
 
     # -- Aggregation -------------------------------------------------------
 
-    def total_cost(self) -> float:
+    def own_cost(self) -> float:
         """Sum of estimated costs across all recorded calls."""
         return sum(e.estimated_cost_usd for e in self.entries)
+
+    def total_cost(self) -> float:
+        """:meth:`own_cost` plus what the run's delegated runs cost."""
+        return self.own_cost() + (self.run.delegated_cost_usd if self.run is not None else 0.0)
 
     def summary(self) -> dict[str, Any]:
         """Return an aggregated summary dict."""

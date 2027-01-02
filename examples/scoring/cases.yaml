@@ -1,0 +1,19 @@
+# Run: agent-forge score run examples/scoring/triage.py:triage examples/scoring/cases.yaml
+cases:
+  - id: charged-twice
+    input: "You took the March payment twice! I need that money for my rent."
+    checks:
+      - output: {area: billing, urgent: true}
+      - function: short_summary
+
+  - id: cannot-sign-in
+    input: "Since yesterday's update the sign-in page says 'unknown error' and I can't work."
+    checks:
+      - output: {area: login, urgent: true}
+      - function: short_summary
+
+  - id: french-question
+    input: "Bonjour, quels sont vos horaires d'ouverture le samedi ?"
+    checks:
+      - output: {area: other, urgent: false}
+      - function: short_summary

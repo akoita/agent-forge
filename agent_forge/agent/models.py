@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from agent_forge.agent.contracts import ContractEvaluation
     from agent_forge.agent.verification import VerificationResult
     from agent_forge.llm.base import ImageContent, Message, TokenUsage
+    from agent_forge.observability.cost import CostTracker
     from agent_forge.tools.base import ToolResult
 
 
@@ -138,6 +139,19 @@ class AgentRun:
     refusals: Refusals = field(default_factory=Refusals, init=False)
     #: The run holds text from outside the project; not a constructor argument.
     outside_text: bool = field(default=False, init=False)
+    #: What this run's model calls cost; set by the model loop.
+    cost_tracker: CostTracker | None = field(default=None, init=False, repr=False)
+    #: Runs of other agents started by this run's tools, as ``(tool name, RunResult)``.
+    #: ``total_tokens`` includes their tokens.
+    delegated: list[tuple[str, Any]] = field(default_factory=list, init=False, repr=False)
+    delegated_tokens: TokenUsage = field(default_factory=lambda: _zero_usage(), init=False)
+    delegated_cost_usd: float = field(default=0.0, init=False)
+
+    @property
+    def cost_usd(self) -> float:
+        """Estimated cost so far, with the runs this one delegated."""
+        own = self.cost_tracker.own_cost() if self.cost_tracker is not None else 0.0
+        return own + self.delegated_cost_usd
 
 
 def _zero_usage() -> TokenUsage:

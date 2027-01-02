@@ -18,26 +18,43 @@ flowchart LR
     Agent --> Result["RunResult\n(state, verified, patch)"]
 ```
 
-## Where it runs
+## First run
 
-Any Python 3.11+ program with Agent Forge installed. It is not on PyPI yet: install it from a checkout with `pip install -e .`, or with `pip install git+https://github.com/akoita/agent-forge`. Runs use the configured sandbox backend (native or Docker) unless you pass your own.
+You need Python 3.11+, Git, a [sandbox](../getting-started.md#set-up-a-sandbox) and one model key. A free [Gemini key](https://aistudio.google.com/apikey) works. Agent Forge is not on PyPI yet.
 
-## How to use it
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install git+https://github.com/akoita/agent-forge
+export GEMINI_API_KEY="your-key"   # or ANTHROPIC_API_KEY, OPENAI_API_KEY…
+agent-forge doctor                 # names anything still missing
+```
+
+Save this as `fix.py`, with the path of a Git repository that has a failing test and the command that runs its tests:
 
 ```python
 from agent_forge import Agent
 
-agent = Agent(provider="anthropic", model="claude-haiku-5-5", max_cost_usd=0.10)
+agent = Agent()
 result = agent.run_sync(
     "Make the failing test pass.",
     repo="path/to/repo",
     verify_command="pytest -q",
 )
-print(result.state, result.verified)   # completed True
-print(result.patch)                    # the verified change as a Git patch
+print(result.verified)
 ```
 
-The key comes from the provider's environment variable (`ANTHROPIC_API_KEY` here) or `agent-forge auth`. Use `await agent.run(...)` inside an event loop, or the one-off `agent_forge.run(task, repo=..., verify_command=...)`.
+`python fix.py` prints `True` when your command passed on a clean copy with the agent's change. Nothing else is printed while it works, and a free model can take several minutes; set `AGENT_FORGE_LOGGING_LEVEL=INFO` to follow the steps. On `False`, a warning says why.
+
+## How to use it
+
+```python
+agent = Agent(provider="anthropic", model="claude-haiku-5-5", max_cost_usd=0.10)
+result = agent.run_sync("Make the failing test pass.", repo="path/to/repo", verify_command="pytest -q")
+print(result)         # how it ended, why, and what it cost
+print(result.patch)   # the verified change as a Git patch, for you to apply
+```
+
+Without `provider`, `Agent()` uses the first provider whose key is set, Gemini first. A key comes from the provider's environment variable or `agent-forge auth`. Runs use the configured sandbox (native or Docker) unless you pass your own. Use `await agent.run(...)` inside an event loop, or the one-off `agent_forge.run(task, repo=..., verify_command=...)`.
 
 Settings start from `load_config()`: your user config, the project's `agent-forge.toml` and `AGENT_FORGE_*` variables. Pass `config=ForgeConfig(...)` to start from code instead.
 
@@ -57,7 +74,8 @@ For app features (your own functions as tools, and more), see [SDK building bloc
 | `verified`, `patch` | The verify command passed on a clean checkout, and the change it checked |
 | `artifacts` | Declared output files and their bytes, for runs with `outputs` |
 | `message`, `error` | The model's last reply, and why the run stopped if it did not complete |
-| `iterations`, `total_tokens` | Usage |
+| `iterations`, `total_tokens`, `cost_usd` | Usage, with the agents this run called |
+| `delegated` | The runs of [other agents](agent-teams.md) this one called |
 | `run` | The full `AgentRun` |
 
 ### The three seams
@@ -115,7 +133,8 @@ pytest tests/unit/test_public_api.py -v
 
 ## Limits
 
-- The first `Agent` configures logging to stderr at `[logging] level` (INFO by default), unless your program configured it first. Set `AGENT_FORGE_LOGGING_LEVEL=WARNING` to quiet it.
+- Only warnings and errors are logged, to stderr. Set `AGENT_FORGE_LOGGING_LEVEL` to change that.
+- A missing key or sandbox raises before the run starts. Once it runs, a failure is in `result.state` and `result.error`.
 - `FileSessionStore` moves journals; run summaries still go to `~/.agent-forge/runs`.
 - Sessions from the SDK (`Agent.session`) have no verify step per turn; see [Streaming and sessions](sdk-streaming-and-sessions.md).
 

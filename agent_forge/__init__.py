@@ -16,6 +16,7 @@ _PUBLIC: dict[str, str] = {
     # High-level API
     "Agent": "agent_forge.sdk",
     "RunResult": "agent_forge.sdk",
+    "DelegatedResult": "agent_forge.sdk",
     "run": "agent_forge.sdk",
     "load_config": "agent_forge.config",
     "ForgeConfig": "agent_forge.config",
@@ -64,6 +65,7 @@ __all__ = [
     "AgentRun",
     "ApprovalGate",
     "ApprovalRequest",
+    "DelegatedResult",
     "EventBus",
     "EventType",
     "ExecResult",
@@ -120,7 +122,14 @@ if TYPE_CHECKING:
     from agent_forge.orchestration.events import EventBus, EventType
     from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
     from agent_forge.sandbox.factory import create_sandbox
-    from agent_forge.sdk import Agent, FileSessionStore, RunResult, SessionStore, run
+    from agent_forge.sdk import (
+        Agent,
+        DelegatedResult,
+        FileSessionStore,
+        RunResult,
+        SessionStore,
+        run,
+    )
     from agent_forge.sdk_session import Session
     from agent_forge.tools import create_default_registry
     from agent_forge.tools.base import Tool, ToolRegistry, ToolResult

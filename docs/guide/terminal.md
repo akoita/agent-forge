@@ -137,6 +137,16 @@ agent-forge verify-evidence out/run.json.intoto.jsonl --key ~/.agent-forge/evide
 
 It prints `VERIFIED` when the signature and the patch match. To add your signed approval and link the report with its spec, see [evidence chain](../features/evidence-chain.md). To sign every run, or to check in CI without Python, see [signed run evidence](../features/signed-evidence.md).
 
+## Score an agent you built
+
+If you [built an agent in Python](../features/agentic-apps.md), count how many of your cases it gets right:
+
+```bash
+agent-forge score run path/to/app.py:agent cases.yaml --report before.json
+```
+
+Expected result: a `pass` or `FAIL` line for each case, then the pass rate, the cost and the time. After a change, write a second report and run `agent-forge score compare before.json after.json`. [How to write cases](../features/score-your-agent.md).
+
 ## Take work from GitHub issues
 
 Label an issue `agent-forge` on GitHub, then bring every labelled issue in as Super-Agent work:
