@@ -89,11 +89,6 @@ def normalize_note(category: str, text: str) -> tuple[str, str]:
     return _normalize_category(category), _normalize_text(text)
 
 
-def note_id(category: str, text: str) -> str:
-    """The id a normalized note has in the memory file."""
-    return _compute_entry_id(category, text)
-
-
 def _resolve_memory_path(repo_path: Path, relative_path: str) -> Path:
     cleaned = relative_path.strip()
     if not cleaned:
@@ -209,13 +204,6 @@ class RepoMemoryStore:
         existing.append(entry)
         self._write_entries(existing)
         return entry, True
-
-    def replace(self, entry_id: str, text: str, *, category: str = "general") -> MemoryEntry:
-        """Save *text* and drop the entry *entry_id*, when it is still there."""
-        entry, _ = self.add(text, category=category)
-        if entry.id != entry_id:
-            self.remove(entry_id)
-        return entry
 
     def remove(self, entry_id: str) -> bool:
         """Delete an entry by exact ID or unambiguous ID prefix."""

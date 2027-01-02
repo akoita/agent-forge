@@ -36,8 +36,12 @@ def suggestion_lines(items: list[NoteSuggestion], command: str = "/memory") -> l
     return lines
 
 
-def _answer(suggestions: NoteSuggestions, verb: str, target: str) -> tuple[str, dict[str, Any]]:
-    ids = [item.id for item in suggestions.waiting()] if target == "all" else [target]
+def _answer(
+    suggestions: NoteSuggestions, verb: str, target: str, shown: set[str]
+) -> tuple[str, dict[str, Any]]:
+    # Another chat can suggest notes meanwhile: "all" is what this one showed.
+    waiting = [item.id for item in suggestions.waiting() if item.id in shown]
+    ids = waiting if target == "all" else [target]
     lines = []
     for item_id in ids:
         try:
@@ -48,11 +52,14 @@ def _answer(suggestions: NoteSuggestions, verb: str, target: str) -> tuple[str, 
                 lines.append(f"Dismissed {suggestions.dismiss(item_id).id}.")
         except NoteSuggestionError as exc:
             lines.append(str(exc))
-    return "\n".join(lines) or "No suggested notes wait.", {}
+    return "\n".join(lines) or "No notes to answer here. /memory shows the ones that wait.", {}
 
 
-def memory_command(repo_path: str, args: list[str]) -> tuple[str, dict[str, Any]]:
-    """Run ``/memory`` with *args*; returns the text to show and its data."""
+def memory_command(repo_path: str, args: list[str], shown: set[str]) -> tuple[str, dict[str, Any]]:
+    """Run ``/memory`` with *args*; returns the text to show and its data.
+
+    *shown* holds the ids of the suggested notes this chat showed, and is updated.
+    """
     store = RepoMemoryStore(repo_path)
     suggestions = NoteSuggestions(repo_path)
     sub = args[0].lower() if args else "list"
@@ -61,7 +68,9 @@ def memory_command(repo_path: str, args: list[str]) -> tuple[str, dict[str, Any]
         lines = [f"Repository memory ({store.relative_path}):"] if entries else []
         lines += [f"  * [{e.id}] [{e.category}] {visible_text(e.text)}" for e in entries]
         lines = lines or [f"No repository memory entries in {store.relative_path}."]
-        lines += suggestion_lines(suggestions.waiting())
+        waiting = suggestions.waiting()
+        shown.update(item.id for item in waiting)
+        lines += suggestion_lines(waiting)
         return "\n".join(lines), {
             "entries": [{"id": e.id, "category": e.category, "text": e.text} for e in entries]
         }
@@ -71,7 +80,7 @@ def memory_command(repo_path: str, args: list[str]) -> tuple[str, dict[str, Any]
             return "Usage: /memory add <learning>", {}
         entry, added = store.add(text)
         verb = "Saved" if added else "Already recorded"
-        return f"{verb} [{entry.id}] [{entry.category}] {entry.text}", {
+        return f"{verb} [{entry.id}] [{entry.category}] {visible_text(entry.text)}", {
             "id": entry.id,
             "added": added,
         }
@@ -83,5 +92,5 @@ def memory_command(repo_path: str, args: list[str]) -> tuple[str, dict[str, Any]
         count = store.clear()
         return f"Cleared {count} repository memory entries.", {"cleared": count}
     if sub in ("keep", "dismiss") and len(args) == 2:
-        return _answer(suggestions, sub, args[1])
+        return _answer(suggestions, sub, args[1], shown)
     return _USAGE, {}

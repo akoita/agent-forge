@@ -598,7 +598,7 @@ class TestACPWebSocketLifecycleAndPTY:
         assert client.post(path, json=body).status_code == 403
         kept = client.post(path, json=body, headers=csrf).json()
         assert kept["suggestions"] == []
-        assert kept["entries"][0]["id"] == item.id
+        assert kept["kept"] == {item.id: kept["entries"][0]["id"]}
         assert client.post(path, json=body, headers=csrf).status_code == 404
 
     def test_workspace_memory_endpoints_require_auth_and_csrf(self, tmp_path: Path) -> None:

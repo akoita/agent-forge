@@ -8,17 +8,19 @@ import { visibleText } from "../utils/visibleText";
 export interface NoteMemory {
   entries: MemoryEntry[];
   suggestions: NoteSuggestion[];
+  /** Ids of kept suggestions, each with the id of its note. */
+  kept: Record<string, string>;
   loading: boolean;
   load: () => Promise<void>;
   answer: (suggestionId: string, keep: boolean) => Promise<void>;
 }
 
-/** The id of the note a finished `suggest_note` call suggested, or "". */
+/** The id of the suggestion a finished `suggest_note` call suggested, or "". */
 export function noteIdOf(entry: ToolCallEntry): string {
   if (entry.title !== "suggest_note") return "";
   for (const block of entry.content) {
     if (block.type !== "content" || block.content.type !== "text") continue;
-    const match = /Suggested note (mem-[0-9a-f]{8})/.exec(block.content.text);
+    const match = /Suggested note (sug-[0-9a-f]{16})/.exec(block.content.text);
     if (match) return match[1];
   }
   return "";
@@ -75,7 +77,7 @@ export function NoteAnswer({
 /** A note the agent suggested, where it did in the chat. The agent never waits for the answer. */
 export function NoteCard({ id, memory }: { id: string; memory: NoteMemory }) {
   const waiting = memory.suggestions.find((note) => note.id === id);
-  const saved = memory.entries.find((entry) => entry.id === id);
+  const saved = memory.entries.find((entry) => entry.id === memory.kept[id]);
   const known = Boolean(waiting || saved);
   const [asked, setAsked] = useState(false);
   const { load } = memory;

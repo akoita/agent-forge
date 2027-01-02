@@ -167,7 +167,7 @@ export interface MemoryEntry {
 
 /** A note an agent suggested, waiting for the user's answer. */
 export interface NoteSuggestion {
-  /** The id the note gets when it is kept. */
+  /** Its own id, not the one the note gets when it is kept. */
   id: string;
   category: string;
   text: string;
@@ -315,6 +315,8 @@ export interface MemoryResponse {
   entries: MemoryEntry[];
   /** Notes agents suggested that wait for an answer. */
   suggestions?: NoteSuggestion[];
+  /** Ids of kept suggestions, each with the id of its note. */
+  kept?: Record<string, string>;
   raw: string;
   added?: boolean;
   cleared?: number;

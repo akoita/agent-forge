@@ -195,6 +195,8 @@ class ChatSessionRuntime:
     ) -> None:
         self.cfg = cfg.model_copy(deep=True)
         self.max_session_cost_usd = max_session_cost_usd
+        #: Ids of the suggested notes this chat showed; "keep all" covers no others.
+        self.shown_notes: set[str] = set()
         self.session = session
         self.session_store = session_store
         self.approval_mode = approval_mode
@@ -1075,7 +1077,7 @@ class ChatSessionRuntime:
             self.context_engine.refresh_repo_memory()
 
     async def _handle_memory_command(self, args: list[str]) -> SlashCommandResult:
-        output, payload = memory_command(self.session.repo_path, args)
+        output, payload = memory_command(self.session.repo_path, args, self.shown_notes)
         self._refresh_runtime_repo_memory()
         return SlashCommandResult(handled=True, output=output, payload=payload)
 
@@ -1312,6 +1314,7 @@ async def _run_repl_turn(
     _show_protected_files(result_run, coordinator)
     new_notes = [item for item in suggestions.waiting() if item.id not in suggested_before]
     if new_notes:
+        runtime.shown_notes.update(item.id for item in new_notes)
         coordinator.emit_output("\n".join(suggestion_lines(new_notes)))
     plan = load_plan(runtime.session)
     if plan_mode or plan != plan_before:

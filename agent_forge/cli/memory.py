@@ -38,6 +38,7 @@ def memory_list(
 ) -> None:
     """List persisted learnings stored in repository memory."""
     from agent_forge.agent.memory import RepoMemoryStore
+    from agent_forge.visible_text import visible_text
 
     store = RepoMemoryStore(repo)
     entries = store.search(query) if query.strip() else store.load_entries()
@@ -65,7 +66,8 @@ def memory_list(
         return
     for entry in entries:
         console.print(
-            f"[{entry.id}] ({entry.created_at or 'undated'}) [{entry.category}] {entry.text}"
+            f"[{entry.id}] ({entry.created_at or 'undated'}) [{entry.category}] "
+            f"{visible_text(entry.text)}"
         )
 
 

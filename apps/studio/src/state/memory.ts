@@ -8,6 +8,7 @@ const DEFAULT_MEMORY_PATH = ".agent-forge/memory.md";
 export function useMemoryStore(client: WorkspaceTransport, notices: Notices, reloadWorkspace: () => Promise<void>) {
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
   const [suggestions, setSuggestions] = useState<NoteSuggestion[]>([]);
+  const [kept, setKept] = useState<Record<string, string>>({});
   const [path, setPath] = useState(DEFAULT_MEMORY_PATH);
   const [loading, setLoading] = useState(false);
   const { reportError } = notices;
@@ -25,6 +26,7 @@ export function useMemoryStore(client: WorkspaceTransport, notices: Notices, rel
         if (!reload) setPath(resp.path || DEFAULT_MEMORY_PATH);
         setEntries(resp.entries);
         setSuggestions(resp.suggestions ?? []);
+        setKept(resp.kept ?? {});
         if (reload) await reloadWorkspace();
       } catch (err) {
         reportError(err, fallback);
@@ -66,9 +68,10 @@ export function useMemoryStore(client: WorkspaceTransport, notices: Notices, rel
   const reset = useCallback(() => {
     setEntries([]);
     setSuggestions([]);
+    setKept({});
   }, []);
 
-  return { entries, suggestions, path, loading, load, add, remove, clear, answer, reset };
+  return { entries, suggestions, kept, path, loading, load, add, remove, clear, answer, reset };
 }
 
 export type MemoryStore = ReturnType<typeof useMemoryStore>;

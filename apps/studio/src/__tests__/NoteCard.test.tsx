@@ -5,8 +5,9 @@ import { MemoryPanel } from "../components/MemoryPanel";
 import { NoteCard, noteIdOf, type NoteMemory } from "../components/NoteCard";
 import type { ToolCallEntry } from "../components/ToolCallCard";
 import type { NoteSuggestion } from "../types/workspace";
+import { visibleText } from "../utils/visibleText";
 
-const ID = "mem-0a1b2c3d";
+const ID = "sug-0a1b2c3d4e5f6071";
 const NOTE: NoteSuggestion = {
   id: ID,
   category: "testing",
@@ -20,6 +21,7 @@ function memory(patch: Partial<NoteMemory> = {}): NoteMemory {
   return {
     entries: [],
     suggestions: [NOTE],
+    kept: {},
     loading: false,
     load: vi.fn(async () => {}),
     answer: vi.fn(async () => {}),
@@ -69,9 +71,18 @@ describe("NoteCard", () => {
     await act(async () => {});
     expect(store.load).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/not in memory/)).toBeInTheDocument();
-    const saved = { id: ID, category: "testing", text: NOTE.text, created_at: "" };
-    rerender(<NoteCard id={ID} memory={{ ...store, entries: [saved] }} />);
+    const saved = { id: "mem-0a1b2c3d", category: "testing", text: NOTE.text, created_at: "" };
+    rerender(<NoteCard id={ID} memory={{ ...store, entries: [saved], kept: { [ID]: saved.id } }} />);
     expect(screen.getByText(`Saved to memory: ${NOTE.text}`)).toBeInTheDocument();
+  });
+});
+
+describe("visibleText", () => {
+  it("shows characters a screen leaves out", () => {
+    for (const code of [0x200b, 0x202e, 0xfe0f, 0xe0100, 0x034f, 0x115f, 0x17b4, 0x180b, 0x3164, 0xffa0]) {
+      expect(visibleText(`a${String.fromCodePoint(code)}b`)).toBe(`a\\u${code.toString(16).padStart(4, "0")}b`);
+    }
+    expect(visibleText("é 日本\n")).toBe("é 日本\n");
   });
 });
 

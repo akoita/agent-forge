@@ -54,8 +54,14 @@ def _serialize_memory_snapshot(store: RepoMemoryStore) -> dict[str, Any]:
         for item in store.load_entries()
     ]
     raw = store.raw_text()
-    waiting = [asdict(item) for item in NoteSuggestions(store.repo_root).waiting()]
-    return {"path": store.relative_path, "entries": entries, "raw": raw, "suggestions": waiting}
+    suggestions = NoteSuggestions(store.repo_root)
+    return {
+        "path": store.relative_path,
+        "entries": entries,
+        "raw": raw,
+        "suggestions": [asdict(item) for item in suggestions.waiting()],
+        "kept": suggestions.kept(),
+    }
 
 
 def register_memory_routes(

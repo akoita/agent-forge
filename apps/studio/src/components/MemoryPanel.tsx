@@ -1,6 +1,7 @@
 import { FileText, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import type { MemoryEntry, NoteSuggestion } from "../types/workspace";
+import { visibleText } from "../utils/visibleText";
 import { NoteAnswer } from "./NoteCard";
 
 interface MemoryPanelProps {
@@ -239,7 +240,7 @@ export function MemoryPanel({
                   <X size={14} aria-hidden="true" />
                 </button>
               </div>
-              <div className="memory-card-text">{entry.text}</div>
+              <div className="memory-card-text">{visibleText(entry.text)}</div>
             </li>
           ))
         )}
