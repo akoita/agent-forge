@@ -41,6 +41,9 @@ def _repo(folder: Path, files: dict[str, str], *, commit: bool = True) -> Path:
     _write(folder, files)
     _git(folder, "init", "-q")
     if commit:
+        # Recent Git tidies up in the background after a commit, which would
+        # change the folder while a test compares it.
+        _git(folder, "config", "maintenance.auto", "false")
         _git(folder, "add", "-A")
         _git(folder, "commit", "-qm", "x")
     return folder
