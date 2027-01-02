@@ -27,10 +27,10 @@ Agent Forge is a work in progress. The IDE is the part you can use today. The ot
 
 | Part | Stage | What works today | What I plan next |
 | --- | --- | --- | --- |
-| [Agent-based IDE](#agent-based-ide) | Alpha | Studio, in a browser or as a desktop app, and the same agent in a terminal or your own editor | A clearer first visit, and a shared chat tried by two people |
-| [Framework for agent systems](#framework-for-agent-systems) | Early | A Python SDK, agents that call other agents, a command that scores your own agent, and systems described in one YAML file | Approvals that can wait |
+| [Agent-based IDE](#agent-based-ide) | Alpha | Studio, in a browser or as a desktop app, and the same agent in a terminal or your own editor | A shared chat tried by two people |
+| [Framework for agent systems](#framework-for-agent-systems) | Early | A Python SDK, agents that call other agents, approvals that can wait, a command that scores your own agent, and systems described in one YAML file | Not chosen yet |
 | [Infrastructure](#infrastructure) | First steps | Sandboxes, and an HTTP service and control plane you start yourself. No public server is running | Self-hosting that works from start to finish, then agents on a schedule |
-| [Software factory](#software-factory) | Experiments | Plan an idea, hand its work to agents, keep decision records. Several ideas were tried and stopped | One flow from idea to release, pull requests that are quick to review, and results posted on the issue |
+| [Software factory](#software-factory) | Experiments | Plan an idea, hand its work to agents, keep decision records. Several ideas were tried and stopped | One flow from idea to release, then one month of real use on this repository |
 
 All four share one agent core. You give it a task and a command that checks the result, and a run passes only when that command passes. The [roadmap](docs/roadmap.md) has the plans in more detail, and the [status page](docs/status.md) says what was measured with real models and what is only tested.
 

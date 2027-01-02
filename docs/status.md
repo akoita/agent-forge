@@ -39,6 +39,7 @@ flowchart LR
 | Lifecycle hooks | measured live, single check | 2026-12-09 | [Live check](eval/lifecycle-hooks-2026-12.md) |
 | Python SDK (`from agent_forge import Agent`) | measured live, single check | 2026-12-09 | [Live check](eval/python-sdk-2026-12.md); the API snapshot test runs in CI |
 | Agents that call other agents (`Agent.as_tool`) | tested deterministically; experimental | 2027-01-02 | [Guide](features/agent-teams.md). `pytest tests/unit/test_agent_teams.py` |
+| Approvals that can wait (`wait_for_approval`) | tested deterministically | 2027-01-02 | [Guide](features/waiting-approvals.md). `pytest tests/unit/test_waiting_approvals.py` |
 | Scoring your own agent (`agent-forge score`) | tested deterministically | 2027-01-02 | [Guide](features/score-your-agent.md). `pytest tests/unit/test_scoring.py` |
 | OpenTelemetry GenAI spans | measured live, single check | 2026-12-09 | [Live check](eval/opentelemetry-2026-12.md) with a stock collector |
 | MCP client (`2026-07-28` and older servers) | measured live, single check | 2026-12-09 | [Live check](eval/mcp-2026-07-28-2026-12.md) |
