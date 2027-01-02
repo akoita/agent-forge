@@ -38,6 +38,7 @@ def memory_list(
 ) -> None:
     """List persisted learnings stored in repository memory."""
     from agent_forge.agent.memory import RepoMemoryStore
+    from agent_forge.visible_text import visible_text
 
     store = RepoMemoryStore(repo)
     entries = store.search(query) if query.strip() else store.load_entries()
@@ -64,8 +65,9 @@ def memory_list(
         console.print(f"[dim]No memory entries found in {store.relative_path}.[/dim]")
         return
     for entry in entries:
-        console.print(
-            f"[{entry.id}] ({entry.created_at or 'undated'}) [{entry.category}] {entry.text}"
+        click.echo(
+            f"[{entry.id}] ({entry.created_at or 'undated'}) [{entry.category}] "
+            f"{visible_text(entry.text)}"
         )
 
 
@@ -87,6 +89,7 @@ def memory_list(
 def memory_add(text: str, repo: str, category: str, output_format: str) -> None:
     """Persist a concise repository learning into .agent-forge/memory.md."""
     from agent_forge.agent.memory import RepoMemoryStore
+    from agent_forge.visible_text import visible_text
 
     store = RepoMemoryStore(repo)
     try:
@@ -109,7 +112,7 @@ def memory_add(text: str, repo: str, category: str, output_format: str) -> None:
         )
         return
     status_word = "Saved" if added else "Already present"
-    console.print(f"[green]{status_word}[/green] [{entry.id}] [{entry.category}] {entry.text}")
+    click.echo(f"{status_word} [{entry.id}] [{entry.category}] {visible_text(entry.text)}")
 
 
 @memory_group.command("remove")
@@ -130,6 +133,47 @@ def memory_remove(entry_id: str, repo: str) -> None:
         return
     err_console.print(f"[red]Memory entry not found:[/red] {entry_id}")
     sys.exit(1)
+
+
+@memory_group.command("suggestions")
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+def memory_suggestions(repo: str) -> None:
+    """Show the notes an agent suggested that wait for your answer."""
+    from agent_forge.agent.chat_memory import suggestion_lines
+    from agent_forge.agent.note_suggestions import NoteSuggestions
+
+    lines = suggestion_lines(NoteSuggestions(repo).waiting(), "agent-forge memory")
+    click.echo("\n".join(lines) or "No suggested notes wait.")
+
+
+@memory_group.command("keep")
+@click.argument("suggestion_id")
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+def memory_keep(suggestion_id: str, repo: str) -> None:
+    """Save a suggested note in the project's memory."""
+    _answer_suggestion(suggestion_id, repo, keep=True)
+
+
+@memory_group.command("dismiss")
+@click.argument("suggestion_id")
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+def memory_dismiss(suggestion_id: str, repo: str) -> None:
+    """Drop a suggested note; agents cannot suggest it again."""
+    _answer_suggestion(suggestion_id, repo, keep=False)
+
+
+def _answer_suggestion(suggestion_id: str, repo: str, *, keep: bool) -> None:
+    from agent_forge.agent.note_suggestions import NoteSuggestionError, NoteSuggestions
+
+    suggestions = NoteSuggestions(repo)
+    try:
+        if keep:
+            click.echo(f"Saved {suggestions.keep(suggestion_id).id}.")
+        else:
+            click.echo(f"Dismissed {suggestions.dismiss(suggestion_id).id}.")
+    except NoteSuggestionError as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        sys.exit(1)
 
 
 @memory_group.command("clear")

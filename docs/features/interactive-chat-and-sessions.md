@@ -14,7 +14,7 @@ Persistent multi-turn development sessions with a warm sandbox, live token strea
 - Starts with the model you last picked, here with `/model` or in Studio. `--model`, `--provider` or `--model-profile` override it for one conversation, and `--message` runs use the config's model.
 - Explains a failed turn: what happened, what to do, and the original message. The conversation stays open.
 - Names each session from its content, as [Studio does](studio-sessions.md#session-names), so `/sessions` and `agent-forge session list` show the task. The naming request is not counted in `--max-cost`.
-- Stores durable repo learnings in `.agent-forge/memory.md` and injects them into prompts via `ContextEngine`.
+- Reads the project's notes (`.agent-forge/memory.md`) at every turn. The agent suggests new ones, and only those you keep are saved ([ADR-082](../adr/082-agents-suggest-notes-the-user-keeps.md)).
 
 ## Where it runs
 
@@ -39,6 +39,11 @@ agent-forge session compact <session-id> --keep-recent 2
 # Manage deterministic repo memory
 agent-forge memory add "Run make test-unit before pushing" --category testing --repo .
 agent-forge memory list --repo .
+
+# Answer the notes an agent suggested (in the chat: /memory keep <id>)
+agent-forge memory suggestions --repo .
+agent-forge memory keep <id> --repo .
+agent-forge memory dismiss <id> --repo .
 ```
 
 ### Plan first
@@ -125,7 +130,7 @@ pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_co
 | --- | --- | --- |
 | Interactive REPL | `agent-forge chat` | Multi-turn warm-sandbox coding session |
 | Offline session CLI | `agent-forge session list \| show \| compact \| delete` | Inspect and prune `~/.agent-forge/sessions/` |
-| Repo memory CLI | `agent-forge memory list \| add \| remove \| clear` | Manage `.agent-forge/memory.md` |
+| Repo memory CLI | `agent-forge memory list \| add \| remove \| clear \| suggestions \| keep \| dismiss` | Manage `.agent-forge/memory.md` and the notes agents suggest |
 
 ## Limits
 
@@ -140,3 +145,4 @@ pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_co
 - [Configuration: Interactive Chat & Session Management](../configuration.md#interactive-chat--session-management-agent-forge-chat--session)
 - [ADR-022: Interactive CLI Chat](../adr/022-interactive-cli-chat-and-warm-session-sandbox.md)
 - [ADR-029: Deterministic Repo Memory](../adr/029-deterministic-repo-memory.md)
+- [ADR-082: Agents suggest notes, and the user keeps them](../adr/082-agents-suggest-notes-the-user-keeps.md)

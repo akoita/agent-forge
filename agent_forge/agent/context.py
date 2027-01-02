@@ -606,6 +606,8 @@ class ContextEngine:
         self.repo_path = Path(repo_path)
         self.task = task
         self.policy = policy or ContextPolicy()
+        #: Where the project's notes are, when *repo_path* is a copy of the user's folder.
+        self.notes_folder: Path | None = None
         self.working_set = WorkingSet(max_files=self.policy.max_working_set_files)
 
         self._initial_prepared = False
@@ -681,7 +683,9 @@ class ContextEngine:
             )
             return self._repo_memory
         try:
-            store = RepoMemoryStore(self.repo_path, relative_path=self.policy.memory_path)
+            store = RepoMemoryStore(
+                self.notes_folder or self.repo_path, relative_path=self.policy.memory_path
+            )
             self._repo_memory = store.render_for_prompt(max_tokens=self.policy.max_memory_tokens)
         except (ValueError, OSError):
             self._repo_memory = RenderedMemory(

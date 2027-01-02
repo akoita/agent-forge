@@ -29,6 +29,8 @@ HELP_TEXT = """Available slash commands:
   /resume <id|latest>     Switch to another saved session in-place
   /memory [add|remove|clear]
                           Inspect or update persistent repo memory (.agent-forge/memory.md)
+  /memory keep|dismiss <id|all>
+                          Save or drop a note the agent suggested
   /model [spec]           Show or switch active model (model, provider/model, or profile)
   /skills                 List the Agent Skills found for this repository
   /<skill> [request]      Load a skill's instructions and run [request] with them

@@ -1,16 +1,21 @@
 import { FileText, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
-import type { MemoryEntry } from "../types/workspace";
+import type { MemoryEntry, NoteSuggestion } from "../types/workspace";
+import { visibleText } from "../utils/visibleText";
+import { NoteAnswer } from "./NoteCard";
 
 interface MemoryPanelProps {
   open: boolean;
   connected: boolean;
   memoryPath: string;
   entries: MemoryEntry[];
+  /** Notes agents suggested that wait for an answer. */
+  suggestions?: NoteSuggestion[];
   loading: boolean;
   onAdd: (text: string, category: string) => Promise<void> | void;
   onRemove: (entryId: string) => Promise<void> | void;
   onClear: () => Promise<void> | void;
+  onAnswer?: (suggestionId: string, keep: boolean) => Promise<void> | void;
   onRefresh: () => Promise<void> | void;
   onOpenRawFile: (path: string) => void;
   onClose: () => void;
@@ -24,10 +29,12 @@ export function MemoryPanel({
   connected,
   memoryPath,
   entries,
+  suggestions = [],
   loading,
   onAdd,
   onRemove,
   onClear,
+  onAnswer,
   onRefresh,
   onOpenRawFile,
   onClose,
@@ -138,7 +145,7 @@ export function MemoryPanel({
       ) : null}
 
       {entries.length > 0 ? (
-        <p className="memory-intro">Notes the agent reads at the start of every session in this folder.</p>
+        <p className="memory-intro">Every agent in this project follows these notes, in new chats and open ones.</p>
       ) : null}
 
       <form className="memory-add-form" onSubmit={(ev) => void handleSubmit(ev)}>
@@ -183,6 +190,17 @@ export function MemoryPanel({
         </div>
       </form>
 
+      {suggestions.length > 0 ? (
+        <section className="note-suggestions" aria-label="Suggested notes">
+          <h3 className="memory-category">Suggested by the agent</h3>
+          {suggestions.map((note) => (
+            <div key={note.id} className="note-card">
+              <NoteAnswer note={note} busy={!canEdit} onAnswer={(keep) => void onAnswer?.(note.id, keep)} />
+            </div>
+          ))}
+        </section>
+      ) : null}
+
       {entries.length > 0 ? (
         <div className="session-search">
           <Search size={14} aria-hidden="true" className="session-search-icon" />
@@ -201,8 +219,8 @@ export function MemoryPanel({
       <ul className="memory-list">
         {entries.length === 0 ? (
           <li className="empty-hint">
-            No notes yet. Add one above, such as a test command or a convention, and the agent reads it at the start
-            of every session. Notes are saved in {memoryPath || DEFAULT_PATH}.
+            No notes yet. Add one above, or tell the agent in the chat to remember something. Every agent in this
+            project follows the notes. They are saved in {memoryPath || DEFAULT_PATH}.
           </li>
         ) : filtered.length === 0 ? (
           <li className="empty-hint">No learning matches “{query.trim()}”.</li>
@@ -222,7 +240,7 @@ export function MemoryPanel({
                   <X size={14} aria-hidden="true" />
                 </button>
               </div>
-              <div className="memory-card-text">{entry.text}</div>
+              <div className="memory-card-text">{visibleText(entry.text)}</div>
             </li>
           ))
         )}

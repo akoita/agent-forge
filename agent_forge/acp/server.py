@@ -39,6 +39,7 @@ from agent_forge.acp.protocol import (
     map_run_state_to_stop_reason,
     map_stream_event_to_acp_updates,
 )
+from agent_forge.acp.scratch import is_conversation_folder
 from agent_forge.acp.server_approvals import SharedApprovalsMixin
 from agent_forge.acp.server_conversations import (
     ARCHIVE_METHOD,
@@ -468,6 +469,7 @@ class ACPServer(
             renew_prompt=switched,
             instructions=AGENT_SHARED_CHAT_NOTE if switched else None,
             connections=self._connection_options(session),
+            notes_folder=self._notes_folder(session, cfg),
         )
 
     def _with_plan_tool(
@@ -536,6 +538,14 @@ class ACPServer(
             images=list(session.turn_images),
             connections=self._connection_options(session),
         )
+
+    @staticmethod
+    def _notes_folder(session: ACPSession, cfg: ForgeConfig) -> str | None:
+        """The project whose notes the session uses; a chat without a project has none."""
+        from agent_forge.tools.suggest_note import notes_enabled
+
+        scratch = is_conversation_folder(session.cwd)
+        return session.cwd if notes_enabled(cfg) and not scratch else None
 
     @staticmethod
     def _connection_options(session: ACPSession) -> ConnectionOptions | None:

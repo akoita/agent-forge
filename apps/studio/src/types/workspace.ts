@@ -165,6 +165,19 @@ export interface MemoryEntry {
   created_at: string;
 }
 
+/** A note an agent suggested, waiting for the user's answer. */
+export interface NoteSuggestion {
+  /** Its own id, not the one the note gets when it is kept. */
+  id: string;
+  category: string;
+  text: string;
+  /** Id and text of the note this one replaces, or "". */
+  replaces: string;
+  replaces_text: string;
+  /** The chat had read text from outside the project. */
+  outside_text: boolean;
+}
+
 /** One skill a run in this folder can load (`GET /workspace/extensions`). */
 export interface ExtensionSkill {
   name: string;
@@ -300,6 +313,10 @@ export interface ConnectionsApi {
 export interface MemoryResponse {
   path: string;
   entries: MemoryEntry[];
+  /** Notes agents suggested that wait for an answer. */
+  suggestions?: NoteSuggestion[];
+  /** Ids of kept suggestions, each with the id of its note. */
+  kept?: Record<string, string>;
   raw: string;
   added?: boolean;
   cleared?: number;
@@ -1031,6 +1048,7 @@ export interface WorkspaceTransport {
   addMemory?(text: string, category?: string): Promise<MemoryResponse>;
   removeMemory?(entryId: string): Promise<MemoryResponse>;
   clearMemory?(): Promise<MemoryResponse>;
+  answerNote?(suggestionId: string, keep: boolean): Promise<MemoryResponse>;
   getSuperState?(): Promise<SuperStateResponse>;
   routeSuperInput?(
     rawText: string,

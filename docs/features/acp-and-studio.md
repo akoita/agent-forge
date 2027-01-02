@@ -23,7 +23,7 @@ Standard Agent Client Protocol (`stdio` and authenticated WebSocket) plus the bu
 - Retries an unreachable provider (refused, reset or dropped connection, DNS failure, no connection within 15 s) twice, one and two seconds apart, then ends the turn with `network`. A stream that drops midway is not retried, since part of the answer may already be shown.
 - Ends a turn within about a second of `session/cancel`, even while it waits on the model or a command.
 - Keeps the finished steps of a turn when the bridge dies mid-turn. `session/load` replays the prompt, the steps and a note that the turn was cut off, and the next prompt continues from them ([ADR-071](../adr/071-a-killed-turn-keeps-its-finished-steps.md)). Steps that never reported back replay as failed, not running.
-- Serves **Agent Forge Studio** (`apps/studio/`) with file tree, Monaco editor & diff review, integrated PTY terminal (`WS /ws/terminal`), repo memory editor, and one chat for the Agent and the Super-Agent with its worker threads.
+- Serves **Agent Forge Studio** (`apps/studio/`) with file tree, Monaco editor & diff review, integrated PTY terminal (`WS /ws/terminal`), project notes with the ones agents suggest, and one chat for the Agent and the Super-Agent with its worker threads.
 
 ## Where it runs
 

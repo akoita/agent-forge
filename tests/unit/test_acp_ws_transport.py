@@ -20,6 +20,7 @@ from starlette.websockets import WebSocketDisconnect
 from agent_forge.acp import ACP_PROTOCOL_VERSION, ACPServer
 from agent_forge.acp.ws_transport import SIGNED_IN_RATE_MULTIPLIER, create_acp_ws_app
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
+from agent_forge.agent.note_suggestions import NoteSuggestions
 from agent_forge.agent.session import SessionStore
 from agent_forge.cli import main
 from agent_forge.config import ForgeConfig
@@ -584,6 +585,21 @@ class TestACPWebSocketLifecycleAndPTY:
         assert called["host"] == "127.0.0.1"
         assert called["port"] == 9876
         assert called["app"].state.acp_auth.bearer_token == _TEST_TOKEN
+
+    def test_studio_answers_a_suggested_note(self, tmp_path: Path) -> None:
+        app, repo = _make_app(tmp_path)
+        item = NoteSuggestions(repo).suggest("Tests need the database container.")
+        client = TestClient(app)
+        login = client.post("/auth/session", headers=_auth_headers({"Origin": _TEST_ORIGIN}))
+        csrf = {"X-CSRF-Token": login.json()["csrfToken"]}
+        assert client.get("/workspace/memory").json()["suggestions"][0]["id"] == item.id
+        path = "/workspace/memory/suggestion"
+        body = {"suggestion_id": item.id, "keep": True}
+        assert client.post(path, json=body).status_code == 403
+        kept = client.post(path, json=body, headers=csrf).json()
+        assert kept["suggestions"] == []
+        assert kept["kept"] == {item.id: kept["entries"][0]["id"]}
+        assert client.post(path, json=body, headers=csrf).status_code == 404
 
     def test_workspace_memory_endpoints_require_auth_and_csrf(self, tmp_path: Path) -> None:
         app, repo = _make_app(tmp_path)

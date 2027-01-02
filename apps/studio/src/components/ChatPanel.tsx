@@ -18,6 +18,7 @@ import type {
 } from "../types/workspace";
 import { AgentPanel, type AgentPanelProps, type StarterPrompt } from "./AgentPanel";
 import { NeedsYou } from "./NeedsYou";
+import { NoteCard, noteIdOf, type NoteMemory } from "./NoteCard";
 import {
   cardsAfterReply,
   statusLook,
@@ -56,6 +57,8 @@ const SUPER_STARTERS: StarterPrompt[] = [
 export interface ChatPanelProps {
   /** The conversation, rendered with the Agent panel. */
   chat: AgentPanelProps;
+  /** The project's memory, for the cards of notes the agent suggests. */
+  memory?: NoteMemory;
   threads: SuperThread[];
   counts: Partial<Record<ThreadStatus, number>>;
   settings: ThreadSettings | null;
@@ -138,6 +141,7 @@ export interface ChatPanelProps {
  */
 export function ChatPanel({
   chat,
+  memory,
   threads,
   counts,
   settings,
@@ -397,6 +401,8 @@ export function ChatPanel({
           />
         );
       }
+      const noteId = memory ? noteIdOf(entry) : "";
+      if (memory && noteId) return <NoteCard id={noteId} memory={memory} />;
       if (entry.title !== "start_thread") return null;
       const thread = byId.get(threadIdOf(entry));
       if (!thread) return null;
@@ -409,7 +415,7 @@ export function ChatPanel({
         />
       );
     },
-    [actions, busy, byId, integrations, onCancelSwarm, onSelectSwarm, onSelectThread, swarmsById],
+    [actions, busy, byId, integrations, memory, onCancelSwarm, onSelectSwarm, onSelectThread, swarmsById],
   );
 
   const shownInline = useMemo(
@@ -427,7 +433,7 @@ export function ChatPanel({
     () =>
       cardsAfterReply(
         chat.timeline,
-        (entry) => entry.title === "start_thread" || entry.title === "start_swarm",
+        (entry) => ["start_thread", "start_swarm", "suggest_note"].includes(entry.title),
       ),
     [chat.timeline],
   );

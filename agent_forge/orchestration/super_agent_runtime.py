@@ -120,6 +120,7 @@ def build_super_dispatcher(
             session_store=session_store,
             thread_network=sa.thread_network,
             repo_root=Path(repo_str),
+            context=cfg.context,
         )
 
     if approval_gate is None:

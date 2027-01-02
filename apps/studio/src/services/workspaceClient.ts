@@ -875,6 +875,19 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return (await resp.json()) as MemoryResponse;
   }
 
+  async answerNote(suggestionId: string, keep: boolean): Promise<MemoryResponse> {
+    const resp = await this.send(this.url("/workspace/memory/suggestion"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify({ suggestion_id: suggestionId, keep }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as MemoryResponse;
+  }
+
   async clearMemory(): Promise<MemoryResponse> {
     const resp = await this.send(this.url("/workspace/memory/clear"), {
       method: "POST",

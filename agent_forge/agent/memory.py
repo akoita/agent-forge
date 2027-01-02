@@ -10,10 +10,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_forge.agent.instructions import find_repo_boundary
+from agent_forge.agent.run_limits import strip_note
 from agent_forge.contained_files import UnsafePathError, read_file, remove_file, write_file
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from agent_forge.config import ContextSettings
 
 DEFAULT_MEMORY_PATH = ".agent-forge/memory.md"
 
@@ -21,7 +24,17 @@ _CATEGORY_CLEAN_RE = re.compile(r"[^a-z0-9_-]+")
 _STRUCTURED_LINE_RE = re.compile(
     r"^-\s+\[(mem-[0-9a-f]{8})\]\s+\(([^)]*)\)\s+\[category=([a-z0-9_-]+)\]\s+(.+)$"
 )
-_TRUNCATION_NOTE = "- [... additional memory entries truncated to fit budget ...]"
+_TRUNCATION_NOTE = "- [... older notes left out to fit ...]"
+_HEADING = "## Repository Memory"
+_INTRO = (
+    "Notes kept for this project. Follow them unless the user says otherwise. A note can be "
+    "out of date: when the code contradicts one, trust the code and tell the user."
+)
+#: The notes inside a system prompt: the heading, the introduction (chats
+#: started before it existed have none) and the list.
+_PROMPT_BLOCK_RE = re.compile(
+    rf"\n\n{re.escape(_HEADING)} \([^\n]*\)(?:\n{re.escape(_INTRO)})?(?:\n- [^\n]*)+"
+)
 
 
 def _estimate_tokens(text: str) -> int:
@@ -65,6 +78,15 @@ def _normalize_text(raw: str) -> str:
 def _compute_entry_id(category: str, text: str) -> str:
     digest = hashlib.sha256(f"{category}:{text.lower()}".encode()).hexdigest()
     return f"mem-{digest[:8]}"
+
+
+def normalize_note(category: str, text: str) -> tuple[str, str]:
+    """The category and the text as they are saved.
+
+    Raises:
+        ValueError: *text* is empty.
+    """
+    return _normalize_category(category), _normalize_text(text)
 
 
 def _resolve_memory_path(repo_path: Path, relative_path: str) -> Path:
@@ -228,7 +250,7 @@ class RepoMemoryStore:
         max_tokens: int = 800,
         max_entries: int = 30,
     ) -> RenderedMemory:
-        """Render recent memory entries within *max_tokens* for static prompt injection."""
+        """Render the newest entries that fit in *max_tokens*, oldest of them first."""
         entries = self.load_entries()
         if not entries or max_tokens <= 0 or max_entries <= 0:
             return RenderedMemory(self.path, (), "", 0, False)
@@ -240,27 +262,30 @@ class RepoMemoryStore:
         except ValueError:
             rel_display = self.relative_path
 
-        header = f"## Repository Memory ({rel_display})"
-        lines = [header]
+        header = f"{_HEADING} ({rel_display})\n{_INTRO}"
+        bullets: list[str] = []
         kept: list[MemoryEntry] = []
-        for item in selected:
+        # Newest first, so that what does not fit is the oldest.
+        for item in reversed(selected):
             bullet = _format_prompt_bullet(item)
-            candidate = "\n".join([*lines, bullet])
-            if kept and _estimate_tokens(candidate) > max_tokens:
+            if _estimate_tokens("\n".join([header, bullet, *bullets])) > max_tokens:
                 truncated = True
+                if not kept:
+                    room = max(32, max_tokens * 4 - len(header) - 8)
+                    bullets.append(bullet[:room].rstrip() + "...")
+                    kept.append(item)
                 break
-            if not kept and _estimate_tokens(candidate) > max_tokens:
-                truncated = True
-                lines.append(bullet[: max(32, max_tokens * 4 - len(header) - 8)].rstrip() + "...")
-                kept.append(item)
-                break
-            lines.append(bullet)
-            kept.append(item)
+            bullets.insert(0, bullet)
+            kept.insert(0, item)
 
-        if truncated and _estimate_tokens("\n".join([*lines, _TRUNCATION_NOTE])) <= max_tokens:
-            lines.append(_TRUNCATION_NOTE)
-
-        rendered = "\n".join(lines)
+        if truncated:
+            # Make room to say that notes are missing, unless one note is all that fits.
+            noted = [_TRUNCATION_NOTE, *bullets]
+            while len(kept) > 1 and _estimate_tokens("\n".join([header, *noted])) > max_tokens:
+                del noted[1], kept[0]
+            if _estimate_tokens("\n".join([header, *noted])) <= max_tokens:
+                bullets = noted
+        rendered = "\n".join([header, *bullets])
         return RenderedMemory(
             path=self.path,
             entries=tuple(kept),
@@ -268,3 +293,40 @@ class RepoMemoryStore:
             total_tokens=_estimate_tokens(rendered),
             truncated=truncated,
         )
+
+
+def notes_for_prompt(folder: str | Path, settings: ContextSettings | None = None) -> str:
+    """The notes of the project at *folder* as a system prompt section, or ``""``.
+
+    Args:
+        folder: The user's own folder, not a thread's or a session's copy of it: a
+            copy made from a commit lacks notes that are not committed.
+        settings: The ``[context]`` settings; the defaults when ``None``.
+    """
+    from agent_forge.config import ContextSettings
+
+    settings = settings or ContextSettings()
+    if not settings.enabled or not settings.memory_enabled:
+        return ""
+    try:
+        store = RepoMemoryStore(folder, relative_path=settings.memory_path)
+        return store.render_for_prompt(max_tokens=settings.max_memory_tokens).rendered
+    except (ValueError, OSError):
+        return ""
+
+
+def with_current_notes(system_prompt: str, rendered: str) -> str:
+    """Return *system_prompt* with its notes section replaced by *rendered*.
+
+    A conversation keeps the system prompt it started with, so notes added or
+    removed since then are put in here. Without a change the text stays the same
+    and providers can keep it in their prompt cache.
+    """
+    section = f"\n\n{rendered}" if rendered else ""
+    if _PROMPT_BLOCK_RE.search(system_prompt):
+        return _PROMPT_BLOCK_RE.sub(lambda _: section, system_prompt, count=1)
+    if not section:
+        return system_prompt
+    # Before the run's limits, which stay last.
+    base = strip_note(system_prompt)
+    return base + section + system_prompt[len(base) :]

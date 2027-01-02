@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-25
 - **Issue:** [#25](https://github.com/akoita/agent-forge/issues/25)
+- **Extended by:** [ADR-082](082-agents-suggest-notes-the-user-keeps.md)
 - **Deciders:** `@akoita`, Agent Forge maintainers
 
 ## Context

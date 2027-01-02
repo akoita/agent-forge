@@ -81,6 +81,7 @@ export function Workbench() {
         badges={{
           "view.agent": superAgent.waitingCount,
           "view.sessions": agent.waitingSessionIds.length,
+          "view.memory": memory.suggestions.length,
         }}
       />
       )}
@@ -145,10 +146,12 @@ export function Workbench() {
           connected={conn.connected}
           memoryPath={memory.path}
           entries={memory.entries}
+          suggestions={memory.suggestions}
           loading={memory.loading}
           onAdd={memory.add}
           onRemove={memory.remove}
           onClear={memory.clear}
+          onAnswer={memory.answer}
           onRefresh={memory.load}
           onOpenRawFile={(path) => store.showFile(path)}
           onClose={() => viewDispatch({ type: "set", patch: { memory: false } })}
@@ -166,6 +169,7 @@ export function Workbench() {
 
         {views.agent ? (
           <ChatPanel
+            memory={memory}
             threadPaneWidth={layout.threadPaneWidth}
             onThreadPaneWidthChange={(value) => updateLayout({ threadPaneWidth: value })}
             chat={{

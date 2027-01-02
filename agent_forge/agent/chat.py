@@ -22,6 +22,7 @@ from agent_forge.agent.chat_check import check_command
 from agent_forge.agent.chat_cost import cost_report, format_usd, receipt_report
 from agent_forge.agent.chat_help import HELP_TEXT
 from agent_forge.agent.chat_input import read_entry, read_stdin
+from agent_forge.agent.chat_memory import memory_command, suggestion_lines
 from agent_forge.agent.chat_output import (
     ReplApprovalGate,
     ReplOutput,
@@ -36,6 +37,7 @@ from agent_forge.agent.cut_turn import cut_turn_text, turn_in_flight
 from agent_forge.agent.early_stop import early_stop_reason
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.new_protected_files import protected_lines, run_protected_files
+from agent_forge.agent.note_suggestions import NoteSuggestions
 from agent_forge.agent.prompt_history import PromptHistory
 from agent_forge.agent.runner import (
     _attach_mcp_tools,
@@ -76,6 +78,7 @@ from agent_forge.super_agent.turn_roles import (
     has_supervisor_prompt,
     keep_turn_role,
 )
+from agent_forge.tools.suggest_note import attach_note_tool, notes_enabled
 from agent_forge.tools.update_plan import UpdatePlanTool
 from agent_forge.workspace_history import WorkspaceHistory
 
@@ -192,6 +195,8 @@ class ChatSessionRuntime:
     ) -> None:
         self.cfg = cfg.model_copy(deep=True)
         self.max_session_cost_usd = max_session_cost_usd
+        #: Ids of the suggested notes this chat showed; "keep all" covers no others.
+        self.shown_notes: set[str] = set()
         self.session = session
         self.session_store = session_store
         self.approval_mode = approval_mode
@@ -402,6 +407,8 @@ class ChatSessionRuntime:
         tools.register(
             UpdatePlanTool(SessionPlanBoard(self.session, self._plan_changed)), replace=True
         )
+        if notes_enabled(self.cfg):
+            attach_note_tool(tools, self.session.repo_path)
         gate = self._turn_gate(plan_mode)
         sandbox, sandbox_cfg = await self._ensure_sandbox()
 
@@ -1070,59 +1077,9 @@ class ChatSessionRuntime:
             self.context_engine.refresh_repo_memory()
 
     async def _handle_memory_command(self, args: list[str]) -> SlashCommandResult:
-        from agent_forge.agent.memory import RepoMemoryStore
-
-        store = RepoMemoryStore(self.session.repo_path)
-        sub = args[0].lower() if args else "list"
-        if sub == "list":
-            entries = store.load_entries()
-            if not entries:
-                return SlashCommandResult(
-                    handled=True,
-                    output=f"No repository memory entries in {store.relative_path}.",
-                    payload={"entries": []},
-                )
-            lines = [f"Repository memory ({store.relative_path}):"]
-            for entry in entries:
-                lines.append(f"  * [{entry.id}] [{entry.category}] {entry.text}")
-            return SlashCommandResult(
-                handled=True,
-                output="\n".join(lines),
-                payload={
-                    "entries": [
-                        {"id": e.id, "category": e.category, "text": e.text} for e in entries
-                    ]
-                },
-            )
-        if sub == "add":
-            text = " ".join(args[1:]).strip()
-            if not text:
-                return SlashCommandResult(handled=True, output="Usage: /memory add <learning>")
-            entry, added = store.add(text)
-            self._refresh_runtime_repo_memory()
-            verb = "Saved" if added else "Already recorded"
-            return SlashCommandResult(
-                handled=True,
-                output=f"{verb} [{entry.id}] [{entry.category}] {entry.text}",
-                payload={"id": entry.id, "added": added},
-            )
-        if sub == "remove" and len(args) >= 2:
-            removed = store.remove(args[1])
-            self._refresh_runtime_repo_memory()
-            msg = f"Removed memory entry {args[1]}." if removed else f"Entry not found: {args[1]}"
-            return SlashCommandResult(handled=True, output=msg, payload={"removed": removed})
-        if sub == "clear":
-            count = store.clear()
-            self._refresh_runtime_repo_memory()
-            return SlashCommandResult(
-                handled=True,
-                output=f"Cleared {count} repository memory entries.",
-                payload={"cleared": count},
-            )
-        return SlashCommandResult(
-            handled=True,
-            output="Usage: /memory [list | add <text> | remove <id> | clear]",
-        )
+        output, payload = memory_command(self.session.repo_path, args, self.shown_notes)
+        self._refresh_runtime_repo_memory()
+        return SlashCommandResult(handled=True, output=output, payload=payload)
 
     def _skill_catalog(self) -> Any:
         from agent_forge.plugins import skills_for
@@ -1331,6 +1288,8 @@ async def _run_repl_turn(
         return
     turn_bus = EventBus()
     plan_before = load_plan(runtime.session)
+    suggestions = NoteSuggestions(runtime.session.repo_path)
+    suggested_before = {item.id for item in suggestions.waiting()}
     await attach_repl_event_handlers(turn_bus, coordinator)
     try:
         with ctrl_c_stops_the_turn(coordinator.emit_status) as token:
@@ -1353,6 +1312,10 @@ async def _run_repl_turn(
     coordinator.finish_stream_line()
     _emit_turn_end(coordinator, result_run, stopped=token.is_cancelled)
     _show_protected_files(result_run, coordinator)
+    new_notes = [item for item in suggestions.waiting() if item.id not in suggested_before]
+    if new_notes:
+        runtime.shown_notes.update(item.id for item in new_notes)
+        coordinator.emit_output("\n".join(suggestion_lines(new_notes)))
     plan = load_plan(runtime.session)
     if plan_mode or plan != plan_before:
         coordinator.emit_output(render_for_user(plan))
