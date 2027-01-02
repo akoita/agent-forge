@@ -49,7 +49,7 @@ Then start a new chat and describe your idea in your own words:
 
 > /product-file I run a small bakery and want customers to order bread for Saturday
 
-The agent asks a few questions at most, then writes a plan in `docs/product/`: what it assumed, who decides what, and small pieces of work in order. Read what it assumed and correct it. [See an example](https://github.com/akoita/agent-toolkit/blob/main/docs/examples/rehearsal/README.md).
+The agent first looks for products that do it already and asks whether to build it at all. If you say yes, it asks a few questions at most, then writes a plan in `docs/product/`: what it assumed, who decides what, and small pieces of work in order. Read what it assumed and correct it. [See an example](https://github.com/akoita/agent-toolkit/blob/main/docs/examples/rehearsal/README.md).
 
 When the plan looks right, hand the work to agents from the terminal:
 

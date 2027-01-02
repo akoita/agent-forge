@@ -6,12 +6,13 @@ Describe an idea in plain words and get a plan: who decides what, what the produ
 
 **See the records work:** [follow one small product from direction to release](https://github.com/akoita/agent-toolkit/blob/main/docs/examples/splitfair/README.md). In about ten minutes, with no model calls, a made-up product gets a direction, an approved change, a release that has to be adjusted and one that is kept.
 
-**Status: partial and experimental.** Seven record types exist today. [ADR-054](../adr/054-software-factory-decision-records-as-portable-skills.md) records the design, [RFC-019](../rfcs/019-guided-software-factory.md) proposes the next steps and Epic [#704](https://github.com/akoita/agent-forge/issues/704) tracks the rest.
+**Status: partial and experimental.** Eight record types exist today. [ADR-054](../adr/054-software-factory-decision-records-as-portable-skills.md) records the design, [RFC-019](../rfcs/019-guided-software-factory.md) proposes the next steps and Epic [#704](https://github.com/akoita/agent-forge/issues/704) tracks the rest.
 
 ## What it does
 
 | Record | Question it answers | Aligned with | Status |
 | --- | --- | --- | --- |
+| Idea | Does this exist already, and should it be built at all? | ISO/IEC/IEEE 12207 business or mission analysis | available |
 | Plan | What has to happen for this idea to become software people can rely on, and who decides what? | ISO/IEC/IEEE 12207 life cycle processes | available |
 | Direction | Why does this product exist, for whom, and what would make us stop? | TOGAF ADM Phase A | available |
 | Change spec | What must be true for this change to be accepted, and who agreed? | ISO/IEC/IEEE 29148 verification criteria | available |
@@ -54,7 +55,7 @@ Run `/product-file` with your idea in Studio or `agent-forge chat`, in a new or 
 /product-file I run a small bakery and want customers to order bread for Saturday
 ```
 
-Expected result: a few questions at most, and `docs/product/plan.md` with its assumptions and a backlog. Answer in your own words. Then see what waits for an answer and what can start, and give that work to coding agents:
+Expected result: first one page on what exists already, and the question whether to build it at all. Once you say yes, a few questions at most and `docs/product/plan.md` with its assumptions and a backlog. Answer in your own words. Then see what waits for an answer and what can start, and give that work to coding agents:
 
 ```bash
 agent-forge plan next docs/product

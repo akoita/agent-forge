@@ -329,6 +329,45 @@ class TestChoice:
         assert CHECK_COMMAND_KEY not in by_hand.metadata
 
 
+IDEA = """\
+---
+record: idea
+title: Notes
+owner: Ana
+choice: {choice}
+status: {status}
+---
+"""
+
+
+class TestIdea:
+    """Whether to build comes before how."""
+
+    def _view(self, project: Path, ledger: TicketLedger, status: str, choice: str) -> Any:
+        text = IDEA.format(status=status, choice=choice)
+        (project / "records" / "idea.md").write_text(text)
+        return read_plan(project, ledger, project / "records")
+
+    def test_nothing_starts_before_the_owner_chose(
+        self, project: Path, ledger: TicketLedger
+    ) -> None:
+        view = self._view(project, ledger, "draft", "")
+        assert view.steps.start == [] and choose_items(view, []) == []
+        assert (view.steps.decide[0]["id"], view.steps.decide[0]["person"]) == ("idea", "Ana")
+        with pytest.raises(WorkPlanError, match="waits for an answer from Ana"):
+            choose_items(view, ["B2"])
+
+    def test_a_no_starts_nothing(self, project: Path, ledger: TicketLedger) -> None:
+        view = self._view(project, ledger, "decided", "use existing")
+        assert view.steps.start == [] and view.steps.decide == []
+        with pytest.raises(WorkPlanError, match="says not to build it"):
+            choose_items(view, ["B2"])
+
+    def test_a_yes_lets_the_plan_start(self, project: Path, ledger: TicketLedger) -> None:
+        view = self._view(project, ledger, "decided", "build")
+        assert [i.id for i in view.steps.start] == ["B1", "B2"]
+
+
 class TestFile:
     def test_saving_changes_only_the_row(self, project: Path) -> None:
         file = project / "records" / "plan.md"

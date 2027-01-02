@@ -36,7 +36,9 @@ from agent_forge.orchestration.super_agent_work import (
 from agent_forge.orchestration.work_plan import (
     DOING,
     DONE,
+    IDEA_QUESTION,
     TODO,
+    Idea,
     NextSteps,
     WorkItem,
     WorkPlan,
@@ -107,6 +109,7 @@ class PlanView:
         """Return a JSON-ready summary."""
         return {
             "plan": str(self.plan.path),
+            "not_built": self.plan.idea.choice if self.plan.idea else "",
             "wrong_answers": wrong_answers(self.plan),
             **self.steps.to_dict(),
             "by_hand": [{"id": i.id, "check": i.check} for i in self.by_hand],
@@ -198,6 +201,8 @@ def choose_items(view: PlanView, wanted: Sequence[str]) -> list[WorkItem]:
         item = view.plan.item(item_id)
         if item.state != TODO:
             raise WorkPlanError(f"{item_id} is {item.state}, so it cannot start.")
+        if view.plan.idea is not None:
+            raise WorkPlanError(f"{item_id} cannot start: {idea_says(view.plan.idea)}")
         missing = waits_for(view.plan, item)
         if missing:
             raise WorkPlanError(f"{item_id} waits for {_named(view.plan, missing)}.")
@@ -216,6 +221,13 @@ def choose_items(view: PlanView, wanted: Sequence[str]) -> list[WorkItem]:
             )
         chosen.append(item)
     return chosen
+
+
+def idea_says(idea: Idea) -> str:
+    """Say in one sentence why *idea* holds its plan back."""
+    if idea.choice:
+        return f"{idea.path.name} says not to build it ({idea.choice})."
+    return f'{idea.path.name} waits for an answer from {idea.owner}: "{IDEA_QUESTION}"'
 
 
 def _named(plan: WorkPlan, needs: list[str]) -> str:
@@ -433,6 +445,7 @@ __all__ = [
     "PlanView",
     "already_passing",
     "choose_items",
+    "idea_says",
     "item_draft",
     "item_groups",
     "plan_key",

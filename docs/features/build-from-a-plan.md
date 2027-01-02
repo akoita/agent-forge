@@ -53,6 +53,7 @@ flowchart TD
     New -->|no| Done["Merged, and Done in the plan"]
 ```
 
+- **Whether to build comes first.** When an [`idea.md`](https://github.com/akoita/agent-toolkit/blob/main/plugins/portable/product/skills/product-file/references/guided-start.md#build-it-at-all) beside the plan still waits for its owner, or says not to build, nothing starts.
 - **One answer per question.** An item that needs an open decision does not start. Neither does one whose answer came from someone else than the person who decides.
 - **The same facts for every agent.** The task carries all decisions and assumptions.
 - **One place, one agent.** Two items that touch the same folder or file run one after the other. An item that names no place runs alone.

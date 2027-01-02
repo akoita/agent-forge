@@ -23,6 +23,9 @@ _HEADING = re.compile(r"^##\s+(.+?)\s*$")
 _FENCE = re.compile(r"^(```|~~~)")
 _COMMAND = re.compile(r"`([^`]+)`")
 _RULE = re.compile(r":?-+:?")
+IDEA_QUESTION = "Build it, use something that exists, or stop?"
+IDEA = "idea"
+"""The id of that question among the decisions that wait."""
 _MAX_BYTES = 1_000_000
 
 _TABLES: dict[str, tuple[str, ...]] = {
@@ -75,6 +78,16 @@ class Decision:
 
 
 @dataclass(frozen=True)
+class Idea:
+    """The page that asks whether to build at all, kept beside the plan."""
+
+    path: Path
+    owner: str
+    choice: str
+    """``build``, ``use existing``, ``stop``, or empty while the owner has not chosen."""
+
+
+@dataclass(frozen=True)
 class WorkPlan:
     """A plan as it was read from *path*."""
 
@@ -83,6 +96,8 @@ class WorkPlan:
     items: tuple[WorkItem, ...]
     decisions: tuple[Decision, ...] = ()
     assumptions: tuple[str, ...] = ()
+    idea: Idea | None = None
+    """Only when it holds the plan back: not chosen yet, or chosen not to build."""
 
     def item(self, item_id: str) -> WorkItem:
         """Return one work item.
@@ -163,6 +178,25 @@ def find_plan(path: Path) -> Path:
     return found[0]
 
 
+def _holding_idea(folder: Path) -> Idea | None:
+    """Return the idea in *folder* that keeps its plan from starting, if any."""
+    ideas = []
+    for candidate in sorted(folder.rglob("*.md")):
+        try:
+            fields = _split_header(_read(candidate))[0]
+        except (OSError, UnicodeDecodeError, WorkPlanError):
+            continue
+        if fields.get("record") == "idea" and fields.get("status") in ("draft", "decided"):
+            chosen = fields.get("choice", "") if fields["status"] == "decided" else ""
+            ideas.append((fields["status"], Idea(candidate, fields.get("owner", ""), chosen)))
+    # One that waits comes before one that was answered.
+    ideas.sort(key=lambda entry: entry[0] != "draft")
+    if not ideas or ideas[0][1].choice == "build":
+        return None
+    status, idea = ideas[0]
+    return idea if status == "draft" or idea.choice else replace(idea, choice="nothing written")
+
+
 def load_plan(path: Path) -> WorkPlan:
     """Read the plan at *path*, a file or a folder that holds one.
 
@@ -215,6 +249,7 @@ def load_plan(path: Path) -> WorkPlan:
             for row in tables["Decisions"]
         ),
         assumptions=tuple(row["Assumption"] for row in tables["Assumptions"]),
+        idea=_holding_idea(path if path.is_dir() else file.parent),
     )
     ids = [item.id for item in plan.items] + [decision.id for decision in plan.decisions]
     twice = sorted({name for name in ids if not name or ids.count(name) > 1})
@@ -320,7 +355,8 @@ def waits_for(plan: WorkPlan, item: WorkItem) -> list[str]:
     """Return what *item* still needs: decisions without an answer, work not done."""
     met = {d.id for d in plan.decisions if d.answer}
     met |= {i.id for i in plan.items if i.state == DONE}
-    return [need for need in item.needs if need not in met]
+    first = [IDEA] if plan.idea is not None else []
+    return first + [need for need in item.needs if need not in met]
 
 
 def wrong_answers(plan: WorkPlan) -> dict[str, str]:
@@ -359,6 +395,8 @@ def next_steps(plan: WorkPlan) -> NextSteps:
         if not d.answer
     ]
     steps.decide.sort(key=lambda entry: -len(entry["blocks"]))
+    if plan.idea is not None:
+        steps.decide = [] if plan.idea.choice else [_idea_question(plan, plan.idea), *steps.decide]
     steps.doing = [item for item in plan.items if item.state == DOING]
     chosen = list(steps.doing)
     for item in plan.items:
@@ -371,6 +409,17 @@ def next_steps(plan: WorkPlan) -> NextSteps:
             steps.start.append(item)
             chosen.append(item)
     return steps
+
+
+def _idea_question(plan: WorkPlan, idea: Idea) -> dict[str, Any]:
+    return {
+        "id": IDEA,
+        "question": IDEA_QUESTION,
+        "recommended": "",
+        "role": "sponsor",
+        "person": idea.owner,
+        "blocks": [item.id for item in plan.items if item.state in (TODO, DOING)],
+    }
 
 
 def brief(plan: WorkPlan, item: WorkItem) -> str:
@@ -462,8 +511,11 @@ def _replace_file(path: Path, text: str) -> None:
 __all__ = [
     "DOING",
     "DONE",
+    "IDEA",
+    "IDEA_QUESTION",
     "TODO",
     "Decision",
+    "Idea",
     "NextSteps",
     "WorkItem",
     "WorkPlan",

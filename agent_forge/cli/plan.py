@@ -92,6 +92,9 @@ def _questions(steps: NextSteps) -> list[str]:
 def _render_view(view: PlanView) -> None:
     from agent_forge.orchestration.work_plan import wrong_answers
 
+    if view.plan.idea is not None and view.plan.idea.choice:
+        _say(f"Not built: {view.plan.idea.choice} ({view.plan.idea.path.name}).")
+        return
     steps = view.steps
     shown = {i.id for i in view.by_hand} | {item.id for item, _id, _why in view.waiting}
     together = ", at the same time" if len(steps.start) > 1 else ""
