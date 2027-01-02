@@ -98,6 +98,8 @@ class WorkPlan:
     assumptions: tuple[str, ...] = ()
     idea: Idea | None = None
     """Only when it holds the plan back: not chosen yet, or chosen not to build."""
+    non_goals: tuple[str, ...] = ()
+    """What the direction record beside the plan says the product will not do."""
 
     def item(self, item_id: str) -> WorkItem:
         """Return one work item.
@@ -197,6 +199,30 @@ def _holding_idea(folder: Path) -> Idea | None:
     return idea if status == "draft" or idea.choice else replace(idea, choice="nothing written")
 
 
+def _non_goals(folder: Path) -> tuple[str, ...]:
+    """Return the non-goals of the direction records in *folder*, one per bullet."""
+    found: list[str] = []
+    for candidate in sorted(folder.rglob("*.md")):
+        try:
+            fields, body = _split_header(_read(candidate))
+        except (OSError, UnicodeDecodeError, WorkPlanError):
+            continue
+        if fields.get("record") != "direction" or fields.get("status") not in ("draft", "decided"):
+            continue
+        bullet = False
+        for line in _split_sections(body).get("Non-goals", "").splitlines():
+            text = line.strip()
+            if text[:2] in ("- ", "* "):
+                # A line in angle brackets is the template's own text, still to fill in.
+                bullet = not text[2:].lstrip().startswith("<")
+                found += [text[2:].strip()] if bullet else []
+            elif text and bullet:
+                found[-1] += f" {text}"
+            else:
+                bullet = False
+    return tuple(found)
+
+
 def load_plan(path: Path) -> WorkPlan:
     """Read the plan at *path*, a file or a folder that holds one.
 
@@ -250,6 +276,7 @@ def load_plan(path: Path) -> WorkPlan:
         ),
         assumptions=tuple(row["Assumption"] for row in tables["Assumptions"]),
         idea=_holding_idea(path if path.is_dir() else file.parent),
+        non_goals=_non_goals(path if path.is_dir() else file.parent),
     )
     ids = [item.id for item in plan.items] + [decision.id for decision in plan.decisions]
     twice = sorted({name for name in ids if not name or ids.count(name) > 1})
@@ -422,6 +449,12 @@ def _idea_question(plan: WorkPlan, idea: Idea) -> dict[str, Any]:
     }
 
 
+_LOOK = (
+    "If a person sees the result, open it as they would and look at it, also with missing or "
+    "damaged data. Say what you saw, or that you could not look."
+)
+
+
 def brief(plan: WorkPlan, item: WorkItem) -> str:
     """Write one work item as a task that a coding agent can carry out."""
     lines = [f"{item.id}: {item.outcome}", "", f"Done when: {item.check}"]
@@ -434,7 +467,11 @@ def brief(plan: WorkPlan, item: WorkItem) -> str:
     if plan.assumptions:
         lines += ["", "Assumed, say so if the work shows otherwise:"]
         lines += [f"- {text}" for text in plan.assumptions]
+    if plan.non_goals:
+        lines += ["", "Not part of this product, even if it looks useful:"]
+        lines += [f"- {text}" for text in plan.non_goals]
     lines += ["", "If a choice is missing that a user would notice, stop and ask. Do not guess."]
+    lines += [_LOOK]
     return "\n".join(lines)
 
 

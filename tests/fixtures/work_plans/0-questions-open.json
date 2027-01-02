@@ -61,6 +61,6 @@
   "hold": [],
   "brief": {
     "item": "B1",
-    "text": "B1: Ana sees who comes to the next rehearsal, counted per voice\n\nDone when: `python3 -m unittest tests.test_attendance`\nExpected to change: attendance/, tests/test_attendance.py\n\nAssumed, say so if the work shows otherwise:\n- An answer can change until the rehearsal starts\n- Members see how many people come per voice, not who\n- A web page is enough, no app to install\n- English only\n\nIf a choice is missing that a user would notice, stop and ask. Do not guess."
+    "text": "B1: Ana sees who comes to the next rehearsal, counted per voice\n\nDone when: `python3 -m unittest tests.test_attendance`\nExpected to change: attendance/, tests/test_attendance.py\n\nAssumed, say so if the work shows otherwise:\n- An answer can change until the rehearsal starts\n- Members see how many people come per voice, not who\n- A web page is enough, no app to install\n- English only\n\nIf a choice is missing that a user would notice, stop and ask. Do not guess.\nIf a person sees the result, open it as they would and look at it, also with missing or damaged data. Say what you saw, or that you could not look."
   }
 }

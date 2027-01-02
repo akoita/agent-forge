@@ -58,7 +58,7 @@ agent-forge plan next docs/product    # what waits for your answer, what can sta
 agent-forge plan start docs/product   # build what can start
 ```
 
-Each piece is built apart and has to pass its own check before it joins your project. [What the commands do, and when they wait for you](../features/build-from-a-plan.md).
+Each piece is built apart and has to pass its own check before it joins your project. The checks of the pieces already finished have to pass too. If an agent runs out of steps before it is done, its work is kept: run `plan start` again to continue it. [What the commands do, and when they wait for you](../features/build-from-a-plan.md).
 
 This is experimental. It prepares legal and security questions for the right person, and does not answer them for you.
 
