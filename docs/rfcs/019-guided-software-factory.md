@@ -109,6 +109,8 @@ Each step can be reverted alone and has its own stop rule.
 | 5. The plan in Studio ([#1044](https://github.com/akoita/agent-forge/issues/1044)) | Each person sees what waits for them, and their answer carries their sign-in | Nobody opens it in two weeks |
 | 6. Reminders ([#1045](https://github.com/akoita/agent-forge/issues/1045)) | One note when something is due or can start | More than half are ignored |
 
+What happens after the merge (going online, watching, repairing) is [RFC-020](020-from-merged-to-running.md).
+
 Step 4 uses a paid model and needs the maintainer's approval and a spending cap.
 
 ## Verification
