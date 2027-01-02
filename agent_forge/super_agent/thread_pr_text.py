@@ -1,10 +1,11 @@
 """The title and description of the pull request that a thread opens.
 
 The description says what changed and why in the words of the worker's report,
-and how the change was checked in Agent Forge's own words. The report is
+and how the change was checked in Agent Forge's own words, with what to read
+first (#1039). The report is
 untrusted: the worker read files that anyone may have written. So it cannot
 notify people, close issues, load pictures or hide text on GitHub, and it comes
-after the check line, which it cannot cover or restyle.
+after the facts, which it cannot cover or restyle.
 """
 
 from __future__ import annotations
@@ -14,14 +15,19 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.private_details import without_private_details
-from agent_forge.orchestration.super_agent_work import (
-    CHECK_TIMED_OUT_REASON,
-    REPORTED_PROBLEMS_KEY,
+from agent_forge.orchestration.lanes import LanePolicy
+from agent_forge.orchestration.super_agent_work import REPORTED_PROBLEMS_KEY
+from agent_forge.super_agent.result_facts import (
+    assess_risk,
+    check_line,
+    not_checked,
+    own_check_line,
+    read_first,
 )
 from agent_forge.visible_text import visible_text
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from agent_forge.orchestration.super_agent import Ticket
@@ -50,7 +56,12 @@ class PullRequestText:
 
 
 def pull_request_text(
-    ticket: Ticket, *, report: str, project_folder: str | Path
+    ticket: Ticket,
+    *,
+    report: str,
+    project_folder: str | Path,
+    policy: LanePolicy | None = None,
+    lines: Mapping[str, int] | None = None,
 ) -> PullRequestText:
     """Describe *ticket*'s change for the people who review it on GitHub.
 
@@ -58,9 +69,11 @@ def pull_request_text(
         ticket: The thread whose committed work the pull request brings.
         report: The worker's last message, or empty when it left none.
         project_folder: The user's folder, whose path must not be posted.
+        policy: The folder's risk rules; the built-in ones when not given.
+        lines: How many lines changed in each file, to say what to read first.
     """
-    sections = [_check_line(ticket)]
-    shown = _harmless(report)
+    sections = [_facts(ticket, policy or LanePolicy(), lines)]
+    shown = harmless_markdown(report)
     if shown:
         sections.append(f"## What changed\n\n{shown}")
     else:
@@ -75,28 +88,31 @@ def pull_request_text(
     )
 
 
-def _check_line(ticket: Ticket) -> str:
-    """How the change was checked, from what Agent Forge recorded and not from the report."""
-    reason = ticket.metadata.get("verification_reason")
-    if reason == "verified":
-        return f"**Check:** {ticket.verification_summary or 'passed.'}"
-    if reason == CHECK_TIMED_OUT_REASON:
-        return "**Check:** it did not finish in time, so this change is not checked."
-    if reason == "check_failed":
-        return f"**Check:** {ticket.verification_summary or 'failed.'}"
-    return "**Check:** none ran on this change."
+def _facts(ticket: Ticket, policy: LanePolicy, lines: Mapping[str, int] | None) -> str:
+    """What a reviewer checks first, from what Agent Forge recorded and not from the report."""
+    facts = [
+        f"**Check:** {harmless_markdown(check_line(ticket))}",
+        f"**Changed its own check:** {own_check_line(ticket)}",
+        f"**Not checked:** {'; '.join(not_checked(ticket))}.",
+        f"**Risk:** {harmless_markdown(assess_risk(ticket, policy).summary())}",
+    ]
+    files = read_first(ticket, policy, lines)
+    if files:
+        listed = "\n".join(f"{n}. {harmless_markdown(row)}" for n, row in enumerate(files, 1))
+        facts.append(f"**Read first:**\n\n{listed}")
+    return "\n\n".join(facts)
 
 
 def _problems(problems: Sequence[dict[str, Any]]) -> str:
     details = [" ".join(str(item.get("detail") or "").split()) for item in problems]
-    return "\n".join(f"- {_harmless(detail)}" for detail in details if detail)
+    return "\n".join(f"- {harmless_markdown(detail)}" for detail in details if detail)
 
 
 def _one_line(title: str) -> str:
     return visible_text(" ".join(title.split()))[:MAX_TITLE]
 
 
-def _harmless(text: str) -> str:
+def harmless_markdown(text: str) -> str:
     """Return the worker's Markdown without what would act on GitHub or hide from a reader."""
     text = visible_text(text).strip()
     if len(text) > _MAX_REPORT:
@@ -117,4 +133,4 @@ def _harmless_prose(text: str) -> str:
     return _MENTION.sub(lambda match: f"`{match.group(0)}`", text)
 
 
-__all__ = ["MAX_BODY", "MAX_TITLE", "PullRequestText", "pull_request_text"]
+__all__ = ["MAX_BODY", "MAX_TITLE", "PullRequestText", "harmless_markdown", "pull_request_text"]

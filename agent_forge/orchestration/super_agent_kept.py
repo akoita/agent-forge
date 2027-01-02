@@ -21,7 +21,6 @@ from agent_forge.orchestration.super_agent_work import (
     CHECK_OUTPUT_KEY,
     CHECK_TIMED_OUT_REASON,
     GRANTED_HOSTS_KEY,
-    ORIGINAL_TESTS_KEY,
     UNVERIFIED_REASON,
     TicketDispatchOutcome,
     _failure_detail,
@@ -227,6 +226,7 @@ class KeptWorkMixin:
             branch=kept.branch if kept is not None else "",
             # The card shows why the check failed, not only its exit code.
             metadata_update={
+                **verification.evidence(),
                 "verification_reason": verification.reason,
                 RECHECK_KEY: False,
                 CHECK_FAILED_KEY: reason,
@@ -309,8 +309,6 @@ class KeptWorkMixin:
         verification: TicketVerificationResult,
     ) -> TicketDispatchOutcome:
         """Move a changed ticket to review, marked unchecked when no check finished."""
-        compared = verification.original_tests
-        alike = verification.named_like_command
         reason = UNVERIFIED_REASON if verification.reason == "no_verifier" else verification.reason
         if run_id:
             self._ticket_run_ids[verifying.ticket_id] = run_id
@@ -323,8 +321,7 @@ class KeptWorkMixin:
             "verification_reason": reason,
             "verification_exit_code": verification.exit_code if verification.passed else None,
             "worktree_run_id": run_id,
-            ORIGINAL_TESTS_KEY: asdict(compared) if compared is not None else {},
-            NAMED_LIKE_COMMAND_KEY: asdict(alike) if alike else {},
+            **verification.evidence(),
         }
         if worker_result is not None:
             update["worker_session_id"] = worker_result.session_id

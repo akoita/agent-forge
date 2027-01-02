@@ -4,8 +4,15 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Issue results in Studio ([guide](docs/guide/super-agent.md#tell-an-issue-how-its-work-went)):** finished work that came from a GitHub issue appears under **Needs you**. Read the comment, then post it on the issue or leave it out.
+- **Did the agent change its own check? ([reference](docs/features/check-integrity.md#read-what-a-ticket-did-to-its-check)):** each checked Super-Agent change now records which existing tests, check scripts and protected files it touched, and the issue comment says so, with a risk level and its reasons.
+
 ### Changed
 
+- **Pull requests that are quick to review ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** a thread's pull request starts with the check result, whether the agent changed its own check, what was not checked, a risk level, and the files to read first. These come from Agent Forge's record, not from the agent's words.
+- **`agent-forge super report` asks before it posts ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** it shows each comment first. A scheduled run now needs `--yes`, or it posts nothing and exits 1. Its JSON output gains `declined` and `waiting`.
 - **A killed program keeps its turn in the Python SDK ([reference](docs/features/sdk-streaming-and-sessions.md#hold-a-conversation)):** when your program is killed during a turn of a saved session, `resume=` records the turn as `interrupted` with its finished steps, and the next `send` continues from them, as in Studio and the terminal chat.
 - **More refusals count toward the stop ([guide](docs/guide/stay-in-control.md)):** each refused call inside a Code Mode script counts, and a subagent stopped this way stops the turn. Calls left over from the stopping step do not run.
 - **A stopped thread is not replaced without you ([guide](docs/guide/stay-in-control.md)):** when a thread stops after refused actions, the Super-Agent asks before it starts or messages another one in the same turn, and a swarm starts no further member. A message that was waiting is shown, so you can send it again.

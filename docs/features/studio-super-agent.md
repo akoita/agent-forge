@@ -99,6 +99,8 @@ The Super-Agent cannot let a thread that waits for your approval run; only you c
 | The Super-Agent is unsure what you meant | **Go ahead** | **Cancel** |
 | Waiting for your approval, or its check failed | **Approve** or **Run again** | **Reject** or **Cancel** |
 
+The result of work that came from a GitHub issue is listed too, once it is done or waits for a person. You read the comment, then post it on the issue or leave it out ([guide](../guide/super-agent.md#tell-an-issue-how-its-work-went)).
+
 An approval, question, budget stop or finished work on a Studio thread stays on that thread's card (**Let it run**, **Merge**), so it is not listed twice. The count on the activity bar includes Needs you cards.
 
 ## Choose the model threads use

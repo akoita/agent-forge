@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.agent.command_names import NAMED_LIKE_COMMAND_KEY
+from agent_forge.orchestration.check_record import CHECK_RECORD_KEY
 from agent_forge.orchestration.super_agent import START_SNAPSHOT_KEY, TicketState
 from agent_forge.orchestration.super_agent_dispatcher import FOLLOW_UPS_KEY
 from agent_forge.orchestration.super_agent_kept import (
@@ -21,6 +23,7 @@ from agent_forge.orchestration.super_agent_kept import (
 from agent_forge.orchestration.super_agent_work import (
     CHECK_FAILED_KEY,
     CHECK_OUTPUT_KEY,
+    ORIGINAL_TESTS_KEY,
     REPORTED_PROBLEMS_KEY,
 )
 from agent_forge.super_agent.ownership import acts_on_threads
@@ -50,6 +53,9 @@ _RESULT_METADATA: dict[str, Any] = {
     "apply_base": "",
     "commit_sha": "",
     "verification_reason": "",
+    ORIGINAL_TESTS_KEY: {},
+    NAMED_LIKE_COMMAND_KEY: {},
+    CHECK_RECORD_KEY: {},
     "pr_url": "",
     "pr_state": "",
 }

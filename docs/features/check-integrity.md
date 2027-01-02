@@ -111,6 +111,20 @@ flowchart LR
   T -->|yes| X[check_tampered]
 ```
 
+## Read what a ticket did to its check
+
+Each checked Super-Agent change records what it did to its own check, even when nothing is protected. The pull request and the [issue report](super-agent-and-systems.md) show it as **Changed its own check**. It is kept in the ticket's `metadata.check_integrity`:
+
+| Key | Holds |
+| --- | --- |
+| `protected` | Protected files the change touches |
+| `allowed` | Whether your settings allow that |
+| `edited` | Existing tests it edits or deletes, and files the check command names |
+| `files`, `more` | The files it touches, up to 200, and how many more |
+| `unknown` | `true` when the files could not be listed |
+
+The record informs: it changes no result. An edited test is often right, so read its diff.
+
 ## New files named like the check command
 
 A passing result lists apart each file or folder the change adds under a name the check commands use, so you can open it before you trust the result. Agent Forge takes the names from the commands' text, an approved spec's commands included, and from the scripts they name, one level deep. A script is read as it was before the change and as it is after. Extensions and letter case are ignored.

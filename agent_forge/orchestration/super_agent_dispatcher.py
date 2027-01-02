@@ -981,6 +981,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                     metadata_update={
                         "merged_revision": rem_integration.merged_revision,
                         "remediated": True,
+                        **verification.evidence(),
                         "remediation_attempts": rem_idx,
                     },
                 )
