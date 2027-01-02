@@ -44,6 +44,7 @@ def _describe(obj: object) -> dict[str, object]:
 
 
 def _current() -> dict[str, object]:
+    import agent_forge.scoring as scoring
     import agent_forge.stream as stream
     import agent_forge.testing as testing
 
@@ -54,6 +55,7 @@ def _current() -> dict[str, object]:
     # The test helpers and stream events are public too (ADR-050).
     current.update({f"testing.{n}": _describe(getattr(testing, n)) for n in testing.__all__})
     current.update({f"stream.{n}": _describe(getattr(stream, n)) for n in stream.__all__})
+    current.update({f"scoring.{n}": _describe(getattr(scoring, n)) for n in scoring.__all__})
     return current
 
 

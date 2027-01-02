@@ -6,10 +6,12 @@ import {
   Gauge,
   GitMerge,
   MessageCircleQuestion,
+  MessageSquareReply,
   ShieldQuestion,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { InboxEntry } from "../types/workspace";
+import type { InboxEntry, IssueReport } from "../types/workspace";
+import { IssueReportDialog } from "./IssueReportDialog";
 
 const ICON = 15;
 
@@ -126,6 +128,46 @@ interface NeedsYouProps {
   /** Set who owns an item; no name gives it back to anyone (#876). */
   onAssign?: (itemId: string, owners: string[]) => void;
   onOpenThread: (threadId: string) => void;
+  /** Results you can post on their issues (#843). */
+  reports?: IssueReport[];
+  onAnswerReport?: (report: IssueReport, post: boolean) => void;
+}
+
+/** The result of work that came from an issue, to read before it is posted there. */
+function IssueReportItem({
+  report,
+  busy,
+  onRead,
+  onSkip,
+}: {
+  report: IssueReport;
+  busy: boolean;
+  onRead: () => void;
+  onSkip: () => void;
+}) {
+  const barred = report.can_post ? undefined : "Only the owner of this Studio can post from their GitHub account.";
+  return (
+    <li className="needs-you-item tone-waiting">
+      <div className="needs-you-head">
+        <span className="needs-you-icon" aria-hidden="true">
+          <MessageSquareReply size={ICON} />
+        </span>
+        <h3 className="needs-you-title">
+          {report.updates ? "Update the result on" : "Post the result on"} issue #{report.number}?
+        </h3>
+        <span className="needs-you-origin">{report.status}</span>
+      </div>
+      <p className="needs-you-summary">{report.title}</p>
+      <div className="needs-you-actions">
+        <button type="button" className="super-btn super-btn-primary" disabled={busy || !report.can_post} title={barred} onClick={onRead}>
+          Read the comment
+        </button>
+        <button type="button" className="super-btn super-btn-quiet" disabled={busy || !report.can_post} title={barred} onClick={onSkip}>
+          Don&apos;t post
+        </button>
+      </div>
+    </li>
+  );
 }
 
 /** A small form that names who an item is for. */
@@ -173,7 +215,7 @@ function AssignControl({ entry, busy, onAssign }: { entry: InboxEntry; busy: boo
   );
 }
 
-function NeedsYouItem({ entry, busy, onAnswer, onFix, onAssign, onOpenThread }: Omit<NeedsYouProps, "items"> & { entry: InboxEntry }) {
+function NeedsYouItem({ entry, busy, onAnswer, onFix, onAssign, onOpenThread }: Omit<NeedsYouProps, "items" | "reports" | "onAnswerReport"> & { entry: InboxEntry }) {
   const look = kindLook(entry);
   const outside = entry.tickets.length > 0 && entry.tickets.every((t) => !t.thread);
   const barred = entry.can_answer === false;
@@ -241,10 +283,12 @@ function NeedsYouItem({ entry, busy, onAnswer, onFix, onAssign, onOpenThread }: 
  * The Super-Agent's open questions to you, above the threads: one card per
  * decision, in plain words, with the answers it accepts (#564).
  */
-export function NeedsYou({ items, busy, onAnswer, onFix, onAssign, onOpenThread }: NeedsYouProps) {
+export function NeedsYou({ items, busy, onAnswer, onFix, onAssign, onOpenThread, reports = [], onAnswerReport }: NeedsYouProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [everyone, setEveryone] = useState(false);
-  if (items.length === 0) return null;
+  const [reading, setReading] = useState<IssueReport | null>(null);
+  const offered = onAnswerReport ? reports : [];
+  if (items.length + offered.length === 0 && !reading) return null;
   // The server says whose each item is once you set super_agent.person (#842).
   const knowsYou = items.some((entry) => entry.mine === true || entry.mine === false);
   const mine = items.filter((entry) => entry.mine === true);
@@ -254,7 +298,7 @@ export function NeedsYou({ items, busy, onAnswer, onFix, onAssign, onOpenThread 
       <button type="button" className="needs-you-bar" aria-expanded={!collapsed} onClick={() => setCollapsed((prev) => !prev)}>
         {collapsed ? <ChevronRight size={ICON} /> : <ChevronDown size={ICON} />}
         <span className="needs-you-label">Needs you</span>
-        <span className="needs-you-count">{knowsYou ? mine.length : items.length}</span>
+        <span className="needs-you-count">{(knowsYou ? mine.length : items.length) + offered.length}</span>
       </button>
       {collapsed ? null : (
         <>
@@ -268,7 +312,7 @@ export function NeedsYou({ items, busy, onAnswer, onFix, onAssign, onOpenThread 
               </button>
             </div>
           ) : null}
-          {shown.length === 0 ? (
+          {shown.length + offered.length === 0 ? (
             <p className="needs-you-empty">Nothing waits on you. Others have {items.length} open.</p>
           ) : (
             <ul className="needs-you-list">
@@ -283,10 +327,30 @@ export function NeedsYou({ items, busy, onAnswer, onFix, onAssign, onOpenThread 
                   onOpenThread={onOpenThread}
                 />
               ))}
+              {offered.map((report) => (
+                <IssueReportItem
+                  key={report.input_id}
+                  report={report}
+                  busy={busy}
+                  onRead={() => setReading(report)}
+                  onSkip={() => onAnswerReport?.(report, false)}
+                />
+              ))}
             </ul>
           )}
         </>
       )}
+      {reading ? (
+        <IssueReportDialog
+          report={reading}
+          busy={busy}
+          onClose={() => setReading(null)}
+          onPost={() => {
+            onAnswerReport?.(reading, true);
+            setReading(null);
+          }}
+        />
+      ) : null}
     </section>
   );
 }

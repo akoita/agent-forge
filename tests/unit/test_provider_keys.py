@@ -11,6 +11,8 @@ import httpx
 import pytest
 import respx
 
+from agent_forge.acp.provider_keys import _provider_status
+from agent_forge.config import ForgeConfig
 from agent_forge.llm.credentials import (
     CredentialError,
     CredentialStore,
@@ -253,6 +255,8 @@ def test_save_test_remove_never_echo_the_key(
         names = {p["provider"] for p in listing["providers"]}
         assert {"anthropic", "openai", "gemini", "openrouter"} <= names
         assert "openai-compatible" not in names  # reads no key by default
+        # Everyone who still needs a key is told where to get one.
+        assert all(p["keyUrl"].startswith("https://") for p in listing["providers"])
 
         saved = client.post(
             "/settings/provider-keys/save",
@@ -269,6 +273,8 @@ def test_save_test_remove_never_echo_the_key(
             "hasStoredKey": True,
             "storedLast4": "WXYZ",
             "canTest": True,
+            "keyUrl": "https://platform.openai.com/api-keys",
+            "keyNote": "",
         }
         assert store.get("OPENAI_API_KEY") == SECRET
         assert checks == [("openai", SECRET)]
@@ -323,3 +329,11 @@ def test_invalid_key_error_does_not_echo_input(tmp_path: Path) -> None:
         )
         assert unknown.status_code == 404
         assert SECRET not in unknown.text
+
+
+def test_provider_at_another_address_names_no_key_page(tmp_path: Path) -> None:
+    store = CredentialStore(tmp_path / "credentials.json")
+    settings = ForgeConfig().providers["gemini"]
+    assert _provider_status("gemini", settings, store)["keyUrl"]
+    elsewhere = settings.model_copy(update={"base_url": "https://gateway.example"})
+    assert _provider_status("gemini", elsewhere, store)["keyUrl"] == ""

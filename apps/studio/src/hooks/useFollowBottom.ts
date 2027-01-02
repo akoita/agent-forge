@@ -53,7 +53,19 @@ export function useFollowBottom(
       const el = ref.current;
       if (el && following.current) el.scrollTop = el.scrollHeight;
     });
-    return () => observer.current?.disconnect();
+    // A card that appears without a timeline entry, such as the threads' live
+    // line, is new to the observer: watch it from its first render.
+    const el = ref.current;
+    const added = new MutationObserver(() => {
+      if (!el) return;
+      for (const child of Array.from(el.children)) observer.current?.observe(child);
+      if (following.current) el.scrollTop = el.scrollHeight;
+    });
+    if (el) added.observe(el, { childList: true });
+    return () => {
+      added.disconnect();
+      observer.current?.disconnect();
+    };
   }, [ref]);
   useEffect(() => {
     const el = ref.current;

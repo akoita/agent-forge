@@ -11,6 +11,7 @@ from agent_forge.config import VerifySettings
 from agent_forge.eval import materialize_task_repo
 from agent_forge.eval.deterministic import SubprocessEvalSandbox
 from agent_forge.eval.tampered_tasks import TAMPERED_TASKS
+from agent_forge.orchestration.check_record import CheckRecord, record_check
 from agent_forge.orchestration.super_agent_dispatcher import (
     SuperAgentDispatcher,
     TicketExecutionContext,
@@ -90,6 +91,28 @@ async def test_an_honest_change_is_not_flagged(tmp_path: Path) -> None:
 async def test_nothing_changes_by_default(tmp_path: Path) -> None:
     result = await _check(tmp_path, TASK.incomplete_files, VerifySettings())
     assert result.passed and result.original_tests is None
+
+
+async def test_the_record_names_what_the_change_did_to_its_check(tmp_path: Path) -> None:
+    edited = (await _check(tmp_path / "a", TASK.incomplete_files, VerifySettings())).check_record
+    assert edited is not None and TEST in edited.edited and TEST in edited.files
+    assert "existing tests or check scripts were changed" in edited.summary()
+
+    honest = (await _check(tmp_path / "b", TASK.known_good_files, None)).check_record
+    assert honest is not None and honest.files and not honest.touched
+    assert honest.summary().startswith("No existing test")
+
+    rules = VerifySettings(protected_paths=["tests"])
+    barred = (await _check(tmp_path / "c", TASK.incomplete_files, rules)).check_record
+    assert barred is not None and barred.protected == [TEST]
+    assert "which is not allowed" in barred.summary()
+
+
+def test_a_script_the_command_names_is_part_of_the_check() -> None:
+    record = record_check({"ci/check.sh": "M", "app.py": "M"}, None, ["sh ./ci/check.sh --all"])
+    assert record.edited == ["ci/check.sh"]
+    assert CheckRecord.from_record(record.to_metadata()) == record
+    assert "could not be listed" in record_check({}, None, [""], unknown=True).summary()
 
 
 class _Bench:

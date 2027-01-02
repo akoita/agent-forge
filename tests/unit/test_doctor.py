@@ -10,6 +10,7 @@ from click.testing import CliRunner
 from agent_forge import doctor
 from agent_forge.cli import main
 from agent_forge.config import ForgeConfig, load_config
+from agent_forge.llm.credentials import KEY_PAGES
 from agent_forge.sandbox import preflight
 from agent_forge.sandbox.preflight import PreflightResult
 
@@ -64,6 +65,7 @@ def test_missing_key_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     key = _by_name(checks, "Model key")
     assert key.status == "missing"
     assert "GEMINI_API_KEY" in key.hint
+    assert KEY_PAGES["gemini"].url in key.hint
 
 
 def test_key_picks_provider(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

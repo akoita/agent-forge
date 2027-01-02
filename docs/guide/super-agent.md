@@ -12,12 +12,12 @@ It costs more than the Agent, because each task has its own worker. This part of
 
 ## Hand over work
 
-1. Choose **Super-Agent** under the prompt box. Your chat stays the same, so you can switch for one message.
+1. Choose **Super-Agent** under the prompt box, or **Hand them to the Super-Agent** in an empty chat. Your chat stays the same, so you can switch for one message.
 2. Name each task:
 
    > In parallel: add a version() function to app.py with a test, and write a CONTRIBUTING.md that says how to run the tests.
 
-3. Watch the cards. Each task is a **thread**. Choose **Open** to follow one, or to send it a message. A message to a thread that is working waits until it finishes, then the thread runs again. Changed your mind? Choose **Remove** beside the waiting message.
+3. Watch the cards. Each task is a **thread**, and it ends as **Ready** when its work is finished. Choose **Open** to follow one, or to send it a message. A message to a thread that is working waits until it finishes, then the thread runs again. Changed your mind? Choose **Remove** beside the waiting message.
 
 ![Two finished threads, both checked, with the Apply all button](images/super-agent.png)
 
@@ -30,19 +30,31 @@ Give the command that proves the work is right, and every thread must pass it:
 
 Run that command yourself first. If it already fails, every thread that does not fix it fails too.
 
-Without a check, threads end as **Committed, unchecked**: read those changes with more care.
+Without a check, threads end as **Ready, unchecked**: read those changes with more care.
 
-A check may run for 30 minutes. If it needs longer, it is stopped and the thread keeps its work as **Committed, unchecked**. You can read the change, or choose **Open PR** and let your project's own checks on GitHub decide.
+A check may run for 30 minutes. If it needs longer, it is stopped and the thread keeps its work as **Ready, unchecked**. You can read the change, or choose **Open PR** and let your project's own checks on GitHub decide.
 
 ## Bring the work into your files
 
 1. Choose **Review** to read the changes.
 2. Choose **Apply all**. Studio puts the finished work together, runs your check on the result, and only then changes your files. If the check fails, your files stay as they were.
-3. Not happy? Choose **Undo**.
+3. Choose **See changes** to look at what arrived. Not happy? Choose **Undo**. Both stay in the chat the work came from.
 
 Changes arrive uncommitted, so you commit them when you are ready. If your project is on GitHub, Studio offers **Open PR** first instead: each thread becomes a pull request.
 
-Choose **Open PR**, read the title and description, change what you want, then choose **Open pull request**. The description says what changed, why, and how it was checked. Nothing is posted before you choose it.
+Choose **Open PR**, read the title and description, change what you want, then choose **Open pull request**. Nothing is posted before you choose it.
+
+The description starts with what helps a reviewer most, taken from Agent Forge's own record and not from the agent's words:
+
+| Line | What it tells you |
+| --- | --- |
+| **Check** | How the change was checked, and the result |
+| **Changed its own check** | Whether the agent edited the tests, or a file that decides the check |
+| **Not checked** | What nobody should take as checked |
+| **Risk** | Low, medium or high, with the reasons, such as a dependency or database change |
+| **Read first** | Up to five files to open first, and why |
+
+The agent's report of what it changed and why comes after that.
 
 The first time, it also asks you to sign in to GitHub, right on the thread. Then it opens the pull request:
 
@@ -50,6 +62,15 @@ The first time, it also asks you to sign in to GitHub, right on the thread. Then
 - Or follow the link to **create a token**. The permissions are already chosen: pick your repository, create the token, and paste it.
 
 The agents can use the same sign-in, and must ask you before they push or change anything on GitHub.
+
+## Tell an issue how its work went
+
+Work that came from a [GitHub issue](terminal.md#take-work-from-github-issues) can report back on that issue. When it is done, or waits for a person, **Needs you** shows **Post the result on issue #12?**
+
+1. Choose **Read the comment**. It opens as it will read on GitHub.
+2. Choose **Post on GitHub**, or close it to decide later.
+
+Each issue gets one comment. When the result changes, Studio asks again and updates the same comment. Choose **Don't post** to leave a result out: you are asked again only if it changes. People you invited cannot post, because the comment comes from your GitHub account.
 
 ## Is it slow or stuck?
 
@@ -122,7 +143,7 @@ Choose **Open** on the thread and read **Check output**. Then pick one:
 
 - **The work looks right, and something else was missing**, such as a service that was not running: fix that, then choose **Check again**. It costs nothing, because no model runs.
 - **The work is wrong:** choose **Try to fix**, or send the thread a message with what to do. It continues from the work it already did.
-- **You do not want it:** choose **Cancel**. This deletes the thread's work.
+- **You do not want it:** choose **Discard**. This deletes the thread's work.
 
 If it says that the change touches files that decide whether it passes, the thread changed a file you protected. **Try to fix** asks it to put the file back. To accept the change instead, see [Protect your tests](#protect-your-tests).
 

@@ -66,7 +66,7 @@ The plan is a Markdown record in the format of the [`product-file` skill](https:
 
 ### 3. Earlier checks stay true
 
-Before an item lands, its checkout runs the command of every finished item. A failure names the item that broke. The list comes from the plan on the main branch, so a thread cannot shorten it.
+An item's checkout runs the command of every finished item, and again before landing when other work landed meanwhile. A failure names the item that broke. The list is written when the work starts and completed from the ticket ledger, so a thread cannot shorten it.
 
 ### 4. Several people and agents
 
@@ -104,7 +104,7 @@ Each step can be reverted alone and has its own stop rule.
 | --- | --- | --- |
 | 1. Guided start (agent-toolkit) | An idea becomes a checked plan | Three people prefer a plain chat and a list |
 | 2. Build an item from the plan ([#1041](https://github.com/akoita/agent-forge/issues/1041)) | One action starts an agent with the item's brief and check. Built for the terminal: [build from a plan](../features/build-from-a-plan.md) | It is slower than pasting the task |
-| 3. Checks of finished items ([#1042](https://github.com/akoita/agent-forge/issues/1042)) | A test shows a later item that breaks an earlier one and cannot land | Step 4 shows no fewer breakages |
+| 3. Checks of finished items ([#1042](https://github.com/akoita/agent-forge/issues/1042)) | A test shows a later item that breaks an earlier one and cannot land. Built | Step 4 shows no fewer breakages |
 | 4. Trial on work that builds on itself ([#1043](https://github.com/akoita/agent-forge/issues/1043)) | The same product built from a plan and from one long request, judged by hidden checks | The plan gives no better result for its cost |
 | 5. The plan in Studio ([#1044](https://github.com/akoita/agent-forge/issues/1044)) | Each person sees what waits for them, and their answer carries their sign-in | Nobody opens it in two weeks |
 | 6. Reminders ([#1045](https://github.com/akoita/agent-forge/issues/1045)) | One note when something is due or can start | More than half are ignored |

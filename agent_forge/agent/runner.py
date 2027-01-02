@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, cast
 
 from agent_forge.agent.context import ContextEngine, ContextPolicy
+from agent_forge.agent.delegation import inherit_outside_text
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.prompts import build_hosted_system_prompt, build_system_prompt
 from agent_forge.config import ContextSettings
@@ -845,6 +846,14 @@ async def _attach_mcp_tools(
     return manager
 
 
+def _continued(saved_run: AgentRun | None, agent_config: AgentConfig) -> AgentRun | None:
+    """A saved run with today's limits and rules, and the prompt it started with."""
+    if saved_run is not None:
+        agent_config.system_prompt = saved_run.config.system_prompt
+        saved_run.config = agent_config
+    return saved_run
+
+
 def _prepare_agent_run_for_task(
     task: str,
     repo_path: str,
@@ -978,6 +987,7 @@ async def run_agent_task(
     instructions: str | None = None,
     renew_prompt: bool = False,
     connections: ConnectionOptions | None = None,
+    saved_run: AgentRun | None = None,
 ) -> AgentRun:
     """Compose dependencies and execute an agent task via :func:`execute_agent_run`.
 
@@ -997,6 +1007,7 @@ async def run_agent_task(
     *renew_prompt* writes a new system prompt for a session that carries another
     role's, instead of keeping the one it has. Pass *connections* to let the agent
     use the services the user connected; without it the run has none.
+    Pass *saved_run* to continue a paused run with *agent_config* as it is now.
 
     Raises:
         ImageInputUnsupportedError: *task_images* is set and the model cannot read images.
@@ -1045,7 +1056,7 @@ async def run_agent_task(
             cancellation_token=cancellation_token,
             react_loop_fn=react_loop_fn,
         )
-        agent_run = _prepare_agent_run_for_task(
+        agent_run = _continued(saved_run, agent_config) or _prepare_agent_run_for_task(
             task,
             repo_path,
             tools,
@@ -1067,6 +1078,7 @@ async def run_agent_task(
             connections_note=connection_session.note if connection_session else "",
         )
         run_holder.append(agent_run)
+        inherit_outside_text(agent_run)
 
         llm = _build_llm_instance(cfg, provider_name, api_key, provider_factory)
         await _ensure_image_support(llm, agent_config, task_images)

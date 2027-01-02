@@ -30,6 +30,28 @@ MAX_KEY_LENGTH = 1024
 KeySource = Literal["env", "stored", ""]
 
 
+@dataclass(frozen=True)
+class KeyPage:
+    """Where a company hands out API keys, and what to know first."""
+
+    url: str
+    note: str = ""
+
+
+KEY_PAGES: dict[str, KeyPage] = {
+    "gemini": KeyPage(
+        "https://aistudio.google.com/apikey", "A free one works, with a daily limit."
+    ),
+    "anthropic": KeyPage("https://platform.claude.com"),
+    "openai": KeyPage("https://platform.openai.com/api-keys"),
+    "mistral": KeyPage("https://console.mistral.ai/api-keys"),
+    "deepseek": KeyPage("https://platform.deepseek.com/api_keys"),
+    "moonshot": KeyPage("https://platform.kimi.ai"),
+    "openrouter": KeyPage("https://openrouter.ai/keys"),
+}
+"""Key pages by provider, for every interface that asks for a key."""
+
+
 class CredentialError(ValueError):
     """Raised for an invalid key name or value. Never carries the key itself."""
 
@@ -167,4 +189,20 @@ def missing_key_message(provider_name: str, env_name: str) -> str:
     return (
         f"No API key for provider '{provider_name}'. Add one in Studio (API keys) "
         f"or set the {env_name} environment variable."
+    )
+
+
+ANY_KEY = (
+    f"GEMINI_API_KEY (free at {KEY_PAGES['gemini'].url}), ANTHROPIC_API_KEY, "
+    "OPENAI_API_KEY, MISTRAL_API_KEY, "
+    "DEEPSEEK_API_KEY, MOONSHOT_API_KEY or OPENROUTER_API_KEY"
+)
+"""The keys any one of which is enough, for messages."""
+
+
+def missing_key_help(provider_name: str, env_name: str) -> str:
+    """:func:`missing_key_message` for a program, with the other ways to go on."""
+    return (
+        f"{missing_key_message(provider_name, env_name)} When you name no provider, any one of "
+        f"these keys is enough: {ANY_KEY}. Run `agent-forge doctor` to check the whole setup."
     )

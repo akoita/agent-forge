@@ -18,6 +18,8 @@ The guided plan ends at merged work. For a product people use, the risky part st
 | Pipelines should sign in with short-lived tokens, hold the least permission, and wait for a person before production ([OWASP CI/CD cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/CI_CD_Security_Cheat_Sheet.html)) | The product's pipeline deploys, not the agent |
 | Makers covered by the EU Cyber Resilience Act must give an early warning within 24 hours of learning that a vulnerability is being exploited, since 11 September 2026 ([European Commission](https://digital-strategy.ec.europa.eu/en/policies/cra-reporting)) | Write down who receives reports before going online. A specialist says whether the law covers the product |
 
+On paper, the pilot found that four lines added something to its host's own guide: how we know it works, how to go back, what is stored, and who receives problems. Where it runs, how it goes online and what it costs did not. Nothing has gone online yet.
+
 ## Goals and non-goals
 
 | Goals | Non-goals |
@@ -45,15 +47,18 @@ flowchart LR
 
 ### 1. The running record
 
-One Markdown file per product, in the format of the `product-file` skill. It has seven lines to answer, and the plan asks for them only when something is about to go online.
+One Markdown file per product, in the format of the `product-file` skill. It has eight lines to answer.
+
+**When to ask.** Some answers change the design, so the plan asks them before the first item that stores data: the data's region, what logs and addresses may hold, and whether the older version can read what the newer one writes. The rest waits until something is about to go online. A pilot that filled in this record late had to change items it had not built yet.
 
 | Line | What counts as answered |
 | --- | --- |
 | Where it runs | The host, the region and the account's owner |
 | How it goes online | The pipeline or command that deploys one named version |
 | How we know it works | One to four commands that read the live product, each with the expected answer |
-| How to go back | The steps, and the date someone tried them |
-| What is stored | Nothing, or where the backup is and the date a restore worked |
+| How to go back | The steps, the date someone tried them, and what happens to data the newer version wrote |
+| What is stored | Nothing, or the region, where the backup is and the date a restore worked. Includes what the host itself keeps about visitors |
+| How an update arrives | How people who already use the product get the new version, also an installed or offline copy |
 | What it may cost | A monthly limit, and what stops or warns at the limit |
 | Who receives problems | A private address for security reports, and who answers |
 
@@ -108,7 +113,7 @@ Today's incident intake reads labelled repository issues, which are public in a 
 
 | Step | Done when | Stop if |
 | --- | --- | --- |
-| 1. One product by hand, on a free plan | A small pilot product is online, was rolled back once and restored once, with the record filled in as Markdown | The seven lines changed nothing that the host's own guide would have missed |
+| 1. One product by hand, on a free plan | A small pilot product is online, was rolled back once and restored once, with the record filled in as Markdown | The eight lines changed nothing that the host's own guide would have missed |
 | 2. The running record in agent-toolkit | The check refuses a record whose way back was never tried | Step 1 stops |
 | 3. Live checks on a schedule | A check that starts failing becomes one proposed fix, not a stream of messages | More than half are false alarms |
 | 4. Private way in for security reports | A made-up report goes from receipt to release with nothing public before the release | A host's private reporting already covers it |

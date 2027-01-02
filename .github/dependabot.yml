@@ -16,6 +16,10 @@ updates:
       day: "monday"
       time: "04:00"
       timezone: "Europe/Paris"
+    # Version 2 has another API, which agent_forge/agent/treesitter.py cannot use.
+    ignore:
+      - dependency-name: "tree-sitter-language-pack"
+        update-types: ["version-update:semver-major"]
     cooldown:
       default-days: 7
     groups:

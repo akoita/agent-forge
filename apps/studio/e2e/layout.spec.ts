@@ -53,7 +53,7 @@ test("the Super-Agent chat and the editor share a resizable split", async ({ pag
   await mockBridge(page, saved);
   await connect(page);
 
-  await page.getByRole("button", { name: "Super-Agent" }).click();
+  await page.getByRole("button", { name: "Super-Agent", exact: true }).click();
   await page.getByRole("complementary", { name: "Workspace Explorer" }).getByText("main.py").click();
   const editor = page.locator(".studio-editor-column");
   await expect(editor).toBeVisible();

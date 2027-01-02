@@ -4,7 +4,7 @@ Bring the work of finished [Super-Agent threads](studio-super-agent.md) into you
 
 ## What it does
 
-A committed thread lands in one of three ways. Studio picks the first button for your folder:
+A ready thread lands in one of three ways. Studio picks the first button for your folder:
 
 | Button | What it does | Your checkout | First when |
 | --- | --- | --- | --- |
@@ -14,7 +14,7 @@ A committed thread lands in one of three ways. Studio picks the first button for
 
 ```mermaid
 flowchart LR
-  C[Committed on its branch] -->|Open PR| P[Pull request on GitHub]
+  C[Ready on its branch] -->|Open PR| P[Pull request on GitHub]
   P -->|merged on GitHub| L[Card offers Pull]
   L -->|Pull: fast-forward only| B[In your branch]
   C -->|Apply all| A[Uncommitted edits in your files]
@@ -38,6 +38,7 @@ flowchart TD
 ```
 
 - **Check.** The folder's check command runs once, on the combined result, in a sandbox. Without a folder check, the threads' own check commands run instead. If you edit one of the same files meanwhile, nothing is written and Studio asks you to apply again.
+- **See changes.** It opens the diffs of the applied threads, beside **Undo**.
 - **Undo.** It keeps edits you made since. When they touch the same lines, nothing is undone. It works for the last batch, until you commit.
 - **One thread only.** Open the **…** menu on its card and choose **Apply only this thread** or **Merge with git**.
 - **Apply as they finish.** Turn it on under **Threads → Thread settings**. Only threads that passed their check are applied; the others wait. It is off by default, and the Super-Agent cannot turn it on. A thread that keeps clashing waits for you after two tries.
@@ -47,7 +48,7 @@ Threads start by themselves but your files change only on your click, or by that
 ## Pull requests, clashes and merges
 
 - **Pull request, the usual way.** Studio checks open pull requests on GitHub about once a minute. When one merges there, the card says so and offers **Pull**. Pull fast-forwards your branch from `origin`. It refuses, with the reason, when your branch has its own commits or your uncommitted edits touch the same files.
-- **Applying one thread.** It writes nothing unless every file merges cleanly. When your edits change the same lines as the thread, the card names the files and nothing changes. Your staged changes stay staged. In **Review diff**, **Apply to my file** applies one file the same way.
+- **Applying one thread.** It writes nothing unless every file merges cleanly. When your edits change the same lines as the thread, the card names the files and nothing changes. Your staged changes stay staged. In **Review diff**, **Apply this file** applies one file the same way.
 - **When lines clash.** The card offers two ways forward:
   - **Resolve with the thread** runs the thread again from its own work, with your current version of each clashing file merged in and conflict markers where lines clash. The thread resolves them in its worktree and commits. Your files and index are not touched. When the thread is ready again, applying it merges cleanly.
   - **Apply with conflict markers** writes the change into your files, with `<<<<<<< your files` and `>>>>>>> thread` markers around the clashing lines. Fix them, then commit. A file that one side added or removed still blocks this; resolve it with the thread instead.

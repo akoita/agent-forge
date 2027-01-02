@@ -95,7 +95,7 @@ class NamedLikeCommand:
 
     def shown(self) -> str:
         """The paths on one line, each safe to print."""
-        text = ", ".join(_shown(path) for path in self.paths)
+        text = ", ".join(shown_path(path) for path in self.paths)
         return f"{text} and {self.more} more" if self.more else text
 
     def summary(self) -> str:
@@ -109,12 +109,12 @@ class NamedLikeCommand:
                 "Look at them before you trust the check"
             )
         if self.unread:
-            scripts = ", ".join(_shown(path) for path in self.unread)
+            scripts = ", ".join(shown_path(path) for path in self.unread)
             parts.append(f"Could not read the names in {scripts}")
         return ". ".join(parts)
 
 
-def _shown(path: str) -> str:
+def shown_path(path: str) -> str:
     """*path* on one line, in backticks, with nothing that could end them."""
     return "`" + one_line(path).replace("`", "'") + "`"
 

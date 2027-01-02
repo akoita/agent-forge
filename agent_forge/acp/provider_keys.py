@@ -14,6 +14,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 
 from agent_forge.llm.credentials import (
+    KEY_PAGES,
     CredentialError,
     CredentialStore,
     mask_key,
@@ -63,6 +64,8 @@ def _provider_status(
     env_name = settings.api_key_env
     resolved = resolve_api_key(env_name, store)
     stored = store.get(env_name)
+    # A provider pointed at another address hands out its keys somewhere else.
+    page = None if settings.base_url and name != "openrouter" else KEY_PAGES.get(name)
     return {
         "provider": name,
         "envVar": env_name,
@@ -71,6 +74,8 @@ def _provider_status(
         "hasStoredKey": bool(stored),
         "storedLast4": mask_key(stored) if stored else None,
         "canTest": supports_key_check(name, settings.base_url),
+        "keyUrl": page.url if page else "",
+        "keyNote": page.note if page else "",
     }
 
 

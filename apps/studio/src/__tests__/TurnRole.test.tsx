@@ -68,6 +68,14 @@ function Chat({ onSend, ...over }: Partial<AgentPanelProps> & { onSend?: AgentPa
 }
 
 describe("one chat, two agents", () => {
+  it("points from the empty Agent chat to the Super-Agent, and hands over in one click", async () => {
+    const user = userEvent.setup();
+    render(<Chat />);
+    await user.click(screen.getByRole("button", { name: "Hand them to the Super-Agent" }));
+    expect(screen.getByText("Improve three things at once")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hand them to the Super-Agent" })).not.toBeInTheDocument();
+  });
+
   it("keeps the draft when you switch, and sends it to the agent you picked", async () => {
     const user = userEvent.setup();
     const onSend = vi.fn();
@@ -219,6 +227,6 @@ describe("the open chat's status", () => {
       finish({ stopReason: "end_turn" });
       await turn;
     });
-    expect(result.current.verification.status).toBe("unchecked");
+    expect(result.current.verification.status).toBe("idle");
   });
 });

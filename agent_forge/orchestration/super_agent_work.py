@@ -10,13 +10,15 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.agent.budget import stop_on_cancel
 from agent_forge.agent.check_integrity import CHECK_TAMPERED_REASON, describe_protected_paths
+from agent_forge.agent.command_names import NAMED_LIKE_COMMAND_KEY
 from agent_forge.agent.core import react_loop
 from agent_forge.agent.cut_turn import begin_turn, end_turn
 from agent_forge.agent.frozen_spec import write_frozen_files
@@ -32,6 +34,7 @@ from agent_forge.agent.subagent import (
     build_worker_registry,
 )
 from agent_forge.host_git import isolated_git_env, safe_git_argv
+from agent_forge.orchestration.check_record import CHECK_RECORD_KEY, record_check
 from agent_forge.orchestration.inner_git import describe_repositories, inner_git
 from agent_forge.orchestration.super_agent import (
     _READ_ONLY_KINDS,
@@ -74,7 +77,9 @@ if TYPE_CHECKING:
     from agent_forge.agent.removed_code import RemovedCode
     from agent_forge.config import VerifySettings
     from agent_forge.llm.base import LLMProvider
+    from agent_forge.orchestration.check_record import CheckRecord
     from agent_forge.orchestration.events import EventBus
+    from agent_forge.orchestration.passing_work import PassingWork
     from agent_forge.orchestration.worktree import IntegrationResult
     from agent_forge.sandbox.base import Sandbox
 
@@ -195,6 +200,8 @@ class TicketExecutionContext:
     conflict_context: ConflictContext | None = None
     spec_text: str = ""
     """The approved spec the ticket belongs to, in words for the worker (#837)."""
+    passing: PassingWork | None = None
+    """Notes the change each time the ticket's check passes inside the run (#1057)."""
 
 
 @dataclass(frozen=True)
@@ -290,6 +297,17 @@ class TicketVerificationResult:
     """What the originals of the tests this change edited say; ``None`` when not compared."""
     named_like_command: NamedLikeCommand | None = None
     """What a passing change adds under a name its check commands use; ``None`` when nothing."""
+    check_record: CheckRecord | None = None
+    """What the change did to its own check; ``None`` when no change was checked (#843)."""
+
+    def evidence(self) -> dict[str, Any]:
+        """The ticket metadata that says how far this result can be trusted."""
+        compared, alike, record = self.original_tests, self.named_like_command, self.check_record
+        return {
+            ORIGINAL_TESTS_KEY: asdict(compared) if compared is not None else {},
+            NAMED_LIKE_COMMAND_KEY: asdict(alike) if alike else {},
+            CHECK_RECORD_KEY: record.to_metadata() if record is not None else {},
+        }
 
 
 @dataclass(frozen=True)
@@ -510,6 +528,8 @@ class SubagentTicketWorker:
         host_access = RequestHostAccessTool()
         if can_request_hosts:
             child_tools.register(host_access, replace=True)
+        if ctx.passing is not None and not is_read_only:
+            ctx.passing.watch(child_tools)
         prompt = _format_ticket_prompt(ctx)
         if not is_read_only and not is_investigation:
             prompt += describe_protected_paths(
@@ -1038,11 +1058,13 @@ async def verify_patch_independently(
         changed, failure = await asyncio.to_thread(
             _protected_change, candidate, verifier_dir, rules, always=bool(mode)
         )
+        seen = record_check(changed, rules, _commands(candidate), unknown=_unlisted(patch, changed))
+        finished = partial(_finished, seen, sandbox_cfg)
         if failure is not None:
-            return failure
+            return replace(failure, check_record=seen)
         decided, shown = await _check_by_mode(mode, candidate, verifier_dir, changed, rules)
         if decided is not None:
-            return _with_setup_note(decided, sandbox_cfg)
+            return finished(decided)
 
         # Read before any check runs: a check could alter the files.
         alike = await asyncio.to_thread(_named_like_command, candidate, verifier_dir, changed)
@@ -1052,15 +1074,21 @@ async def verify_patch_independently(
             write_frozen_files(spec.spec, verifier_dir)
             judged = await _check_spec(spec, verifier_dir, repo_root, base_revision, _run)
             if not judged.passed or (spec.required and not (verifier_fn or cleaned_cmd)):
-                return _with_setup_note(_with_named_like_command(judged, alike), sandbox_cfg)
+                return finished(_with_named_like_command(judged, alike))
         if verifier_fn is not None:
             own = await verifier_fn(ticket, verifier_dir, patch, base_revision)
         else:
             own = await _check_command(candidate, verifier_dir, changed, rules)
         if judged is not None:
             own = replace(own, summary=f"{judged.summary}. {own.summary}", spec=judged.spec)
-        done = _with_named_like_command(_after(shown, own), alike)
-        return _with_setup_note(done, sandbox_cfg)
+        return finished(_with_named_like_command(_after(shown, own), alike))
+
+
+def _finished(
+    seen: CheckRecord, config: SandboxConfig, result: TicketVerificationResult
+) -> TicketVerificationResult:
+    """Add to *result* what the change did to its own check, and which setup was skipped."""
+    return _with_setup_note(replace(result, check_record=seen), config)
 
 
 def _after(shown: str, result: TicketVerificationResult) -> TicketVerificationResult:
@@ -1082,11 +1110,19 @@ def _named_like_command(
     """List what the candidate adds under a name its spec's or its own command uses."""
     if not candidate.patch.strip():
         return None
+    return named_like_command(changed, _commands(candidate), checkout, candidate.base_revision)
+
+
+def _unlisted(patch: str, changed: dict[str, str]) -> bool:
+    """Whether the files of a change that is not empty could not be listed."""
+    return bool(patch.strip()) and not changed
+
+
+def _commands(candidate: _Candidate) -> list[str]:
+    """Every command that checks the candidate: its spec's, then its own."""
     spec = candidate.spec
     commands = [check.command for check in spec.spec.commands] if spec is not None else []
-    return named_like_command(
-        changed, [*commands, candidate.command], checkout, candidate.base_revision
-    )
+    return [*commands, candidate.command]
 
 
 def _with_named_like_command(

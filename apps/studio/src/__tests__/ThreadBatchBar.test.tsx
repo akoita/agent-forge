@@ -120,6 +120,34 @@ describe("ThreadBatchBar", () => {
 });
 
 describe("ThreadUpdate", () => {
+  it("offers Undo and the applied changes only in the chat whose threads were applied", async () => {
+    const user = userEvent.setup();
+    const onReviewAll = vi.fn();
+    const applied = ["a", "b"].map((id) =>
+      thread(id, { chat_id: "now", status: "merged", landed: "applied", branch: "" }),
+    );
+    const view = (chatId: string) => (
+      <ThreadUpdate
+        threads={[...applied, thread("z", { chat_id: "other", status: "running", live: true })]}
+        chatId={chatId}
+        busy={false}
+        integrations={{}}
+        actions={() => ({ onOpen: vi.fn(), folder: LOCAL })}
+        folder={LOCAL}
+        batch={batch()}
+        onApplyAll={vi.fn()}
+        onReviewAll={onReviewAll}
+        onUndoApply={vi.fn()}
+      />
+    );
+    const { rerender } = render(view("now"));
+    await user.click(screen.getByRole("button", { name: "See changes" }));
+    expect(onReviewAll.mock.calls[0][0].map((t: SuperThread) => t.id)).toEqual(["a", "b"]);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    rerender(view("other"));
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  });
+
   it("applies this chat's threads and an earlier chat's only once they are shown", async () => {
     const user = userEvent.setup();
     const onApplyAll = vi.fn();
@@ -134,7 +162,7 @@ describe("ThreadUpdate", () => {
         onApplyAll={onApplyAll}
       />,
     );
-    expect(screen.queryByText(/committed, to open a PR/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ready, to open a PR/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Apply all" }));
     expect(onApplyAll).toHaveBeenCalledWith(["a", "b"]);
     // Once they are on screen, one click takes them too.

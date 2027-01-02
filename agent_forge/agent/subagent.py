@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.context import ContextEngine
 from agent_forge.agent.core import react_loop
+from agent_forge.agent.delegation import add_cost_to_caller
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.agent.refusals import refusal_stop, refused_count
@@ -344,6 +345,7 @@ class SubagentRunner:
             )
             return child_run
         finally:
+            add_cost_to_caller(child_run)
             try:
                 if started_own:
                     await sandbox.stop()

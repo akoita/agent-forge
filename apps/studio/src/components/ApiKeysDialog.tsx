@@ -1,4 +1,4 @@
-import { KeyRound, Lock } from "lucide-react";
+import { ExternalLink, KeyRound, Lock } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DialogHeader } from "./DialogHeader";
 import type { ProviderKeyCheck, ProviderKeyStatus } from "../types/workspace";
@@ -42,17 +42,17 @@ function describe(status: ProviderKeyStatus): string {
   if (status.source === "stored") {
     return status.storedLast4 ? `Saved key, ends ${status.storedLast4}.` : "Saved key.";
   }
-  return "No key.";
+  return "";
 }
 
-function pill(status: ProviderKeyStatus): { label: string; tone: "set" | "missing" } {
+function pill(status: ProviderKeyStatus): string {
   if (status.source === "env") {
-    return { label: "From environment", tone: "set" };
+    return "From environment";
   }
   if (status.source === "stored") {
-    return { label: "Saved", tone: "set" };
+    return "Saved";
   }
-  return { label: "No key", tone: "missing" };
+  return "";
 }
 
 /**
@@ -188,10 +188,12 @@ export function ApiKeysDialog({
                 <div className="api-keys-summary">
                   <div className="api-keys-name">
                     <strong>{providerLabel(status.provider)}</strong>
-                    <span className={`api-keys-pill is-${badge.tone}`}>
-                      <span className="api-keys-dot" aria-hidden="true" />
-                      {badge.label}
-                    </span>
+                    {badge ? (
+                      <span className="api-keys-pill is-set">
+                        <span className="api-keys-dot" aria-hidden="true" />
+                        {badge}
+                      </span>
+                    ) : null}
                   </div>
                   <div className="api-keys-actions">
                     {status.source && status.canTest ? (
@@ -240,7 +242,16 @@ export function ApiKeysDialog({
                   </div>
                 </div>
                 <div className="api-keys-detail">
-                  <span className="api-keys-status">{describe(status)}</span>
+                  {status.source === null && status.keyUrl ? (
+                    <span className="api-keys-status">
+                      <a href={status.keyUrl} target="_blank" rel="noreferrer" className="api-keys-get">
+                        Get a key <ExternalLink size={12} aria-hidden="true" />
+                      </a>
+                      {status.keyNote ? ` ${status.keyNote}` : null}
+                    </span>
+                  ) : (
+                    <span className="api-keys-status">{describe(status)}</span>
+                  )}
                   <span className="api-keys-env">{status.envVar}</span>
                 </div>
                 {status.source === "env" && status.hasStoredKey ? (

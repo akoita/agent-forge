@@ -44,6 +44,10 @@ class GitHubSignInError(PullRequestError):
         self.repo = repo
 
 
+class CommentGoneError(PullRequestError):
+    """The comment to update is no longer on GitHub."""
+
+
 @dataclass
 class _HostOnly:
     """Stands in for a sandbox: these tools only need the folder on the host."""
@@ -237,6 +241,14 @@ class IssueComments:
             headers["Authorization"] = f"Bearer {token}"
         return httpx.AsyncClient(timeout=20, headers=headers, transport=self._transport)  # type: ignore[arg-type]
 
+    def _require_sign_in(self) -> None:
+        if not github_token():
+            raise GitHubSignInError(
+                "Sign in to GitHub to post this comment: run 'agent-forge auth login github', "
+                "or set GITHUB_TOKEN.",
+                repo=self._repo,
+            )
+
     async def _call(self, method: str, path: str, **kwargs: Any) -> Any:
         import httpx
 
@@ -245,12 +257,18 @@ class IssueComments:
                 resp = await client.request(method, f"{self._api_url}{path}", **kwargs)
         except httpx.HTTPError as exc:
             raise PullRequestError(f"Could not reach GitHub: {exc}") from exc
+        if resp.status_code == 404 and method == "PATCH":
+            raise CommentGoneError("The earlier comment is no longer on GitHub.")
         if resp.status_code not in {200, 201}:
-            raise PullRequestError(f"GitHub answered {resp.status_code} on {method} {path}.")
+            said = f"GitHub answered {resp.status_code} on {method} {path}."
+            raise _failure(said, self._repo, needs="Issues")
         return resp.json()
 
     async def find(self, number: int, marker: str) -> int | None:
-        """Return the id of the first comment on issue *number* containing *marker*."""
+        """Return the id of the first comment on issue *number* whose last line is *marker*.
+
+        A comment that only quotes a report has the marker elsewhere, and is left alone.
+        """
         for page in range(1, 11):
             items = await self._call(
                 "GET",
@@ -258,7 +276,7 @@ class IssueComments:
                 params={"per_page": "100", "page": str(page)},
             )
             for item in items:
-                if marker in str(item.get("body") or ""):
+                if str(item.get("body") or "").rstrip().splitlines()[-1:] == [marker]:
                     return int(item["id"])
             if len(items) < 100:
                 return None
@@ -266,13 +284,20 @@ class IssueComments:
 
     async def create(self, number: int, body: str) -> int:
         """Post *body* on issue *number* and return the comment id."""
+        self._require_sign_in()
         data = await self._call(
             "POST", f"/repos/{self._repo}/issues/{number}/comments", json={"body": body}
         )
         return int(data["id"])
 
     async def update(self, comment_id: int, body: str) -> None:
-        """Replace the text of comment *comment_id*."""
+        """Replace the text of comment *comment_id*.
+
+        Raises:
+            CommentGoneError: The comment was deleted.
+            PullRequestError: GitHub refused the change.
+        """
+        self._require_sign_in()
         await self._call(
             "PATCH", f"/repos/{self._repo}/issues/comments/{comment_id}", json={"body": body}
         )
@@ -294,6 +319,7 @@ def pull_current_branch(root: Path) -> str:
 
 
 __all__ = [
+    "CommentGoneError",
     "GitHubSignInError",
     "IssueComments",
     "PullRequestError",

@@ -59,7 +59,7 @@ test("the Super-Agent keeps one header bar and a draggable thread divider", asyn
     }),
   );
   await connect(page);
-  await page.getByRole("button", { name: "Super-Agent" }).click();
+  await page.getByRole("button", { name: "Super-Agent", exact: true }).click();
 
   // The thread summary sits in the panel header: no second bar under it.
   const panel = page.getByRole("complementary", { name: "Chat" });
@@ -92,4 +92,16 @@ test("the Super-Agent keeps one header bar and a draggable thread divider", asyn
   await expect.poll(async () => (await side.boundingBox())!.width).toBeGreaterThan(before + 100);
   await expect.poll(() => (saved.layout as { threadPaneWidth?: number } | null)?.threadPaneWidth ?? 0).toBeGreaterThan(50);
   await page.screenshot({ path: "test-results/super-one-bar.png" });
+
+  // With another pane open there is no room for both: the thread covers the chat, and Chat leads back.
+  await page.route("**/workspace/file**", (route) =>
+    json(route, { path: "main.py", content: "print('hi')\n", size: 12, mtime_ns: 1 }),
+  );
+  await page.setViewportSize({ width: 1010, height: 768 });
+  await page.getByRole("complementary", { name: "Workspace Explorer" }).getByText("main.py").click();
+  await expect(side).toBeVisible();
+  await expect(panel.locator(".agent-split-main")).toBeHidden();
+  await side.getByRole("button", { name: "Chat", exact: true }).click();
+  await expect(side).toHaveCount(0);
+  await expect(panel.getByRole("textbox", { name: /prompt/i })).toBeVisible();
 });

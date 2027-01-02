@@ -137,6 +137,16 @@ agent-forge verify-evidence out/run.json.intoto.jsonl --key ~/.agent-forge/evide
 
 It prints `VERIFIED` when the signature and the patch match. To add your signed approval and link the report with its spec, see [evidence chain](../features/evidence-chain.md). To sign every run, or to check in CI without Python, see [signed run evidence](../features/signed-evidence.md).
 
+## Score an agent you built
+
+If you [built an agent in Python](../features/agentic-apps.md), count how many of your cases it gets right:
+
+```bash
+agent-forge score run path/to/app.py:agent cases.yaml --report before.json
+```
+
+Expected result: a `pass` or `FAIL` line for each case, then the pass rate, the cost and the time. After a change, write a second report and run `agent-forge score compare before.json after.json`. [How to write cases](../features/score-your-agent.md).
+
 ## Take work from GitHub issues
 
 Label an issue `agent-forge` on GitHub, then bring every labelled issue in as Super-Agent work:
@@ -166,7 +176,15 @@ To tell each issue how its work went, run:
 agent-forge super report --repo .
 ```
 
-Each issue gets one comment from your GitHub account: where the work stands, each part's check, its pull request and its risk lane. Later runs edit that comment, and post nothing when nothing changed. Run both commands from a schedule to keep issues current.
+It shows each comment and asks before it posts it from your GitHub account. The comment says:
+
+- where the work stands, each part's check and its pull request;
+- whether the agent changed the tests or files that decide its own check;
+- how risky the change is, and why.
+
+Later runs edit that comment, and ask nothing when nothing changed. To keep issues current from a schedule, where nobody can answer, add `--yes`: it posts every comment without asking. Without it, a schedule posts nothing and exits with 1.
+
+In Studio, finished work from an issue appears under **Needs you** ([how](super-agent.md#tell-an-issue-how-its-work-went)).
 
 | If it says | What to do |
 | --- | --- |

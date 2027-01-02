@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.agent.budget import StopRequested, await_unless_stopped
+from agent_forge.agent.delegation import calling
 from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
 from agent_forge.agent.hooks import (
     HookDecision,
@@ -26,6 +27,7 @@ from agent_forge.agent.models import AgentRun, ToolInvocation
 from agent_forge.agent.private_details import screen_outgoing
 from agent_forge.agent.stopped_call import stopped_result, was_stopped
 from agent_forge.agent.tool_progress import ToolProgress, report_progress
+from agent_forge.agent.waiting_approvals import judging_call
 from agent_forge.llm.base import Message, Role, ToolCall
 from agent_forge.llm.errors import ToolExecutionError
 from agent_forge.observability import (
@@ -822,16 +824,17 @@ async def _execute_tool_call(
         iteration=run.iterations,
     )
 
-    approved_arguments = await _check_approval(
-        run,
-        tool_call,
-        approval_gate,
-        event_bus,
-        idempotency_key=idempotency_key,
-        side_effecting=side_effecting,
-        journal=journal,
-        tool=tool,
-    )
+    with judging_call(run, idempotency_key, tool, journal):
+        approved_arguments = await _check_approval(
+            run,
+            tool_call,
+            approval_gate,
+            event_bus,
+            idempotency_key=idempotency_key,
+            side_effecting=side_effecting,
+            journal=journal,
+            tool=tool,
+        )
     if approved_arguments is None:
         return
     exec_call = tool_call
@@ -940,11 +943,12 @@ async def _execute_with_retry(
             async with _watched_output(
                 tool, tool_call, call_args, sandbox, run.id, event_bus, kept
             ):
-                result = await await_unless_stopped(
-                    tool.execute(call_args, sandbox),  # type: ignore[attr-defined]
-                    cancellation_token,
-                    grace_seconds=grace,
-                )
+                with calling(run, str(getattr(tool, "name", ""))):
+                    result = await await_unless_stopped(
+                        tool.execute(call_args, sandbox),  # type: ignore[attr-defined]
+                        cancellation_token,
+                        grace_seconds=grace,
+                    )
             return _masked(result, sandbox)
 
         except ToolExecutionError as exc:

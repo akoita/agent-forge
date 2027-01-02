@@ -76,6 +76,20 @@ class TokenUsage:
             reported_cost_usd=combined_cost,
         )
 
+    def __sub__(self, other: TokenUsage) -> TokenUsage:
+        """Take *other*, a part of this usage, out of it."""
+        reported = self.reported_cost_usd
+        if reported is not None:
+            reported = max(0.0, reported - (other.reported_cost_usd or 0.0))
+        return TokenUsage(
+            prompt_tokens=self.prompt_tokens - other.prompt_tokens,
+            completion_tokens=self.completion_tokens - other.completion_tokens,
+            total_tokens=self.total_tokens - other.total_tokens,
+            cached_prompt_tokens=self.cached_prompt_tokens - other.cached_prompt_tokens,
+            reasoning_tokens=self.reasoning_tokens - other.reasoning_tokens,
+            reported_cost_usd=reported,
+        )
+
 
 @dataclass(frozen=True)
 class ImageContent:

@@ -166,6 +166,7 @@ export function Workbench() {
 
         {views.agent ? (
           <ChatPanel
+            scratch={store.scratch}
             threadPaneWidth={layout.threadPaneWidth}
             onThreadPaneWidthChange={(value) => updateLayout({ threadPaneWidth: value })}
             chat={{
@@ -287,6 +288,10 @@ export function Workbench() {
             onAnswerInbox={client.resolveInboxItem ? (id, decision, done) => void superAgent.resolveInbox(id, decision, done) : undefined}
             onAssignInbox={client.assignInboxItem ? (id, owners) => void superAgent.assignInbox(id, owners) : undefined}
             onFixInbox={client.fixInboxItem ? (id) => void superAgent.fixInbox(id) : undefined}
+            issueReports={superAgent.issueReports}
+            onAnswerIssueReport={
+              client.answerIssueReport ? (report, post) => void superAgent.answerIssueReport(report, post) : undefined
+            }
             onRetryThread={
               client.retryThread
                 ? (id, model, fresh) => {

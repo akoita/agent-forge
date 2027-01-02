@@ -14,45 +14,61 @@ template: |
 
 categories:
   - title: "🚀 Features"
-    labels:
-      - "enhancement"
-      - "feature"
+    semver-increment: "minor"
+    when:
+      labels:
+        - "enhancement"
+        - "feature"
   - title: "🐛 Bug Fixes"
-    labels:
-      - "bug"
-      - "fix"
+    when:
+      labels:
+        - "bug"
+        - "fix"
   - title: "🧪 Testing"
-    labels:
-      - "testing"
-      - "test"
+    when:
+      labels:
+        - "testing"
+        - "test"
   - title: "📖 Documentation"
-    labels:
-      - "documentation"
+    when:
+      labels:
+        - "documentation"
   - title: "🔧 Infrastructure & CI"
-    labels:
-      - "ci"
-      - "infrastructure"
-      - "devops"
+    when:
+      labels:
+        - "ci"
+        - "infrastructure"
+        - "devops"
   - title: "🔒 Security"
-    labels:
-      - "security"
+    when:
+      labels:
+        - "security"
   - title: "🏗️ Refactoring"
-    labels:
-      - "refactor"
+    when:
+      labels:
+        - "refactor"
   - title: "📦 Dependencies"
-    labels:
-      - "dependencies"
+    when:
+      labels:
+        - "dependencies"
 
-  # If a PR has no matching label, put it here
+  # No condition: takes the PRs that no category above matches
   - title: "🔀 Other Changes"
-    labels:
-      - "*"
 
-# Exclude these labels from release notes entirely
-exclude-labels:
-  - "skip-changelog"
-  - "duplicate"
-  - "wontfix"
+  # Left out of the release notes
+  - type: "pre-exclude"
+    when:
+      labels:
+        - "skip-changelog"
+        - "duplicate"
+        - "wontfix"
+
+  # Raises the major version. Features raise the minor one, anything else the patch.
+  - type: "version-resolver"
+    semver-increment: "major"
+    when:
+      labels:
+        - "breaking"
 
 # Auto-label PRs based on file paths and branch names
 autolabeler:
@@ -80,24 +96,9 @@ autolabeler:
       - "/fix/"
       - "/bugfix/"
 
-# Version resolution — bumps based on labels
 version-resolver:
-  major:
-    labels:
-      - "breaking"
-  minor:
-    labels:
-      - "enhancement"
-      - "feature"
-  patch:
-    labels:
-      - "bug"
-      - "fix"
-      - "documentation"
-      - "testing"
-      - "ci"
   default: patch
 
 # PR title formatting in release notes
-change-template: "- $TITLE (#$NUMBER)"
+change-template: "- $CHANGE_TITLE ($CHANGE_REFERENCE)"
 change-title-escapes: '\<*_&@'

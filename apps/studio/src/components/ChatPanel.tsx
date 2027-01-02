@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, X } from "lucide-react";
 import type {
   InboxEntry,
+  IssueReport,
   OnReady,
   SuperSwarm,
   SuperThread,
@@ -39,8 +40,8 @@ import type { ToolCallEntry } from "./ToolCallCard";
 /** Starting points for an empty conversation with the Super-Agent. */
 const SUPER_STARTERS: StarterPrompt[] = [
   {
-    label: "Split a feature into threads",
-    text: "Add a /health endpoint with a test, and document it in the README. Use separate threads.",
+    label: "Improve three things at once",
+    text: "Find three small improvements in this project, and make each one in its own thread, with a test.",
   },
   {
     label: "Fix failing tests",
@@ -53,7 +54,21 @@ const SUPER_STARTERS: StarterPrompt[] = [
   { label: "What is going on?", text: "Give me a status of every thread and what needs me." },
 ];
 
+/** The same without a project: there is no code to split yet. */
+const SUPER_SCRATCH_STARTERS: StarterPrompt[] = [
+  {
+    label: "Build a small website",
+    text: "Make a small recipe website: one thread for the recipe page, one for a shopping list and one for a weekly meal planner.",
+  },
+  {
+    label: "Try three designs",
+    text: "Make three different designs of a landing page for a neighbourhood bakery, one thread each, so I can pick one.",
+  },
+];
+
 export interface ChatPanelProps {
+  /** The conversation belongs to no project. */
+  scratch?: boolean;
   /** The conversation, rendered with the Agent panel. */
   chat: AgentPanelProps;
   threads: SuperThread[];
@@ -76,6 +91,8 @@ export interface ChatPanelProps {
   onAnswerHostRequest?: (id: string, allow: boolean, requestId: string) => void;
   /** Decisions the Super-Agent waits on that no thread card asks for (#564). */
   inbox?: InboxEntry[];
+  issueReports?: IssueReport[];
+  onAnswerIssueReport?: (report: IssueReport, post: boolean) => void;
   onAnswerInbox?: (itemId: string, decision: "approve" | "reject", done: string) => void;
   onFixInbox?: (itemId: string) => void;
   onAssignInbox?: (itemId: string, owners: string[]) => void;
@@ -137,6 +154,7 @@ export interface ChatPanelProps {
  * beside it (ADR-058).
  */
 export function ChatPanel({
+  scratch = false,
   chat,
   threads,
   counts,
@@ -154,6 +172,8 @@ export function ChatPanel({
   threadPaneWidth,
   onThreadPaneWidthChange,
   inbox = [],
+  issueReports = [],
+  onAnswerIssueReport,
   onAnswerInbox,
   onFixInbox,
   onAssignInbox,
@@ -220,6 +240,17 @@ export function ChatPanel({
     },
     [onSelectThread, openIds, selectedThreadId],
   );
+  // Another conversation starts without the menu and the threads opened from the last one.
+  const chatId = chat.activeSessionId;
+  const lastChatId = useRef(chatId);
+  useEffect(() => {
+    const before = lastChatId.current;
+    lastChatId.current = chatId;
+    if (!before || before === chatId) return;
+    showMenu(null);
+    setOpenIds([]);
+    onSelectThread(null);
+  }, [chatId, onSelectThread, showMenu]);
   const threadComposer: ThreadComposerProps = {
     configOptions: chat.configOptions,
     onChangeConfig: chat.onChangeConfig,
@@ -274,7 +305,7 @@ export function ChatPanel({
   const headerMiddle = firstPart ? (
     <ThreadsToggle
       total={threads.length}
-      waiting={(counts.needs_you ?? 0) + inbox.length}
+      waiting={(counts.needs_you ?? 0) + inbox.length + issueReports.length}
       working={(counts.running ?? 0) + (counts.checking ?? 0)}
       open={openPart !== null}
       onToggle={() => showMenu(openPart ? null : firstPart)}
@@ -283,7 +314,7 @@ export function ChatPanel({
 
   const topSlot = (
     <>
-      {supervising && folder && !folder.git ? (
+      {supervising && folder && !folder.git && !scratch ? (
         <div className="folder-not-git" role="note">
           {folder.too_big ? (
             <p>
@@ -334,6 +365,8 @@ export function ChatPanel({
       {onAnswerInbox ? (
         <NeedsYou
           items={inbox}
+          reports={issueReports}
+          onAnswerReport={onAnswerIssueReport}
           busy={busy}
           onAnswer={onAnswerInbox}
           onFix={onFixInbox}
@@ -509,6 +542,17 @@ export function ChatPanel({
     swarmView || openIds.length === 0 ? undefined : (
       <div className="thread-tabs-pane">
         <div className="thread-tabs" role="tablist" aria-label="Open threads">
+          <button
+            type="button"
+            className="super-btn super-btn-quiet thread-tabs-back"
+            title="Close the threads and go back to the chat"
+            onClick={() => {
+              setOpenIds([]);
+              onSelectThread(null);
+            }}
+          >
+            <ArrowLeft size={14} aria-hidden="true" /> Chat
+          </button>
           {openIds.map((id) => {
             const t = byId.get(id);
             const title = t?.title ?? "Thread";
@@ -551,9 +595,9 @@ export function ChatPanel({
       className="super-panel super-slot"
       {...(supervising
         ? {
-            starterPrompts: SUPER_STARTERS,
+            starterPrompts: scratch ? SUPER_SCRATCH_STARTERS : SUPER_STARTERS,
             emptyIntro:
-              "Give the Super-Agent a goal. It splits the work into threads that run in parallel in their own copies, and follows them for you.",
+              "Give the Super-Agent a goal. It splits the work between agents that run side by side, each in its own copy. Each one is a thread you can open and steer.",
             composerPlaceholder: "Give the Super-Agent a goal, ask for a status, or steer a thread",
             onDryRun: undefined,
           }

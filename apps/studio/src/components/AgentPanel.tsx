@@ -176,7 +176,7 @@ export interface AgentPanelProps {
   draftStore?: Map<string, string>;
   composerRef?: Ref<ComposerHandle>;
   /** Set when the selected provider has no API key; the prompt box then offers "Add key". */
-  missingKey?: { provider: string; label: string; envVar: string } | null;
+  missingKey?: { provider: string; label: string; envVar: string; note?: string } | null;
   onAddKey?: (provider: string) => void;
   /** Providers without an API key; the model picker marks their models. */
   keylessProviders?: ReadonlySet<string>;
@@ -243,12 +243,28 @@ interface SplitBodyProps {
   children: ReactNode;
 }
 
-/** The conversation, with an optional panel beside it and a draggable divider between. */
+/** Below this width the chat and a thread cannot be read side by side. */
+const SPLIT_MIN_PX = 600;
+
+/**
+ * The conversation, with an optional panel beside it and a draggable divider between.
+ *
+ * The conversation keeps the same elements with and without the panel: rebuilding
+ * them would lose its scroll position and stop it following new output.
+ */
 function SplitBody({ side, width, onWidthChange, children }: SplitBodyProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   // Without a saved width the divider still moves; the size lasts until the panel closes.
   const [localWidth, setLocalWidth] = useState(SIDE_WIDTH_DEFAULT);
-  if (!side) return <>{children}</>;
+  const [narrow, setNarrow] = useState(false);
+  const split = Boolean(side);
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!split || !row || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => setNarrow(row.clientWidth > 0 && row.clientWidth < SPLIT_MIN_PX));
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [split]);
   const current = width ?? localWidth;
   const change = (next: number): void => {
     const rounded = Math.round(next);
@@ -256,20 +272,24 @@ function SplitBody({ side, width, onWidthChange, children }: SplitBodyProps) {
     else setLocalWidth(rounded);
   };
   return (
-    <div className="agent-split" ref={rowRef}>
-      <div className="agent-split-main">{children}</div>
-      <ResizeHandle
-        label="Resize thread panel"
-        value={current}
-        min={SIDE_WIDTH_MIN}
-        max={SIDE_WIDTH_MAX}
-        defaultValue={SIDE_WIDTH_DEFAULT}
-        containerRef={rowRef}
-        onChange={change}
-      />
-      <div className="agent-split-side" style={{ "--side-width": `${current}%` } as CSSProperties}>
-        {side}
-      </div>
+    <div className={!side ? "agent-unsplit" : narrow ? "agent-split is-narrow" : "agent-split"} ref={rowRef}>
+      <div className={side ? "agent-split-main" : "agent-unsplit"}>{children}</div>
+      {side && (
+        <>
+          <ResizeHandle
+            label="Resize thread panel"
+            value={current}
+            min={SIDE_WIDTH_MIN}
+            max={SIDE_WIDTH_MAX}
+            defaultValue={SIDE_WIDTH_DEFAULT}
+            containerRef={rowRef}
+            onChange={change}
+          />
+          <div className="agent-split-side" style={{ "--side-width": `${current}%` } as CSSProperties}>
+            {side}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -567,6 +587,15 @@ export function AgentPanel({
                       </button>
                     ))}
                   </div>
+                  {onTurnRoleChange && turnRole === "agent" ? (
+                    <p className="starter-handover">
+                      Several things at once?{" "}
+                      <button type="button" className="link-button" onClick={() => onTurnRoleChange("supervisor")}>
+                        Hand them to the Super-Agent
+                      </button>
+                      , and agents work on them side by side.
+                    </p>
+                  ) : null}
                   {emptyFooter}
                   {/* Without a key the dry run is the way to try Studio, so it stays offered (#711). */}
                   {onDryRun && dryRunIntro && (modelHealth.status !== "error" || keyNoticeShown) ? (
@@ -739,8 +768,8 @@ export function AgentPanel({
       {missingKey && onAddKey ? (
         <div className="composer-key-notice" role="status">
           <span>
-            {missingKey.label} needs an API key before the agent can run. Add one here, or set{" "}
-            <code>{missingKey.envVar}</code> and restart Studio.
+            {missingKey.label} needs an API key before the agent can run.
+            {missingKey.note ? ` ${missingKey.note}` : null}
           </span>
           <button type="button" className="btn-primary" onClick={() => onAddKey(missingKey.provider)}>
             Add key

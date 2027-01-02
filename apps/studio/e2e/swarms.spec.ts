@@ -215,7 +215,7 @@ test("the Threads menu explains swarms and turns them on for the folder", async 
     return json(route, { enabled, swarms: [] });
   });
   await connect(page);
-  await page.getByRole("button", { name: "Super-Agent" }).click();
+  await page.getByRole("button", { name: "Super-Agent", exact: true }).click();
 
   const panel = page.getByRole("complementary", { name: "Chat" });
   await page.getByRole("group", { name: "Chat controls" }).getByRole("button", { name: /^Threads/ }).click();

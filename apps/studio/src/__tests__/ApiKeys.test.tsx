@@ -53,6 +53,8 @@ function fakeWorkspace(): WorkspaceTransport & { saved: Map<string, string> } {
       hasStoredKey: Boolean(key),
       storedLast4: key ? key.slice(-4) : null,
       canTest: true,
+      keyUrl: `https://keys.example/${provider}`,
+      keyNote: "A free one works.",
     };
   };
   const all = () => [status("anthropic", "ANTHROPIC_API_KEY"), status("openai", "OPENAI_API_KEY")];
@@ -116,7 +118,9 @@ describe("API keys", () => {
 
     await user.click(within(anthropicRow).getByRole("button", { name: "Remove" }));
     expect(workspace.removeProviderKey).toHaveBeenCalledWith("anthropic");
-    await within(anthropicRow).findByText("No key.");
+    const getKey = await within(anthropicRow).findByRole("link", { name: /Get a key/ });
+    expect(getKey).toHaveAttribute("href", "https://keys.example/anthropic");
+    expect(anthropicRow).toHaveTextContent("A free one works.");
 
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog", { name: "API keys" })).not.toBeInTheDocument();
