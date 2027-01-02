@@ -36,6 +36,7 @@ from agent_forge.super_agent.cut_threads import (
 )
 from agent_forge.super_agent.ownership import acts_on_threads
 from agent_forge.super_agent.super_thread_earlier import ThreadEarlierMixin, earlier_result
+from agent_forge.super_agent.super_thread_issue import ThreadIssueMixin
 from agent_forge.super_agent.super_thread_recheck import (
     ThreadRecheckMixin,
     check_failed,
@@ -89,7 +90,9 @@ def _leave_to_the_user(ticket: Ticket, *, by_user: bool) -> None:
         )
 
 
-class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMixin):
+class ThreadSteeringMixin(
+    ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMixin, ThreadIssueMixin
+):
     """Steer running Super-Agent threads: message, retry, approve and cancel."""
 
     # -- steering --------------------------------------------------------

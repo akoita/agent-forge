@@ -405,6 +405,7 @@ def super_intake(
 @click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
 @click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
 @click.option("--github-repo", default=None, help="owner/name (default: the folder's origin).")
+@click.option("--yes", is_flag=True, help="Post every comment without asking, as in a schedule.")
 @click.option(
     "--output-format",
     default="text",
@@ -414,32 +415,67 @@ def super_report(
     repo: str,
     ledger_dir: Path | None,
     github_repo: str | None,
+    yes: bool,
     output_format: str,
 ) -> None:
-    """Report each intake issue's result on the issue, in one comment kept up to date."""
+    """Report each intake issue's result on the issue, in one comment kept up to date.
+
+    Shows each comment and asks before it posts. With nobody at the terminal it
+    posts nothing unless you pass --yes, and exits 1 when comments are waiting.
+    """
     from agent_forge.orchestration.folder_lock import FolderBusyError, holding_folder
     from agent_forge.orchestration.issue_intake import IssueIntakeError, github_source_for_folder
     from agent_forge.orchestration.super_agent_store import load_super_ledger
-    from agent_forge.super_agent.issue_report import report_issues
+    from agent_forge.super_agent.issue_report import draft_reports, post_report
+    from agent_forge.super_agent.result_facts import review_policy
     from agent_forge.super_agent.thread_pr import IssueComments, PullRequestError
+    from agent_forge.visible_text import quoted_lines
 
     cfg = load_config()
-    ledger, resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    folder = Path(repo).resolve()
+    done: dict[str, list[int]] = {"created": [], "updated": [], "declined": [], "waiting": []}
+    asks = sys.stdin.isatty() and not yes
     try:
-        source = github_source_for_folder(Path(repo).resolve(), cfg, github_repo=github_repo)
-        comments = IssueComments(source.repo, api_url=cfg.super_agent.github_api_url)
-        with holding_folder(resolved_dir):
-            result = asyncio.run(report_issues(ledger, comments, source.repo))
+        source = github_source_for_folder(folder, cfg, github_repo=github_repo)
+        ledger, resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+        drafts, unchanged = draft_reports(
+            ledger, source.repo, project_folder=folder, policy=review_policy(folder)
+        )
+        approved = []
+        for draft in drafts:
+            if yes:
+                approved.append(draft)
+                continue
+            action = "Update the comment" if draft.comment_id else "Post this comment"
+            click.echo("\n".join(["", *quoted_lines(draft.body.rstrip()), ""]), err=True)
+            if not asks:
+                done["waiting"].append(draft.number)
+            elif click.confirm(f"{action} on {draft.url}?", default=False, err=True):
+                approved.append(draft)
+            else:
+                done["declined"].append(draft.number)
+        if approved:
+            comments = IssueComments(source.repo, api_url=cfg.super_agent.github_api_url)
+            with holding_folder(resolved_dir):
+                ledger, _dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+                for draft in approved:
+                    done[asyncio.run(post_report(ledger, comments, draft))].append(draft.number)
     except (IssueIntakeError, PullRequestError, FolderBusyError) as exc:
         err_console.print(f"[red]{exc}[/red]")
         sys.exit(1)
     if output_format.lower() == "json":
-        click.echo(json.dumps(result.to_dict(), indent=2))
-        return
-    console.print(
-        f"Reported on {len(result.created)} new and {len(result.updated)} updated issue(s); "
-        f"{len(result.unchanged)} unchanged."
-    )
+        click.echo(json.dumps({**done, "unchanged": unchanged}, indent=2))
+    else:
+        console.print(
+            f"Reported on {len(done['created'])} new and {len(done['updated'])} updated "
+            f"issue(s); {len(unchanged)} unchanged, {len(done['declined'])} not posted."
+        )
+    if done["waiting"]:
+        err_console.print(
+            f"{len(done['waiting'])} comment(s) wait for your approval. Run this in a terminal "
+            "to read and post them, or pass --yes to post without asking."
+        )
+        sys.exit(1)
 
 
 @super_group.command("status")

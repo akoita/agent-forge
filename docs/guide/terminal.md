@@ -176,7 +176,15 @@ To tell each issue how its work went, run:
 agent-forge super report --repo .
 ```
 
-Each issue gets one comment from your GitHub account: where the work stands, each part's check, its pull request and its risk lane. Later runs edit that comment, and post nothing when nothing changed. Run both commands from a schedule to keep issues current.
+It shows each comment and asks before it posts it from your GitHub account. The comment says:
+
+- where the work stands, each part's check and its pull request;
+- whether the agent changed the tests or files that decide its own check;
+- how risky the change is, and why.
+
+Later runs edit that comment, and ask nothing when nothing changed. To keep issues current from a schedule, where nobody can answer, add `--yes`: it posts every comment without asking. Without it, a schedule posts nothing and exits with 1.
+
+In Studio, finished work from an issue appears under **Needs you** ([how](super-agent.md#tell-an-issue-how-its-work-went)).
 
 | If it says | What to do |
 | --- | --- |

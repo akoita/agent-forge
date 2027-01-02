@@ -6,9 +6,16 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Added
 
+- **Issue results in Studio ([guide](docs/guide/super-agent.md#tell-an-issue-how-its-work-went)):** finished work that came from a GitHub issue appears under **Needs you**. Read the comment, then post it on the issue or leave it out.
+- **Did the agent change its own check? ([reference](docs/features/check-integrity.md#read-what-a-ticket-did-to-its-check)):** each checked Super-Agent change now records which existing tests, check scripts and protected files it touched, and the issue comment says so, with a risk level and its reasons.
 - **Agents that call other agents ([guide](docs/features/agent-teams.md)):** `Agent.as_tool` gives one agent to another as a tool. The called agent works on a copy, its check decides whether the work passed, and its cost counts against the caller's limit. `RunResult.delegated` holds each run, with its checked patch. `examples/apps/agent_team.py` runs without a key.
 - **Score your own agent ([guide](docs/features/score-your-agent.md)):** `agent-forge score run` tries your agent on a file of cases and reports the pass rate, cost and time. `agent-forge score compare` shows what a change improved or broke. Checks are texts, typed values, your own functions or sandboxed commands, and a scripted model runs the cases in CI without a key ([#1037](https://github.com/akoita/agent-forge/issues/1037)).
 - **`RunResult.cost_usd`, and `print(result)`:** the printed result says how a run ended, why, and what it used. A run that is not verified also logs the reason.
+
+### Changed
+
+- **Pull requests that are quick to review ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** a thread's pull request starts with the check result, whether the agent changed its own check, what was not checked, a risk level, and the files to read first. These come from Agent Forge's record, not from the agent's words.
+- **`agent-forge super report` asks before it posts ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** it shows each comment first. A scheduled run now needs `--yes`, or it posts nothing and exits 1. Its JSON output gains `declined` and `waiting`.
 
 ### Fixed
 

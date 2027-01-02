@@ -1141,6 +1141,10 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "recheck");
   }
 
+  answerIssueReport(inputId: string, digest: string, post: boolean): Promise<ThreadsResponse> {
+    return this.threadsPost(`issue-reports/${encodeURIComponent(inputId)}`, { digest, post });
+  }
+
   applyThreads(threadIds: string[], skipCheck = false): Promise<ThreadsResponse> {
     return this.threadsPost("apply-batch", { thread_ids: threadIds, skip_check: skipCheck });
   }

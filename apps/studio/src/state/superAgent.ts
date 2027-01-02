@@ -8,6 +8,7 @@ import type {
   OnReady,
   ThreadNetwork,
   GitHubSignInChoice,
+  IssueReport,
   PullRequestText,
   ThreadIntegration,
   ThreadsResponse,
@@ -508,6 +509,25 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     if (seen && seen.root === workspaceRoot && seen.stamp !== batchStamp) void reloadWorkspace();
   }, [batchStamp, loaded, reloadWorkspace, workspaceRoot]);
 
+  /** Post the comment you read on its issue, or leave it out. */
+  const answerIssueReport = useCallback(
+    async (report: IssueReport, post: boolean) => {
+      if (!client.answerIssueReport) return;
+      setBusy(true);
+      setError("");
+      try {
+        setThreads(await client.answerIssueReport(report.input_id, report.digest, post));
+        setStatus(post ? `Posted on issue #${report.number}` : "Left out");
+      } catch (err) {
+        reportError(err, "The comment was not posted.");
+        await load();
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, load, reportError, setError, setStatus],
+  );
+
   /** Have a thread merge your current files into its work and resolve the clash. */
   const resolve = useCallback(
     async (threadId: string) => {
@@ -699,9 +719,11 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     counts,
     /** Threads with a worker on them, for the activity bar. */
     workingCount: (counts.running ?? 0) + (counts.checking ?? 0),
-    waitingCount: (counts.needs_you ?? 0) + (threads?.inbox?.length ?? 0),
+    waitingCount: (counts.needs_you ?? 0) + (threads?.inbox?.length ?? 0) + (threads?.issue_reports?.length ?? 0),
     /** Decisions the Super-Agent waits on that no thread card asks for. */
     inbox: threads?.inbox ?? [],
+    issueReports: threads?.issue_reports ?? [],
+    answerIssueReport,
     settings: threads?.settings ?? null,
     /** Whether the folder is a git repo with a GitHub remote. */
     folder: threads?.folder ?? null,

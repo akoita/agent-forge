@@ -726,7 +726,8 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         return {
             "threads": threads,
             "counts": self.counts(threads),
-            "inbox": inbox_view(self._load(root), threads),
+            "inbox": inbox_view(ledger := self._load(root), threads),
+            "issue_reports": self.issue_reports(root, ledger),
             "settings": self.settings(root),
             "folder": {**self.folder(root), **self._copy_notes(root)},
             "batch": self.batch_view(root),

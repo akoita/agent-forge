@@ -42,7 +42,19 @@ A check may run for 30 minutes. If it needs longer, it is stopped and the thread
 
 Changes arrive uncommitted, so you commit them when you are ready. If your project is on GitHub, Studio offers **Open PR** first instead: each thread becomes a pull request.
 
-Choose **Open PR**, read the title and description, change what you want, then choose **Open pull request**. The description says what changed, why, and how it was checked. Nothing is posted before you choose it.
+Choose **Open PR**, read the title and description, change what you want, then choose **Open pull request**. Nothing is posted before you choose it.
+
+The description starts with what helps a reviewer most, taken from Agent Forge's own record and not from the agent's words:
+
+| Line | What it tells you |
+| --- | --- |
+| **Check** | How the change was checked, and the result |
+| **Changed its own check** | Whether the agent edited the tests, or a file that decides the check |
+| **Not checked** | What nobody should take as checked |
+| **Risk** | Low, medium or high, with the reasons, such as a dependency or database change |
+| **Read first** | Up to five files to open first, and why |
+
+The agent's report of what it changed and why comes after that.
 
 The first time, it also asks you to sign in to GitHub, right on the thread. Then it opens the pull request:
 
@@ -50,6 +62,15 @@ The first time, it also asks you to sign in to GitHub, right on the thread. Then
 - Or follow the link to **create a token**. The permissions are already chosen: pick your repository, create the token, and paste it.
 
 The agents can use the same sign-in, and must ask you before they push or change anything on GitHub.
+
+## Tell an issue how its work went
+
+Work that came from a [GitHub issue](terminal.md#take-work-from-github-issues) can report back on that issue. When it is done, or waits for a person, **Needs you** shows **Post the result on issue #12?**
+
+1. Choose **Read the comment**. It opens as it will read on GitHub.
+2. Choose **Post on GitHub**, or close it to decide later.
+
+Each issue gets one comment. When the result changes, Studio asks again and updates the same comment. Choose **Don't post** to leave a result out: you are asked again only if it changes. People you invited cannot post, because the comment comes from your GitHub account.
 
 ## Is it slow or stuck?
 
