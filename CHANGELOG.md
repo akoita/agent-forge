@@ -4,14 +4,23 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.26.2] - 2027-01-02
+
+This release makes Agent Forge stricter with projects that hold submodules, linked folders or linked worktrees, and with the sources the hosted service accepts. Everyone should update. It also keeps the finished steps of a turn that was stopped or killed, and adds a first way to build from a plan.
+
+**After you update:**
+
+- A folder that `.vscode` or a Git hooks link points to is read-only for the agent. Make changes there yourself.
+- Work taken from GitHub issues asks before it pushes, opens the internet or sends data out, even at Full access.
+- If you run the hosted service, check that clients that name files on the server's disk are allowed local paths, and that `service.max_source_size_bytes` covers your projects unpacked.
+
+**On the desktop app 0.23.0 or later?** Click the update button in the top bar. From 0.22.0 or older, download and run the installer by hand.
+
+Not tested for this release: Docker Desktop, submodules and linked folders on Windows, and a live model.
+
 ### Added
 
 - **Build from a plan ([guide](docs/guide/ask-and-steer.md#start-from-an-idea), experimental):** `agent-forge plan next` says who must decide what and which work can start, with no model. `agent-forge plan start` gives those items to coding agents, each with the plan's decisions and its own check, and updates the plan. Work in separate places is built at the same time, and an open decision blocks what needs it. See [build from a plan](docs/features/build-from-a-plan.md).
-
-### Documentation
-
-- **Start from an idea:** the [Software Factory page](docs/features/software-factory.md#start-from-your-idea) shows how to turn an idea in plain words into a plan and hand its work to agents. [RFC-019](docs/rfcs/019-guided-software-factory.md) proposes the next steps.
-- **Follow a product from direction to release:** the [Software Factory page](docs/features/software-factory.md) now links a worked example you can run in about ten minutes, and lists the experiments that were stopped and why.
 
 ### Changed
 
@@ -34,8 +43,12 @@ All notable changes to Agent Forge are documented in this file.
 ### Security
 
 - Sandboxes, Git calls and program lookup are stricter in projects with submodules, linked worktrees and folders used in earlier runs. Folders that agents worked in are kept in `agent-folders.json` in your Agent Forge settings folder.
-
 - **Hosted service:** an `archive_uri` or `repository_uri` on the server's own disk now needs local paths allowed for the client, like `local_path`. `service.max_source_size_bytes` also limits what an archive unpacks to, with at most 50,000 entries: raise it if your projects are larger. Zip files must use deflate or no compression. The Redis in `docker-compose.yml` listens on this machine only. See the [hosted service guide](docs/hosted-service.md).
+
+### Documentation
+
+- **Start from an idea:** the [Software Factory page](docs/features/software-factory.md#start-from-your-idea) shows how to turn an idea in plain words into a plan and hand its work to agents. [RFC-019](docs/rfcs/019-guided-software-factory.md) proposes the next steps.
+- **Follow a product from direction to release:** the [Software Factory page](docs/features/software-factory.md) now links a worked example you can run in about ten minutes, and lists the experiments that were stopped and why.
 
 ## [0.26.1] - 2026-12-25
 
