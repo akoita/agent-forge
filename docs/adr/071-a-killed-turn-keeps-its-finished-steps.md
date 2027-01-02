@@ -39,5 +39,6 @@ flowchart LR
 
 - Files changed before the kill stay changed. Rewind works on the cut turn as on any other.
 - The text that the model was still writing is lost.
-- The hosted REST API still marks such a turn as interrupted, without its steps. The Python SDK records a turn only when it ends.
+- The hosted REST API still marks such a turn as interrupted, without its steps.
+- A Python SDK session that is saved keeps the steps too: `resume=` loads it like every other interface. A session with `persist=False` cannot be resumed, so it keeps nothing.
 - Native Windows has no such lock. A conversation opened in a second program there can show a running turn as cut off.

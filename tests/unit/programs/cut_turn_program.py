@@ -1,6 +1,6 @@
 """A program for test_cut_turn.py to kill: it runs one turn, or continues after the kill.
 
-Usage: ``python cut_turn_program.py <chat|super|acp|thread|retry> <start|continue> <folder>``.
+Usage: ``python cut_turn_program.py <chat|super|acp|sdk|thread|retry> <start|continue> <folder>``.
 ``start`` writes ``kept.txt`` and then hangs in a command. ``continue`` prints
 one line of JSON with what is shown after a restart and what the model is sent.
 """
@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from agent_forge import Agent
 from agent_forge.acp import ACPServer
 from agent_forge.agent.chat import ChatSessionRuntime, run_chat_repl
 from agent_forge.agent.session import DevSession, SessionStore
@@ -136,6 +137,28 @@ async def _acp(phase: str, folder: Path) -> dict[str, Any]:
     }
 
 
+async def _sdk(phase: str, folder: Path) -> dict[str, Any]:
+    model = ScriptedModel(FIRST if phase == "start" else [reply("continued")])
+    agent = Agent(
+        provider="anthropic",
+        model="claude-haiku-5-5",
+        api_key="unused",
+        provider_factory=model.factory,
+        sandbox_factory=FolderSandbox.factory,
+        max_iterations=5,
+    )
+    noted = folder.parent / "session-id"
+    if phase == "start":
+        chat = agent.session(repo=folder)
+        noted.write_text(chat.id, encoding="utf-8")
+        await chat.send("Write the file")
+    chat = agent.session(resume=noted.read_text(encoding="utf-8"))
+    shown = [(turn.prompt, turn.state) for turn in chat.turns]
+    await chat.send("Go on")
+    turns = [(turn.prompt, turn.state) for turn in chat.turns]
+    return {"shown": shown, "sent": _sent(model), "turns": turns}
+
+
 async def _thread(phase: str, folder: Path, *, retry: bool) -> dict[str, Any]:
     done = [call("write_file", path="more.txt", content="more\n"), reply("Finished.")]
     model = ScriptedModel(FIRST if phase == "start" else done)
@@ -170,6 +193,8 @@ async def _main() -> None:
     kind, phase, folder = sys.argv[1], sys.argv[2], Path(sys.argv[3])
     if kind == "acp":
         result = await _acp(phase, folder)
+    elif kind == "sdk":
+        result = await _sdk(phase, folder)
     elif kind in ("thread", "retry"):
         result = await _thread(phase, folder, retry=kind == "retry")
     else:

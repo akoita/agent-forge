@@ -213,14 +213,12 @@ def test_interruptions_and_waiting_time_come_from_the_inbox(repo: Path) -> None:
 
 
 def _merged_thread(repo: Path, name: str) -> tuple[Ticket, str]:
-    ticket = _thread(repo)
     (repo / name).write_text(BODY)
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", f"add {name}", date=DEC)
     commit = _git(repo, "rev-parse", "HEAD")
-    load_super_ledger(repo)[0].update_ticket_metadata(
-        ticket.ticket_id, {"integration_status": "merged", "merged_revision": commit}
-    )
+    # Written with the ticket: a later metadata update would stamp today's date.
+    ticket = _thread(repo, integration_status="merged", merged_revision=commit)
     return ticket, commit
 
 

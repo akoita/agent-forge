@@ -118,6 +118,17 @@ class TestKilledProgram:
         assert result["sent"][-1] == "user: Go on"
         assert f"tool: {UNFINISHED_STEP_TEXT}" in result["sent"]
 
+    def test_the_python_sdk_keeps_the_steps_and_continues(self, folder: Path) -> None:
+        result = _killed_then_continued("sdk", folder)
+
+        assert result["shown"] == [["Write the file", CUT_OFF_STATE]]
+        assert result["turns"] == [["Write the file", CUT_OFF_STATE], ["Go on", "completed"]]
+        sent = result["sent"]
+        assert sent[-1] == "user: Go on"
+        assert "user: Write the file" in sent
+        assert f"tool: {UNFINISHED_STEP_TEXT}" in sent
+        assert (folder / "kept.txt").read_text(encoding="utf-8") == "kept\n"
+
     def test_a_super_agent_turn_is_kept_under_its_own_role(self, folder: Path) -> None:
         result = _killed_then_continued("super", folder)
 
