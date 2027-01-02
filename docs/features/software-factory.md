@@ -2,13 +2,16 @@
 
 Agent Forge executes and verifies a change. The Software Factory prepares the decisions around it: why the product exists, for whom, and when to stop. An agent drafts each decision as a Markdown record and argues the opposite case. A named person decides.
 
-**Status: partial and experimental.** Five record types exist today. [ADR-054](../adr/054-software-factory-decision-records-as-portable-skills.md) records the design and Epic [#704](https://github.com/akoita/agent-forge/issues/704) tracks the rest.
+**See it work first:** [follow one small product from direction to release](https://github.com/akoita/agent-toolkit/blob/main/docs/examples/splitfair/README.md). In about ten minutes, with no model calls, a made-up product gets a direction, an approved change, a release that has to be adjusted and one that is kept.
+
+**Status: partial and experimental.** Six record types exist today. [ADR-054](../adr/054-software-factory-decision-records-as-portable-skills.md) records the design and Epic [#704](https://github.com/akoita/agent-forge/issues/704) tracks the rest.
 
 ## What it does
 
 | Record | Question it answers | Aligned with | Status |
 | --- | --- | --- | --- |
 | Direction | Why does this product exist, for whom, and what would make us stop? | TOGAF ADM Phase A | available |
+| Change spec | What must be true for this change to be accepted, and who agreed? | ISO/IEC/IEEE 29148 verification criteria | available |
 | Release | Did the release do its job: keep, adjust or roll back? | ISO/IEC/IEEE 12207 validation and transition | available |
 | Obligations and delegation | Which legal and security duties apply, and who decides each? | ISO/IEC 27001:2022 control 5.31, NIST SSDF PO.1 | available |
 | Retire | How does the product, service or deployment stop without leaving anything behind? | ISO/IEC/IEEE 12207 disposal, ITIL service retirement | available |
@@ -75,16 +78,27 @@ Check the records, for example in CI:
 python3 .agents/skills/product-file/scripts/records_check.py docs/product --check
 ```
 
-It exits 1 when a record has a missing field, a missing section, an invalid verdict, an undated obligation, an edited frozen plan or a review that is due.
+It exits 1 when a record has a missing field, a missing section, an invalid verdict, an undated obligation, an edited frozen plan or a review that is due. From agent-toolkit 0.8.1 it also exits 1 when a release check is due and its signal is still pending.
 
 Keep a record outside the repository when it holds strategy you do not publish. The checker takes any folder.
 
 ## Limits
 
-- There is no generated standards map. The table above is maintained by hand: in a trial, a generated map showed nothing a plain chat missed.
 - The skill has unit tests for its checker and one recorded live Agent Forge run.
 - A record cites evidence by path or link. To tie a record to a run's signed report, put both in an [evidence chain](evidence-chain.md).
-- The earlier evaluator in [`plugins/software_factory/`](../../plugins/software_factory/README.md) is a separate, stopped experiment ([ADR-053](../adr/053-software-factory-offline-impact-and-evidence.md)).
+- The records have been tried by one person on two products. They are not shown to save time.
+
+## Tried and stopped
+
+Each experiment had a stop rule written first. These met it, so no more work is planned on them:
+
+| Experiment | Why it stopped |
+| --- | --- |
+| Guess a change's impact from declared facts ([`plugins/software_factory/`](../../plugins/software_factory/README.md), [ADR-053](../adr/053-software-factory-offline-impact-and-evidence.md)) | Over 234 merged changes it surfaced nothing that normal review had missed ([dogfood run](../eval/software-factory-dogfood-2026-12.md)). The code stays as an example. |
+| A second AI review before merging | It found nothing the person reviewing had missed. |
+| An alert for outdated release approvals | A plain checklist caught every case, and the tool raised a false alarm. |
+| More work on change specs | On 60 runs of ten small bug fixes, no wrong change passed its check, with a spec or without one ([trial](../eval/spec-trial-2026-12.md)). Running against a spec stays available. |
+| A generated map of standards | A plain chat found the same gaps. The table above is maintained by hand. |
 
 ## Troubleshooting
 
