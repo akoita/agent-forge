@@ -64,7 +64,6 @@ from agent_forge.agent.workspace_diff import render_workspace_diff
 from agent_forge.config import USER_CONFIG_DIR
 from agent_forge.error_catalog import describe_error
 from agent_forge.host_git import safe_git_argv
-from agent_forge.host_programs import program_path
 from agent_forge.model_preference import remember_model
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.worktree import WorktreeManager, is_git_repo
@@ -899,11 +898,9 @@ class ChatSessionRuntime:
         if not is_git_repo(repo):
             return []
         prefix = self._subagent_branch_prefix()
-        git_bin = program_path("git")
         proc = subprocess.run(  # noqa: S603
             [
-                git_bin,
-                *safe_git_argv(repo, "for-each-ref")[1:],
+                *safe_git_argv(repo, "for-each-ref"),
                 "--sort=-committerdate",
                 "--format=%(refname:short)\t%(objectname:short)\t%(subject)",
                 f"refs/heads/{prefix}",

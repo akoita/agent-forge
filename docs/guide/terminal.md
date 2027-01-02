@@ -149,6 +149,8 @@ Each issue becomes one ticket the first time, linked to the issue. Run it again 
 
 Expected result: a line per new issue, such as `Issue #12: 1 ticket(s), 1 admitted, 0 waiting on you.` See the tickets with `agent-forge super status`, and what waits on you with `agent-forge super inbox`.
 
+Anyone who can open an issue can write its text, so its work asks you before it pushes, opens the internet or sends data out, even at Full access.
+
 ### Report an incident
 
 Something broke? Give its issue a second label, `incident`. Its work must then bring two things in one change:

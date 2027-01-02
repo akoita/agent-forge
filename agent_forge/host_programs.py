@@ -3,19 +3,22 @@
 The harness starts ``git``, the sandbox tools and a few others by name. A
 folder on ``PATH`` that lies inside an open project can be written from a
 sandbox, so a file placed there under one of those names would run on the
-host. Three rules keep that from happening:
+host. Four rules keep that from happening:
 
 - :func:`find_program` is the only way host code looks a program up. It
   returns an absolute path, and never one inside a folder a sandbox can write.
 - Once a sandbox can write a folder, this process's own ``PATH`` loses the
   entries inside it, so programs that host tools start by name follow the
   same rule.
+- The folders an agent worked in are kept for later runs, in a file in the
+  user's own settings folder: what a command left there stays on the disk.
 - Commands inside a sandbox still get the ``PATH`` the user started with
   (:func:`sandbox_path`), so a project's own tools keep working there.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -27,10 +30,15 @@ from agent_forge.observability import get_logger
 logger = get_logger("host_programs")
 
 _lock = threading.RLock()
-_writable: dict[str, tuple[int, int] | None] = {}
+_writable: dict[str, None] = {}  # in the order recorded
 _warned: set[str] = set()
 _original: str | None = None
 _cleaned: str | None = None
+_loaded = False
+
+#: The folders of earlier runs, in the user's settings folder.
+_KEPT_FILE = "agent-folders.json"
+_MAX_KEPT = 500
 
 #: Where a program that was not found is said to be. Nothing exists there, so
 #: starting it fails with an error that names the reason.
@@ -60,6 +68,69 @@ def _within(resolved: str, roots: dict[str, _Identity | None]) -> bool:
     )
 
 
+def _kept_folders() -> list[str]:
+    """The folders that earlier runs kept, oldest first."""
+    from agent_forge import config
+
+    try:
+        listed = json.loads((config.USER_CONFIG_DIR / _KEPT_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(listed, list):
+        return []
+    return [item for item in listed if isinstance(item, str) and os.path.isabs(item)]
+
+
+def _keep(folder: str) -> None:
+    """Keep *folder* for later runs, unless it holds the user's whole home folder."""
+    from agent_forge import config, contained_files
+
+    if _home_or_above(folder):
+        return
+    kept = _kept_folders()
+    if folder in kept:
+        return
+    kept = [*(item for item in kept if os.path.isdir(item)), folder][-_MAX_KEPT:]
+    try:
+        config.USER_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        text = json.dumps(kept, indent=2) + "\n"
+        contained_files.write_file(config.USER_CONFIG_DIR, _KEPT_FILE, text.encode(), mode=0o600)
+    except (OSError, ValueError) as exc:
+        logger.warning("agent_folders_not_kept", error=str(exc))
+
+
+def _load_kept() -> None:
+    """Record the folders of earlier runs, once per process. Call it under the lock."""
+    global _loaded
+    if _loaded:
+        return
+    _loaded = True
+    for folder in _kept_folders():
+        # By the name it had: a command can have put a link there since, and where
+        # that leads was never an agent's to write.
+        if folder not in _writable and not _home_or_above(folder) and os.path.isdir(folder):
+            _writable[folder] = None
+    if _writable:
+        _clean_process_path()
+
+
+def _roots() -> dict[str, _Identity | None]:
+    """The recorded folders, each with what it is on disk now.
+
+    It is read each time, never remembered: once a folder is gone, its number
+    can come back for another one. Folders that are gone are forgotten when
+    many are recorded, because each thread adds one. A folder that a link took
+    the place of is known by its name only, so the place the link leads to is
+    not held for it.
+    """
+    with _lock:
+        _load_kept()
+        if len(_writable) > _MAX_KEPT:
+            for root in [root for root in _writable if not os.path.lexists(root)]:
+                del _writable[root]
+        return {root: _identity(root) if _real(root) == root else None for root in _writable}
+
+
 def _touches(path: str | os.PathLike[str], roots: dict[str, _Identity | None]) -> bool:
     """Whether any step on the way to *path*, links included, is in one of *roots*.
 
@@ -71,7 +142,8 @@ def _touches(path: str | os.PathLike[str], roots: dict[str, _Identity | None]) -
     if not roots:
         return False
     identities = {identity for identity in roots.values() if identity is not None}
-    pending = [part for part in os.path.abspath(os.fspath(path)).split(os.sep) if part]
+    # Not normalised: ".." after a link leads elsewhere than the text says.
+    pending = [part for part in os.fspath(path).split(os.sep) if part]
     current = os.sep
     links = 0
     while pending:
@@ -113,17 +185,20 @@ def sandbox_can_write(folder: str | os.PathLike[str], *, warn: bool = True) -> N
         warn: Log once when Agent Forge's own code lies inside it. Pass
             ``False`` where the folder is recorded as a precaution and no
             agent may ever run on it, such as for a command that only reads.
+            Such a folder is not kept for later runs either.
     """
     resolved = _real(folder)
     with _lock:
         if resolved in (os.sep, ""):
             return
+        _load_kept()
         if resolved not in _writable:
-            _writable[resolved] = _identity(resolved)
+            _writable[resolved] = None
             _clean_process_path()
         if not warn or resolved in _warned:
             return
         _warned.add(resolved)
+        _keep(resolved)
     own = harness_code_inside(resolved)
     if own is not None:
         logger.warning("harness_code_inside_project", project=resolved, code=own)
@@ -181,13 +256,15 @@ def record_current_folder() -> None:
 def writable_folders() -> frozenset[str]:
     """The folders recorded so far, with links resolved."""
     with _lock:
+        _load_kept()
         return frozenset(_writable)
 
 
 def forget_writable_folders() -> None:
     """Forget every folder and give ``PATH`` back. For tests."""
-    global _original, _cleaned
+    global _original, _cleaned, _loaded
     with _lock:
+        _loaded = False
         _writable.clear()
         _warned.clear()
         if _original is not None and os.environ.get("PATH") == _cleaned:
@@ -222,8 +299,8 @@ def clean_path(path: str | None = None) -> str:
         path: A ``PATH`` value. Defaults to the one the user started with.
     """
     with _lock:
+        roots = _roots()
         source = _current_original() if path is None else path
-        roots = dict(_writable)
     kept = [
         entry
         for entry in source.split(os.pathsep)
@@ -258,21 +335,23 @@ def find_program(name: str) -> str | None:
         found = shutil.which(name, path=clean_path())
     if found is None:
         return None
-    found = os.path.abspath(found)
-    with _lock:
-        roots = dict(_writable)
-    if _touches(found, roots):
+    if _touches(found, _roots()):
         return None
     return found
 
 
-def why_missing(name: str) -> str:
-    """One sentence on why :func:`find_program` has no *name*, for a message."""
+def only_inside_project(name: str) -> bool:
+    """Whether *name* is on the user's ``PATH``, and not used because of where it is."""
     with _lock:
         original = _current_original()
-    if shutil.which(name, path=original) is not None:
+    return find_program(name) is None and shutil.which(name, path=original) is not None
+
+
+def why_missing(name: str) -> str:
+    """One sentence on why :func:`find_program` has no *name*, for a message."""
+    if only_inside_project(name):
         return (
-            f"`{name}` was found only inside the project, where the agent can write, "
+            f"`{name}` was found only inside a project, where an agent can write, "
             "so it is not used. Install it outside the project, or start Agent Forge "
             "from a terminal where the project's own environment is not active."
         )
@@ -289,7 +368,5 @@ def program_path(name: str) -> str:
     found = find_program(name)
     if found is not None:
         return found
-    with _lock:
-        original = _current_original()
-    place = INSIDE_PROJECT if shutil.which(name, path=original) is not None else NOT_FOUND
+    place = INSIDE_PROJECT if only_inside_project(name) else NOT_FOUND
     return str(Path(place) / name)

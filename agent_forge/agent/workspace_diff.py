@@ -18,11 +18,11 @@ def _run_git(
     *,
     timeout: int = 15,
 ) -> subprocess.CompletedProcess[str] | None:
-    git_exe = find_program("git")
-    if git_exe is None:
+    argv = safe_git_argv(repo_path, *args)
+    if find_program("git") is None:
         return None
     return subprocess.run(  # noqa: S603
-        [git_exe, *safe_git_argv(repo_path, *args)[1:]],
+        argv,
         cwd=repo_path,
         capture_output=True,
         text=True,

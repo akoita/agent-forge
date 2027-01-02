@@ -99,7 +99,7 @@ def test_forms_that_cannot_be_made_safe_are_refused(args: tuple[str, ...]) -> No
 
 
 def test_a_commit_message_is_not_read_as_an_option() -> None:
-    assert git_argv("commit", "-m", "-a")[-3:] == ["commit", "-m", "-a"]
+    assert git_argv("commit", "-m", "-a")[-2:] == ["-m", "-a"]
     assert git_argv("commit", "--no-verify", "-m", "all")[-1] == "all"
 
 
@@ -143,6 +143,14 @@ def test_git_starts_nothing_inside_a_linked_repository(tmp_path: Path) -> None:
         ("add", "--update", "--", "."),
     ):
         assert _INNER_RUN not in _trace(safe_git_argv(repo, *args), repo), args
+
+
+def test_a_commit_with_nothing_staged_starts_nothing_inside(tmp_path: Path) -> None:
+    repo = _repo(tmp_path / "repo")
+    if _INNER_RUN not in _trace(["git", "commit", "-m", "x"], repo):
+        pytest.skip("this git does not look into linked repositories for an empty commit")
+
+    assert _INNER_RUN not in _trace(safe_git_argv(repo, "commit", "-m", "x"), repo)
 
 
 def test_a_file_in_the_work_tree_cannot_turn_the_look_back_on(tmp_path: Path) -> None:

@@ -1373,6 +1373,8 @@ def test_a_failed_whole_check_becomes_a_fix_thread_from_the_inbox(repo: Path) ->
 
         thread = await service.fix_inbox(repo, item.item_id)
         assert thread["title"] == "Fix the failing whole check"
+        ledger, _ = load_super_ledger(repo)
+        assert ledger.get_ticket(thread["id"]).metadata["read_outside_text"] is True
         await _settle(service, repo, thread["id"])
         assert service.snapshot(repo)["inbox"] == []
         with pytest.raises(ThreadError):

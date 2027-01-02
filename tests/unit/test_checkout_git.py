@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from agent_forge.super_agent import checkout_git
 from agent_forge.super_agent.checkout_git import (
     CheckoutGitError,
     checkout_status,
@@ -83,6 +84,95 @@ def test_commit_refuses_nothing_staged_and_outside_paths(repo: Path) -> None:
         asyncio.run(commit_checkout(repo, "Escape", paths=["../x"]))
     with pytest.raises(CheckoutGitError, match="message is required"):
         asyncio.run(commit_checkout(repo, "  "))
+
+
+def test_a_change_to_the_index_during_a_commit_stays_out_of_it(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command of a session can stage something between the check and the commit."""
+    real = checkout_git._run
+
+    def run(root: Path, *args: str, **options: Any) -> subprocess.CompletedProcess[str]:
+        if args[0] == "commit":
+            (repo / "other.txt").write_text("x\n")
+            _git(repo, "add", "other.txt")
+        return real(root, *args, **options)
+
+    monkeypatch.setattr(checkout_git, "_run", run)
+    (repo / "app.py").write_text("print('b')\n")
+    asyncio.run(commit_checkout(repo, "App only", paths=["app.py"]))
+
+    assert _git(repo, "show", "--name-only", "--format=", "HEAD").split() == ["app.py"]
+    assert _git(repo, "status", "--porcelain").split() == ["A", "other.txt"]
+
+
+def test_the_first_commit_and_odd_names(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "config", "user.email", "dev@example.com")
+    _git(tmp_path, "config", "user.name", "Dev")
+    for name in ("a b.txt", ":odd", "s*r", "sir"):
+        (tmp_path / name).write_text("x\n")
+    asyncio.run(commit_checkout(tmp_path, "First", paths=["a b.txt", "./:odd", "./s*r"]))
+    # One of the names is also a pattern that the last file matches.
+    assert _git(tmp_path, "status", "--porcelain").split() == ["??", "sir"]
+
+
+def test_a_path_is_a_name_and_never_a_pattern(repo: Path) -> None:
+    """The user approves the files that are named, so no other file may come along."""
+    (repo / "app.py").write_text("print('b')\n")
+    with pytest.raises(CheckoutGitError, match="did not match any files"):
+        asyncio.run(commit_checkout(repo, "All", paths=["*.py"]))
+    _git(repo, "add", "app.py")
+    with pytest.raises(CheckoutGitError, match="did not match any file"):
+        asyncio.run(unstage_checkout(repo, ["*.py"]))
+    assert _git(repo, "diff", "--cached", "--name-only").split() == ["app.py"]
+
+
+def test_named_files_are_committed_beside_a_submodule(repo: Path, tmp_path: Path) -> None:
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    _git(lib, "init", "-q")
+    _git(lib, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+         "commit", "-q", "--allow-empty", "-m", "one")  # fmt: skip
+    _git(repo, "add", "lib")
+    _git(repo, "commit", "-q", "-m", "lib")
+    (repo / "app.py").write_text("print('b')\n")
+    _git(lib, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+         "commit", "-q", "--allow-empty", "-m", "two")  # fmt: skip
+
+    with pytest.raises(CheckoutGitError, match="did not match any files"):
+        asyncio.run(commit_checkout(repo, "All", paths=["*.py"]))
+    asyncio.run(commit_checkout(repo, "App", paths=["app.py"]))
+
+    assert _git(repo, "show", "--name-only", "--format=", "HEAD").split() == ["app.py"]
+
+
+def test_a_merge_the_user_settled_is_committed_whole(repo: Path) -> None:
+    _git(repo, "checkout", "-q", "-b", "other")
+    (repo / "app.py").write_text("print('other')\n")
+    (repo / "README.md").write_text("# Other\n")
+    _git(repo, "commit", "-qam", "other")
+    _git(repo, "checkout", "-q", "main")
+    (repo / "app.py").write_text("print('main')\n")
+    _git(repo, "commit", "-qam", "main")
+    subprocess.run(["git", "merge", "other"], cwd=repo, capture_output=True, check=False)  # noqa: S607
+    # Settled as it was on this branch, so the merge commit does not change it.
+    (repo / "app.py").write_text("print('main')\n")
+    asyncio.run(commit_checkout(repo, "Merge other", paths=["app.py"]))
+
+    assert len(_git(repo, "log", "-1", "--format=%P").split()) == 2
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+def test_a_hook_that_formats_and_stages_is_part_of_the_commit(repo: Path) -> None:
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\necho formatted > app.py\ngit add app.py\n")
+    hook.chmod(0o755)
+    (repo / "app.py").write_text("print('b')\n")
+    asyncio.run(commit_checkout(repo, "Formatted", include_all=True))
+    assert _git(repo, "show", "HEAD:app.py") == "formatted\n"
+    assert _git(repo, "status", "--porcelain") == ""
 
 
 def test_unstage_keeps_the_changes_in_the_files(repo: Path) -> None:

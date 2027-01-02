@@ -148,4 +148,4 @@ async def test_a_program_inside_a_project_opened_since_is_not_started(
 
     result = await read.execute({"args": ["issue", "list"]}, None)  # type: ignore[arg-type]
 
-    assert "found only inside the project" in str(result.error)
+    assert "found only inside a project" in str(result.error)

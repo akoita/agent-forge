@@ -16,7 +16,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from agent_forge.host_programs import find_program, sandbox_can_write, sandbox_path
+from agent_forge.host_programs import (
+    find_program,
+    only_inside_project,
+    sandbox_can_write,
+    sandbox_path,
+    why_missing,
+)
+from agent_forge.linked_folders import remember_linked_folders
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
 from agent_forge.sandbox import live_workspaces
@@ -302,6 +309,9 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandb
 
     def _check_launcher_tools(self) -> None:
         """Refuse to start without ``bwrap`` and ``nsenter``."""
+        for needed in ("bwrap", "nsenter"):
+            if only_inside_project(needed):
+                raise SandboxStartupError(why_missing(needed))
         if self._bwrap_path is None:
             msg = (
                 "bubblewrap sandbox requires the 'bwrap' executable. Install it with your "
@@ -331,6 +341,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandb
         sandbox_can_write(repo_path)
         self._bwrap_path = find_program("bwrap")
         refuse_disk_that_ignores_case(repo_path)
+        remember_linked_folders(repo_path)
         if platform.system() != "Linux":
             msg = "bubblewrap sandbox is only available on Linux"
             raise SandboxStartupError(msg)

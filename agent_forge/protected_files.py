@@ -25,7 +25,9 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from agent_forge import contained_files, held_files
 from agent_forge.host_git import loose_name, names_git_dir
+from agent_forge.linked_folders import linked_git_places
 from agent_forge.sandbox.base import PROTECTED_WORKSPACE_PATHS
+from agent_forge.sandbox.protected_links import linked_places
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Container, Iterable
@@ -289,7 +291,9 @@ class ProjectWatch:
     def __init__(self, root: Path, extra: tuple[str, ...] = ()) -> None:
         """Take the first picture of *root*; *extra* holds the user's own paths."""
         self.root = root
-        self.extra = extra
+        self._linked: tuple[str, ...] = ()
+        """The places that :meth:`_with_linked` added."""
+        self.extra = self._with_linked(extra)
         self._lock = threading.Lock()
         self._active = 0
         self._may_run: set[int] = set()
@@ -319,6 +323,10 @@ class ProjectWatch:
         looked at, unless a command could still run in between.
         """
         with self._lock:
+            # While a command can run, what was watched stays: it can change what
+            # the project says about these places, and one it made would be lost.
+            could_change = self._active or self._may_run
+            extra = self._with_linked(extra, self._linked if could_change else ())
             if extra != self.extra:
                 self._watch_more(extra)
             self._active += 1
@@ -332,6 +340,14 @@ class ProjectWatch:
         found = self.check(hold=hold, sandbox=sandbox, read_only=read_only)
         found.stuck += left
         return found
+
+    def _with_linked(self, extra: tuple[str, ...], known: tuple[str, ...] = ()) -> tuple[str, ...]:
+        """*extra*, the ``.git`` of each folder that holds another repository on record,
+        what a link at a protected path leads to, and the *known* ones of before.
+        """
+        now = (*linked_git_places(self.root), *linked_places(self.root, COMPARED_PATHS))
+        self._linked = tuple(dict.fromkeys((*known, *now)))
+        return tuple(dict.fromkeys((*extra, *self._linked)))
 
     def _watch_more(self, extra: tuple[str, ...]) -> None:
         """Watch the paths of *extra* as they are now; the others keep their history."""

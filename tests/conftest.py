@@ -146,8 +146,9 @@ def real_mount_check() -> None:
 @pytest.fixture(autouse=True)
 def _no_recorded_project_folders() -> Iterator[None]:
     """Each test starts with no folder recorded as writable by a sandbox, and its own PATH."""
-    from agent_forge import host_programs
+    from agent_forge import host_programs, linked_folders
 
+    linked_folders.forget_linked_folders()
     host_programs.forget_writable_folders()
     yield
     host_programs.forget_writable_folders()

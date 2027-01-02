@@ -6,6 +6,7 @@ build hostile archives and assert a clean 400 ``source_fetch_failed``.
 
 from __future__ import annotations
 
+import gzip
 import io
 import sys
 import tarfile
@@ -18,6 +19,8 @@ from urllib.parse import urlparse
 import pytest
 from fastapi import HTTPException
 
+from agent_forge.config import ForgeConfig, ServiceSettings
+from agent_forge_cloud.service import archive_limits
 from agent_forge_cloud.service.models import SourceRef
 from agent_forge_cloud.service.sources import RunSourceMixin
 
@@ -28,6 +31,7 @@ if TYPE_CHECKING:
 class _Sources(RunSourceMixin):
     def __init__(self, root: Path) -> None:
         self._service_root = root
+        self._config = ForgeConfig(service=ServiceSettings(max_source_size_bytes=100_000))
 
 
 def _request(uri: str, kind: str = "local_path", archive_format: str | None = None) -> Any:
@@ -55,7 +59,7 @@ def _tar(path: Path, *members: tuple[tarfile.TarInfo, io.BytesIO | None]) -> Pat
 
 
 def _zip(path: Path, **files: str) -> Path:
-    with zipfile.ZipFile(path, "w") as archive:
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, text in files.items():
             archive.writestr(name, text)
     return path
@@ -339,3 +343,140 @@ def test_gcs_without_the_extra_installed(
     with pytest.raises(HTTPException) as exc:
         sources._materialize_source("r1", _request("gs://bkt/b.zip"))
     assert "agent-forge[gcs]" in _fetch_error(exc)
+
+
+# ── What an archive may unpack to ───────────────────────────────────────
+
+
+def _nothing_left(sources: _Sources) -> bool:
+    return not (sources._service_root / "sources" / "r1").exists()
+
+
+def test_an_archive_that_unpacks_to_too_much_is_refused(sources: _Sources, tmp_path: Path) -> None:
+    big = "0" * 60_000
+    archive = _zip(tmp_path / "b.zip", **{"a.txt": big, "b.txt": big})
+    assert archive.stat().st_size < 1000
+    with pytest.raises(HTTPException) as exc:
+        sources._materialize_source("r1", _request(str(archive)))
+    assert "unpacks to more than 100000 bytes" in _fetch_error(exc)
+    assert _nothing_left(sources)
+
+
+@pytest.mark.parametrize("link", [False, True])
+def test_a_tar_that_unpacks_to_too_much_is_refused(
+    sources: _Sources, tmp_path: Path, link: bool
+) -> None:
+    # A link is copied, so it counts as much as the file it names.
+    second = _link("b.txt", "a.txt") if link else _file("b.txt", b"0" * 60_000)
+    archive = _tar(tmp_path / "b.tar.gz", _file("a.txt", b"0" * 60_000), second)
+    with pytest.raises(HTTPException) as exc:
+        sources._materialize_source("r1", _request(str(archive)))
+    assert "unpacks to more than 100000 bytes" in _fetch_error(exc)
+    assert _nothing_left(sources)
+
+
+@pytest.mark.parametrize("name", ["b.zip", "b.tar.gz"])
+def test_an_archive_with_too_many_entries_is_refused(
+    sources: _Sources, tmp_path: Path, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(archive_limits, "MAX_ENTRIES", 2)
+    names = ["a", "b", "c"]
+    if name.endswith(".zip"):
+        archive = _zip(tmp_path / name, **dict.fromkeys(names, "x"))
+    else:
+        archive = _tar(tmp_path / name, *(_file(n) for n in names))
+    with pytest.raises(HTTPException) as exc:
+        sources._materialize_source("r1", _request(str(archive)))
+    assert "more than 2 entries" in _fetch_error(exc)
+    assert _nothing_left(sources)
+
+
+@pytest.mark.parametrize("kind", [tarfile.REGTYPE, tarfile.XHDTYPE, tarfile.GNUTYPE_LONGNAME])
+def test_listing_a_tar_stops_at_the_limit(
+    sources: _Sources, tmp_path: Path, kind: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(archive_limits, "_HEADER_BYTES", 10_000)
+    info = tarfile.TarInfo("a")
+    info.type, info.size = kind, 5_000_000
+    path = tmp_path / "b.tar.gz"
+    with gzip.open(path, "wb") as handle:
+        handle.write(info.tobuf() + b"0" * info.size)
+    with pytest.raises(HTTPException) as exc:
+        sources._materialize_source("r1", _request(str(path)))
+    assert "unpacks to more than 100000 bytes" in _fetch_error(exc)
+
+
+def test_an_archive_at_the_limit_is_accepted(sources: _Sources, tmp_path: Path) -> None:
+    archive = _tar(tmp_path / "b.tar.gz", _file("a.txt", b"0" * 100_000))
+    root = sources._materialize_source("r1", _request(str(archive)))
+    assert (root / "a.txt").stat().st_size == 100_000
+
+
+def test_an_archive_whose_last_entry_is_encrypted_leaves_nothing(
+    sources: _Sources, tmp_path: Path
+) -> None:
+    path = tmp_path / "b.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("a.txt", "0" * 50_000)
+        archive.writestr("b.txt", "x")
+        archive.filelist[-1].flag_bits |= 0x1
+    with pytest.raises(HTTPException) as exc:
+        sources._materialize_source("r1", _request(str(path)))
+    assert "encrypted" in _fetch_error(exc)
+    assert _nothing_left(sources)
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_other_compression_methods_are_refused_before_the_entry_is_opened(
+    sources: _Sources, tmp_path: Path, method: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "b.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("a.txt", "0" * 50_000, compress_type=method)
+    opened: list[object] = []
+    monkeypatch.setattr(zipfile.ZipFile, "open", lambda _self, member: opened.append(member))
+    with pytest.raises(HTTPException) as exc:
+        sources._materialize_source("r1", _request(str(path)))
+    assert "a.txt is compressed in a way this service does not accept" in _fetch_error(exc)
+    assert opened == []
+    assert _nothing_left(sources)
+
+
+def test_stored_entries_are_accepted(sources: _Sources, tmp_path: Path) -> None:
+    path = tmp_path / "b.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as archive:
+        archive.writestr("a.txt", "x")
+    root = sources._materialize_source("r1", _request(str(path)))
+    assert _files(root) == ["a.txt"]
+
+
+def test_a_tar_with_a_long_chain_of_name_headers_leaves_nothing(
+    sources: _Sources, tmp_path: Path
+) -> None:
+    info = tarfile.TarInfo("a")
+    info.type = tarfile.GNUTYPE_LONGNAME
+    path = tmp_path / "b.tar.gz"
+    with gzip.open(path, "wb") as handle:
+        handle.write(info.tobuf() * (sys.getrecursionlimit() + 100))
+    with pytest.raises(HTTPException) as exc:
+        sources._materialize_source("r1", _request(str(path)))
+    _fetch_error(exc)
+    assert _nothing_left(sources)
+
+
+@pytest.mark.parametrize("name", ["b.zip", "b.bin"])
+def test_a_refused_download_leaves_nothing(
+    sources: _Sources, fake_gcs: dict[str, Any], name: str
+) -> None:
+    fake_gcs["objects"][name] = b"not an archive"
+    with pytest.raises(HTTPException) as exc:
+        sources._materialize_source("r1", _request(f"gs://bkt/{name}"))
+    _fetch_error(exc)
+    assert _nothing_left(sources)
+
+
+def test_an_unexpected_failure_leaves_nothing(sources: _Sources, fake_gcs: dict[str, Any]) -> None:
+    fake_gcs["error"] = ValueError("broken client")
+    with pytest.raises(ValueError, match="broken client"):
+        sources._materialize_source("r1", _request("gs://bkt/b.zip"))
+    assert _nothing_left(sources)

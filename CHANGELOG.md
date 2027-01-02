@@ -4,14 +4,23 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.26.2] - 2027-01-02
+
+This release makes Agent Forge stricter with projects that hold submodules, linked folders or linked worktrees, and with the sources the hosted service accepts. Everyone should update. It also keeps the finished steps of a turn that was stopped or killed, and adds a first way to build from a plan.
+
+**After you update:**
+
+- A folder that `.vscode` or a Git hooks link points to is read-only for the agent. Make changes there yourself.
+- Work taken from GitHub issues asks before it pushes, opens the internet or sends data out, even at Full access.
+- If you run the hosted service, check that clients that name files on the server's disk are allowed local paths, and that `service.max_source_size_bytes` covers your projects unpacked.
+
+**On the desktop app 0.23.0 or later?** Click the update button in the top bar. From 0.22.0 or older, download and run the installer by hand.
+
+Not tested for this release: Docker Desktop, submodules and linked folders on Windows, and a live model.
+
 ### Added
 
 - **Build from a plan ([guide](docs/guide/ask-and-steer.md#start-from-an-idea), experimental):** `agent-forge plan next` says who must decide what and which work can start, with no model. `agent-forge plan start` gives those items to coding agents, each with the plan's decisions and its own check, and updates the plan. Work in separate places is built at the same time, and an open decision blocks what needs it. See [build from a plan](docs/features/build-from-a-plan.md).
-
-### Documentation
-
-- **Start from an idea:** the [Software Factory page](docs/features/software-factory.md#start-from-your-idea) shows how to turn an idea in plain words into a plan and hand its work to agents. [RFC-019](docs/rfcs/019-guided-software-factory.md) proposes the next steps.
-- **Follow a product from direction to release:** the [Software Factory page](docs/features/software-factory.md) now links a worked example you can run in about ten minutes, and lists the experiments that were stopped and why.
 
 ### Changed
 
@@ -21,10 +30,25 @@ All notable changes to Agent Forge are documented in this file.
 - **The desktop app runs on Electron 45.8.2.**
 - **More refusals count toward the stop ([guide](docs/guide/stay-in-control.md)):** each refused call inside a Code Mode script counts, and a subagent stopped this way stops the turn. Calls left over from the stopping step do not run.
 - **A stopped thread is not replaced without you ([guide](docs/guide/stay-in-control.md)):** when a thread stops after refused actions, the Super-Agent asks before it starts or messages another one in the same turn, and a swarm starts no further member. A message that was waiting is shown, so you can send it again.
+- **`agent-forge doctor` tells you when Agent Forge is installed inside the project you are in ([guide](docs/guide/troubleshooting.md)),** and says when a program it needs was found only inside a project.
+- **Work from a GitHub issue asks before it sends data out ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** its threads start as if the agent had read outside text, and so does a thread that fixes a failed whole check.
+- **Refused steps of a subagent count in the turn's total of 20 ([guide](docs/guide/stay-in-control.md)).**
+- **Linked editor settings and hooks are read-only for the agent ([guide](docs/guide/troubleshooting.md)):** when `.vscode`, `.git/hooks` or a similar path is a link to another folder of the project, that folder is read-only too.
+- **Moving a conversation into a project leaves out Git hooks,** the Git settings that start programs, and a `.git` link or file that leads out of the conversation's folder.
 
 ### Fixed
 
 - **The `code-intel` extra works on a new install:** it took version 2 of `tree-sitter-language-pack`, which Agent Forge cannot use yet, and building the repo map then failed. The extra now stays on version 1, and the repo map still works when version 2 is already installed or a grammar cannot be downloaded. C# and `.sol` files are now read with the extra too: their grammars were asked for under a wrong name.
+
+### Security
+
+- Sandboxes, Git calls and program lookup are stricter in projects with submodules, linked worktrees and folders used in earlier runs. Folders that agents worked in are kept in `agent-folders.json` in your Agent Forge settings folder.
+- **Hosted service:** an `archive_uri` or `repository_uri` on the server's own disk now needs local paths allowed for the client, like `local_path`. `service.max_source_size_bytes` also limits what an archive unpacks to, with at most 50,000 entries: raise it if your projects are larger. Zip files must use deflate or no compression. The Redis in `docker-compose.yml` listens on this machine only. See the [hosted service guide](docs/hosted-service.md).
+
+### Documentation
+
+- **Start from an idea:** the [Software Factory page](docs/features/software-factory.md#start-from-your-idea) shows how to turn an idea in plain words into a plan and hand its work to agents. [RFC-019](docs/rfcs/019-guided-software-factory.md) proposes the next steps.
+- **Follow a product from direction to release:** the [Software Factory page](docs/features/software-factory.md) now links a worked example you can run in about ten minutes, and lists the experiments that were stopped and why.
 
 ## [0.26.1] - 2026-12-25
 

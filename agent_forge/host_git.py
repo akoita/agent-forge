@@ -109,8 +109,8 @@ _SEALED_FILE_CAP = 1_048_576
 _UNREADABLE = "unreadable"
 _NOT_COMPARABLE = "a git settings file that cannot be compared (over 1 MiB, or not a plain file)"
 #: Settings host git itself changes, such as the upstream that a push records.
-#: None of them names a program.
-_HARMLESS_KEY = re.compile(r"^(branch\..+\.(remote|merge|rebase)|remote\.[^.]+\.(url|fetch))$")
+#: None of them names a program or a place to push to.
+_HARMLESS_KEY = re.compile(r"^branch\..+\.(remote|merge|rebase)$")
 #: The first part of each path a sandbox mounts read-only (see
 #: ``PROTECTED_WORKSPACE_PATHS`` in :mod:`agent_forge.sandbox.base`).
 _PROTECTED_NAMES = (".git", ".vscode", ".idea", ".agent-forge", ".agents")
@@ -219,7 +219,7 @@ def _seal(root: Path) -> _Seal:
     )
 
 
-def _settings(config: bytes) -> dict[str, tuple[str, ...]] | None:
+def git_file_settings(config: bytes) -> dict[str, tuple[str, ...]] | None:
     """Return each key of a git config file with its values, ``None`` when unreadable."""
     try:
         listed = subprocess.run(  # noqa: S603
@@ -248,7 +248,7 @@ def _changed_setting(before: bytes | None, after: bytes | None) -> str:
         return _NOT_COMPARABLE
     if before == after:
         return ""
-    old, new = _settings(before), _settings(after)
+    old, new = git_file_settings(before), git_file_settings(after)
     if old is None or new is None:
         return "the file cannot be read"
     for key in sorted(set(old) | set(new)):
@@ -374,6 +374,8 @@ def _check_shared_dir(top: Path, raw_gitdir: str) -> None:
         and named is not None
         and _resolve_from(shared / "worktrees" / private.name, named) == shared
     ):
+        # Git reads that repository's settings and hooks here too.
+        _check_remembered(shared)
         return
     msg = f"The git dir of {top} takes its shared dir from outside its own repository."
     raise UnsafeGitDirError(msg)
@@ -422,6 +424,9 @@ _COMPARES_WORK_TREE = frozenset({"status", "diff", "diff-files", "diff-index"})
 _NO_LINKED_REPOSITORIES = "--ignore-submodules=all"
 #: Commands that, unless quiet, end by listing local changes the same way.
 _LISTS_CHANGES_AFTER = frozenset({"checkout", "switch"})
+#: ``commit`` lists them as well when nothing is staged, unless that is allowed.
+#: Callers look for staged files first, so this matters only when they are gone since.
+_NO_LIST_WHEN_EMPTY = "--allow-empty"
 #: Global git options that take a value as their next argument.
 _TAKES_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
 #: ``commit`` options that stage from the work tree, and those whose next argument is a value.
@@ -483,6 +488,7 @@ def git_argv(
 
     A command that shows changes also gets ``--no-ext-diff --no-textconv``, and
     one that compares the work tree never looks into a linked repository.
+    ``git commit`` gets ``--allow-empty``, so look for staged files before it.
     ``git add`` never stages a folder the index records as a link to another
     repository: each one is excluded by its exact path.
 
@@ -518,6 +524,8 @@ def _argv(out: list[str], *, user_hooks: bool, checked_add: bool) -> list[str]:
         if command in _LISTS_CHANGES_AFTER:
             # Errors are still printed.
             extra.append("--quiet")
+        if command == "commit":
+            extra.append(_NO_LIST_WHEN_EMPTY)
         if command in _SHOWS_CHANGES:
             # Always, even if a caller passed them: a file may be named like an option.
             extra.extend(_NO_DIFF_PROGRAMS)
@@ -613,6 +621,8 @@ def new_linked_repositories(
     return [link for link in linked_repositories(cwd, env=env) if link not in before]
 
 
+_SHORT_NAME = re.compile(r"(?P<stem>[^~]+)~\d+(?:\.(?P<ending>[^.]*))?$")
+
 #: Characters HFS+ ignores in a name, so ``.g\u200cit`` opens ``.git`` there.
 _IGNORED_ON_HFS = frozenset(
     "\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
@@ -644,6 +654,27 @@ def names_git_dir(name: str) -> bool:
         return True
     short, tilde, number = plain.partition("~")
     return bool(tilde) and short == "git" and number.isdigit()
+
+
+def may_open(name: str, wanted: str) -> bool:
+    """Whether a file system may open the entry *wanted* for the path part *name*.
+
+    Besides :func:`loose_name`, Windows gives a name that is longer than eight
+    characters, or that starts with a dot, a short one such as ``VSCODE~1``.
+    """
+    plain = loose_name(name)
+    if plain == wanted or (wanted == ".git" and names_git_dir(name)):
+        return True
+    short = _SHORT_NAME.match(plain)
+    stem, _, ending = wanted.lstrip(".").partition(".")
+    if short is None or (short["ending"] or "") != ending[:3]:
+        return False
+    if not wanted.startswith(".") and len(stem) <= 8 and len(ending) <= 3:
+        return False  # short already
+    return short["stem"] == stem[:6] or bool(
+        # After a few names that begin alike, the middle is a number.
+        re.fullmatch(re.escape(stem[:2]) + "[0-9a-f]{4}", short["stem"])
+    )
 
 
 def safe_git_argv(

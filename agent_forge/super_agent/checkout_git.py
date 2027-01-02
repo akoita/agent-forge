@@ -9,11 +9,18 @@ asked for and approves; nothing here stashes, resets, or discards changes.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import os
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from agent_forge.host_git import safe_git_argv
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 _TIMEOUT_SECONDS = 120
 _MAX_LISTED = 40
@@ -52,12 +59,18 @@ class CheckoutStatus:
         return "\n".join(lines)
 
 
-def _run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _run(
+    root: Path, *args: str, index: Path | None = None, stdin: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run git in *root*, with *index* in place of the repository's own."""
+    env = None if index is None else {**os.environ, "GIT_INDEX_FILE": str(index)}
     try:
         return subprocess.run(  # noqa: S603
             # A commit the user asked for on their own checkout runs their hooks.
-            safe_git_argv(root, *args, user_hooks=args[0] == "commit"),
+            safe_git_argv(root, *args, env=env, user_hooks=args[0] == "commit"),
             cwd=root,
+            env=env,
+            input=stdin,
             capture_output=True,
             text=True,
             timeout=_TIMEOUT_SECONDS,
@@ -126,6 +139,57 @@ def _status_sync(root: Path) -> CheckoutStatus:
     return status
 
 
+@contextlib.contextmanager
+def _private_index(root: Path) -> Iterator[Path]:
+    """A copy of the repository's index, outside the project.
+
+    A command of a session in this folder can change the real one at any time,
+    also between our check of what is staged and the commit.
+    """
+    asked = _run(root, "rev-parse", "--git-path", "index")
+    place = root / _check(asked, "Locating the index").removesuffix("\n")
+    with tempfile.TemporaryDirectory(prefix="agent-forge-index-") as folder:
+        copy = Path(folder) / "index"
+        try:
+            handle = os.open(place, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            pass  # nothing was ever staged
+        except OSError as exc:
+            msg = f"Could not read the repository's index: {exc}"
+            raise CheckoutGitError(msg) from exc
+        else:
+            with os.fdopen(handle, "rb") as source:
+                copy.write_bytes(source.read())
+        yield copy
+
+
+def _names(proc: subprocess.CompletedProcess[str], what: str) -> list[str]:
+    return [name for name in _check(proc, what).split("\0") if name]
+
+
+def _take_commit_into_index(root: Path) -> None:
+    """Make the repository's own index hold the files of the new commit."""
+    files = _names(
+        _run(root, "diff-tree", "--root", "-m", "--first-parent", "--no-commit-id",
+             "--name-only", "--no-renames", "-r", "-z", "HEAD"),
+        "git diff-tree",
+    )  # fmt: skip
+    # Files a merge left open are settled by its commit, changed or not.
+    for entry in _names(_run(root, "ls-files", "--unmerged", "-z"), "git ls-files"):
+        files.append(entry.partition("\t")[2])
+    if files:
+        reset = _run(
+            root,
+            "--literal-pathspecs",
+            "reset",
+            "--quiet",
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+            stdin="\0".join(dict.fromkeys(files)),
+        )
+        _check(reset, "The commit was made, but updating what is staged")
+
+
 def _commit_sync(root: Path, message: str, paths: list[str], include_all: bool) -> str:
     if not message.strip():
         msg = "A commit message is required."
@@ -135,16 +199,22 @@ def _commit_sync(root: Path, message: str, paths: list[str], include_all: bool) 
         msg = "No branch is checked out (detached HEAD), so there is nothing to commit on."
         raise CheckoutGitError(msg)
     to_stage = _clean_paths(root, paths)
-    if include_all:
-        _check(_run(root, "add", "--update", "--", "."), "Staging changed files")
-    if to_stage:
-        _check(_run(root, "add", "--", *to_stage), "Staging " + ", ".join(to_stage))
-    staged = _run(root, "diff", "--cached", "--name-only")
-    files = [line for line in _check(staged, "git diff").splitlines() if line]
-    if not files:
-        msg = "Nothing is staged, so there is nothing to commit."
-        raise CheckoutGitError(msg)
-    _check(_run(root, "commit", "-m", message.strip()), "git commit")
+    with _private_index(root) as index:
+        if include_all:
+            added = _run(root, "add", "--update", "--", ".", index=index)
+            _check(added, "Staging changed files")
+        if to_stage:
+            # Each path is a file's name, also where git could read it as a pattern.
+            named = [f":(literal){path}" for path in to_stage]
+            added = _run(root, "add", "--", *named, index=index)
+            _check(added, "Staging " + ", ".join(to_stage))
+        staged = _run(root, "diff", "--cached", "--name-only", index=index)
+        files = [line for line in _check(staged, "git diff").splitlines() if line]
+        if not files:
+            msg = "Nothing is staged, so there is nothing to commit."
+            raise CheckoutGitError(msg)
+        _check(_run(root, "commit", "-m", message.strip(), index=index), "git commit")
+    _take_commit_into_index(root)
     head = _check(_run(root, "log", "--oneline", "-1"), "git log").strip()
     shown = ", ".join(files[:_MAX_LISTED])
     if len(files) > _MAX_LISTED:
@@ -159,7 +229,7 @@ def _unstage_sync(root: Path, paths: list[str]) -> str:
         args = ["restore", "--staged", "--", *(cleaned or ["."])]
     else:
         args = ["rm", "--cached", "--force", "-r", "--quiet", "--", *(cleaned or ["."])]
-    _check(_run(root, *args), "Unstaging")
+    _check(_run(root, "--literal-pathspecs", *args), "Unstaging")
     left = _status_sync(root)
     return (
         "Unstaged. The changes stay in your files.\n"

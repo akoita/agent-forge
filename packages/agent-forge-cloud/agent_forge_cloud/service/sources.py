@@ -13,6 +13,7 @@ from urllib.parse import ParseResult, urlparse
 
 from fastapi import HTTPException
 
+from agent_forge_cloud.service.archive_limits import BoundedGzip, UnpackBudget
 from agent_forge_cloud.service.models import (
     ErrorResponse,
     RunError,
@@ -20,7 +21,17 @@ from agent_forge_cloud.service.models import (
 )
 from agent_forge_cloud.service.run_record import _HostedRunState
 
+
+def names_server_path(request: RunRequest) -> bool:
+    """Whether the source is read from the server's own disk, whatever its kind says."""
+    source = request.source
+    return source.kind == "local_path" or urlparse(source.uri).scheme in {"", "file"}
+
+
 _logger = logging.getLogger("agent_forge_cloud.service.app")
+#: The others can unpack all they read in one call on older Python versions,
+#: before any limit sees it.
+_ZIP_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 
 class RunSourceMixin(_HostedRunState):
@@ -64,6 +75,14 @@ class RunSourceMixin(_HostedRunState):
 
     def _materialize_source(self, run_id: str, request: RunRequest) -> Path:
         source_root = self._service_root / "sources" / run_id
+        try:
+            return self._materialize_into(source_root, request)
+        except BaseException:
+            # No run exists yet, so nothing else would remove what came out.
+            shutil.rmtree(source_root, ignore_errors=True)
+            raise
+
+    def _materialize_into(self, source_root: Path, request: RunRequest) -> Path:
         source_root.mkdir(parents=True, exist_ok=True)
         uri_path = self._materialize_source_uri(request.source.uri, source_root / "_downloads")
         repo_root = source_root / "repo"
@@ -80,14 +99,21 @@ class RunSourceMixin(_HostedRunState):
         archive_format = self._archive_format(request, uri_path)
         if archive_format is not None:
             repo_root.mkdir(parents=True, exist_ok=True)
+            max_bytes = self._config.service.max_source_size_bytes
+            budget = UnpackBudget(max_bytes)
             try:
                 if archive_format == "zip":
                     with zipfile.ZipFile(uri_path) as archive:
-                        self._extract_zip(archive, repo_root)
+                        self._extract_zip(archive, repo_root, budget)
                 else:
-                    with tarfile.open(uri_path, "r:gz") as tar_archive:
-                        self._extract_tar_gz(tar_archive, repo_root)
-            except (zipfile.BadZipFile, tarfile.TarError, EOFError, OSError) as exc:
+                    with (
+                        BoundedGzip(uri_path, max_bytes) as unpacked,
+                        tarfile.open(fileobj=unpacked, mode="r:") as tar_archive,
+                    ):
+                        self._extract_tar_gz(tar_archive, repo_root, budget)
+            except HTTPException:
+                raise
+            except Exception as exc:  # noqa: BLE001 — a caller's archive can fail in any way
                 self._raise_source_fetch_failed(
                     f"cannot read {archive_format} source archive {uri_path.name}: {exc}"
                 )
@@ -214,17 +240,30 @@ class RunSourceMixin(_HostedRunState):
             ).model_dump(),
         )
 
-    def _extract_zip(self, archive: zipfile.ZipFile, destination: Path) -> None:
+    def _extract_zip(
+        self, archive: zipfile.ZipFile, destination: Path, budget: UnpackBudget
+    ) -> None:
         for member in archive.infolist():
+            budget.entry()
+            if member.compress_type not in _ZIP_METHODS:
+                self._raise_source_fetch_failed(
+                    f"{member.filename} is compressed in a way this service does not accept; "
+                    "use deflate or no compression"
+                )
             target_path = self._safe_join(destination, member.filename)
             if member.is_dir():
                 target_path.mkdir(parents=True, exist_ok=True)
                 continue
             target_path.parent.mkdir(parents=True, exist_ok=True)
-            with archive.open(member) as src, target_path.open("wb") as dst:
-                shutil.copyfileobj(src, dst)
+            with archive.open(member) as src:
+                budget.copy(src, target_path)
 
-    def _extract_tar_gz(self, archive: tarfile.TarFile, destination: Path) -> None:
+    def _extract_tar_gz(
+        self, archive: tarfile.TarFile, destination: Path, budget: UnpackBudget
+    ) -> None:
+        # Counted while the list is read: a link below needs the whole list.
+        for _ in archive:
+            budget.entry()
         for member in archive.getmembers():
             target_path = self._safe_join(destination, member.name)
             if member.isdir():
@@ -243,8 +282,8 @@ class RunSourceMixin(_HostedRunState):
                 # Devices, FIFOs and other special files are not source code.
                 continue
             target_path.parent.mkdir(parents=True, exist_ok=True)
-            with extracted, target_path.open("wb") as dst:
-                shutil.copyfileobj(extracted, dst)
+            with extracted:
+                budget.copy(extracted, target_path)
 
     def _check_tar_link(self, member: tarfile.TarInfo, destination: Path) -> None:
         """Refuse a link entry that points outside the extraction root.

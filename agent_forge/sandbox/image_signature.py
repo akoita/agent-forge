@@ -16,7 +16,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Literal
 
-from agent_forge.host_programs import find_program
+from agent_forge.host_programs import find_program, why_missing
 
 SignaturePolicy = Literal["auto", "require", "off"]
 
@@ -71,9 +71,8 @@ def check_image_signature(image_ref: str, registry: str, policy: SignaturePolicy
         return SignatureCheck(True, "Signature check is off (sandbox.image_signature).")
     cosign = find_program("cosign")
     if cosign is None:
-        if policy == "require":
-            return SignatureCheck(False, "cosign is not installed, so the signature is unchecked.")
-        return SignatureCheck(True, "cosign is not installed; signature not checked.")
+        detail = f"{why_missing('cosign')} Signature not checked."
+        return SignatureCheck(policy != "require", detail)
     owner = registry_owner(registry)
     if owner is None:
         return SignatureCheck(

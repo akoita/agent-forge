@@ -139,7 +139,7 @@ Relevant settings:
 - `service.auth_enabled`: enforces API-key authentication on `/v1/runs*`, `/v1/conversations*`, `/v1/systems*`, `/v1/system-runs*`, and `/v1/control-plane*` before request validation or lookup (anonymous callers receive `401`)
 - `service.clients_path`: TOML registry describing external clients and their policy limits
 - `service.allow_local_path_sources`: global safety switch for colocated `local_path` submissions
-- `service.max_source_size_bytes`: upper bound on accepted source material size
+- `service.max_source_size_bytes`: upper bound on accepted source material size, for an archive both packed and unpacked. Zip entries must use deflate or no compression
 - `service.lease_ttl_seconds`: active worker lease duration (`AGENT_FORGE_SERVICE_LEASE_TTL_SECONDS`)
 - `service.approval_timeout_seconds`: how long a [conversation](#8-hold-a-conversation-with-approvals) waits for an answer before it refuses the action (`AGENT_FORGE_SERVICE_APPROVAL_TIMEOUT_SECONDS`, default 900)
 - `service.conversation_idle_seconds`: idle time before a conversation's sandbox stops; its folder and history stay (`AGENT_FORGE_SERVICE_CONVERSATION_IDLE_SECONDS`, default 1800)
@@ -201,7 +201,7 @@ export AGENT_FORGE_SERVICE_AUTH_ENABLED=true
 export AGENT_FORGE_SERVICE_ALLOW_LOCAL_PATH_SOURCES=true   # only for local_path sources
 ```
 
-Local paths need both `allow_local_path = true` for the client and `service.allow_local_path_sources = true` for the server.
+Local paths need both `allow_local_path = true` for the client and `service.allow_local_path_sources = true` for the server. The same holds for an `archive_uri` or `repository_uri` that names a file or folder on the server's disk, such as `file:///tmp/project.zip`.
 
 ### 3. Start Dependencies
 
@@ -326,7 +326,7 @@ allow_conversations = true
 max_conversations = 3
 ```
 
-Open one, then send a message:
+Open one, then send a message. The example reads an archive from the server's own disk, which needs [local paths](#2-prepare-client-policy) allowed; elsewhere, use a `gs://` address:
 
 ```bash
 API=http://127.0.0.1:8000/v1/conversations

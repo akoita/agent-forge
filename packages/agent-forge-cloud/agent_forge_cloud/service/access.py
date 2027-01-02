@@ -16,6 +16,7 @@ from agent_forge_cloud.service.models import (
     RunError,
     RunRequest,
 )
+from agent_forge_cloud.service.sources import names_server_path
 from agent_forge_cloud.service.store import (
     TERMINAL_RUN_STATUSES,
 )
@@ -193,7 +194,7 @@ class RunAccessMixin(_HostedRunState):
         local_path_allowed = (
             self._config.service.allow_local_path_sources and client_policy.allow_local_path
         )
-        if request.source.kind == "local_path" and not local_path_allowed:
+        if names_server_path(request) and not local_path_allowed:
             self._append_access_event(
                 event="run.denied",
                 client_service_id=client_service_id,
@@ -201,14 +202,18 @@ class RunAccessMixin(_HostedRunState):
                 profile_id=request.profile.id,
                 submitted_at=datetime.now(UTC),
                 final_status="rejected",
-                reason="local_path sources disabled by service policy",
+                reason="sources on the server's disk disabled by service policy",
                 request_origin=request_origin,
                 user_agent=user_agent,
             )
             self._deny(
                 status_code=403,
                 code="policy_denied",
-                message="local_path sources are disabled for hosted clients",
+                message=(
+                    "local_path sources are disabled for hosted clients"
+                    if request.source.kind == "local_path"
+                    else "addresses on the server's own disk are disabled for hosted clients"
+                ),
                 request_origin=request_origin,
                 user_agent=user_agent,
             )

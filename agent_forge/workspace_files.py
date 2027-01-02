@@ -50,7 +50,7 @@ class WorkspaceFiles:
             raise ValueError(msg)
         normalized = posixpath.normpath(cleaned)
         parts = [p for p in normalized.split("/") if p and p != "."]
-        if any(p == ".." for p in parts) or (parts and names_git_dir(parts[0])):
+        if any(p == ".." for p in parts) or any(map(names_git_dir, parts)):
             msg = f"Path escapes allowed workspace boundary: {rel_path!r}"
             raise ValueError(msg)
         return parts
@@ -77,7 +77,7 @@ class WorkspaceFiles:
             msg = f"Resolved path escapes workspace boundary: {rel_path!r}"
             raise ValueError(msg)
         # Also where a link leads: one named otherwise must not open the git folder.
-        if names_git_dir(candidate.relative_to(self._root).parts[0]):
+        if any(map(names_git_dir, candidate.relative_to(self._root).parts)):
             msg = f"Path escapes allowed workspace boundary: {rel_path!r}"
             raise ValueError(msg)
         return candidate

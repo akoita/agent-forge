@@ -206,7 +206,7 @@ def find_program(name: str) -> str:
     if found is None:
         inside = host_programs.INSIDE_PROJECT in host_programs.program_path(wanted)
         msg = (
-            f"The program '{name}' was found only inside the project, where the agent can "
+            f"The program '{name}' was found only inside a project, where the agent can "
             "write, so it is not used. Install it outside the project."
             if inside
             else f"There is no program called '{name}' on this computer. Install it first."

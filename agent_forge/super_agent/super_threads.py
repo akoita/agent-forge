@@ -37,7 +37,6 @@ from agent_forge.orchestration.super_agent import (
     TicketState,
 )
 from agent_forge.orchestration.super_agent_dispatcher import (
-    CHECK_COMMAND_KEY,
     FOLLOW_UPS_KEY,
     worker_session_id,
 )
@@ -78,8 +77,8 @@ from agent_forge.super_agent.super_dispatch import DispatchFn, DispatchRequest, 
 from agent_forge.super_agent.super_inbox import (
     InboxError,
     _configured_person,
-    failed_check_command,
     find_item,
+    fix_thread_metadata,
     fix_thread_request,
     inbox_view,
     resolve_item,
@@ -794,14 +793,13 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             title, instructions = fix_thread_request(item)
         except InboxError as exc:
             raise ThreadError(str(exc), status_code=exc.status_code) from exc
-        command = failed_check_command(ledger, item)
         thread = await self.start_thread(
             root,
             title=title,
             instructions=instructions,
             kind="fix",
             source="inbox",
-            metadata={CHECK_COMMAND_KEY: command} if command else None,
+            metadata=fix_thread_metadata(ledger, item),
         )
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)

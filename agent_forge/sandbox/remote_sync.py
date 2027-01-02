@@ -7,7 +7,7 @@ the project as a tar archive at start and downloads it again at the end.
 The archive that comes back was written by code the agent ran, so it is
 untrusted. :func:`apply_workspace_archive` only writes regular files,
 folders and symlinks that stay inside the project, never follows a symlink
-already on the host, never touches ``.git`` or the protected paths
+already on the host, never touches a ``.git`` or the protected paths
 (:data:`~agent_forge.sandbox.base.PROTECTED_WORKSPACE_PATHS`), and refuses
 archives over the size and file limits before it changes anything.
 """
@@ -21,10 +21,15 @@ import stat
 import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from agent_forge.host_git import names_git_dir
 from agent_forge.llm.errors import SandboxError
 from agent_forge.sandbox.base import PROTECTED_WORKSPACE_PATHS, protected_workspace_path
+from agent_forge.sandbox.protected_links import holds, lies_in, linked_places
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 #: Largest workspace archive accepted in either direction.
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
@@ -49,14 +54,22 @@ class SyncReport:
     skipped: list[str] = field(default_factory=list)
 
 
-def _is_never_synced(rel: str) -> bool:
-    """Return True for the git folder and the protected paths, under any spelling.
+def _is_never_synced(rel: str, linked: Sequence[str] = ()) -> bool:
+    """Return True for any git folder and the protected paths, under any spelling.
+
+    *linked* holds what links at protected paths lead to; it is protected as well.
+
+    A repository inside the project, such as a submodule, has its own ``.git``.
 
     The remote machine keeps case, so a command there can make ``.GIT/config``.
     Written to a disk that ignores case, that would be the real file.
     """
-    first = posixpath.normpath(rel).split("/", 1)[0]
-    return names_git_dir(first) or bool(protected_workspace_path(rel))
+    parts = posixpath.normpath(rel).split("/")
+    return (
+        any(map(names_git_dir, parts))
+        or bool(protected_workspace_path(rel))
+        or lies_in("/".join(parts), linked)
+    )
 
 
 def pack_workspace(repo_path: str | Path, *, max_bytes: int = MAX_ARCHIVE_BYTES) -> bytes:
@@ -177,15 +190,17 @@ def _checked_member(member: tarfile.TarInfo) -> str:
     return rel
 
 
-def _host_files(root: Path) -> set[str]:
+def _host_files(root: Path, linked: Sequence[str]) -> set[str]:
     found: set[str] = set()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         rel_dir = Path(dirpath).relative_to(root).as_posix()
         rel_dir = "" if rel_dir == "." else rel_dir
-        dirnames[:] = [d for d in dirnames if not _is_never_synced(posixpath.join(rel_dir, d))]
+        dirnames[:] = [
+            d for d in dirnames if not _is_never_synced(posixpath.join(rel_dir, d), linked)
+        ]
         for name in filenames:
             rel = posixpath.join(rel_dir, name) if rel_dir else name
-            if not _is_never_synced(rel):
+            if not _is_never_synced(rel, linked):
                 found.add(rel)
         for name in dirnames:
             full = Path(dirpath) / name
@@ -241,19 +256,31 @@ def apply_workspace_archive(
     root = Path(repo_path).resolve()
     members, archive = _read_members(data, max_bytes=max_bytes, max_entries=max_entries)
     report = SyncReport()
+    linked = linked_places(root, PROTECTED_WORKSPACE_PATHS)
     with archive:
-        for rel in sorted(_host_files(root) - set(members)):
+        for rel in sorted(_host_files(root, linked) - set(members)):
             path = root / rel
             if os.path.lexists(path):
                 _remove(path)
                 report.deleted.append(rel)
         for rel, member in sorted(members.items()):
-            if _is_never_synced(rel):
+            # A file or link in place of a folder on the way would take the place along.
+            swaps = not member.isdir() and holds(rel, (*PROTECTED_WORKSPACE_PATHS, *linked))
+            if swaps or _is_never_synced(rel, linked) or _would_lose_repository(root / rel, member):
                 report.skipped.append(rel)
             elif _apply_member(root, rel, member, archive):
                 report.written.append(rel)
-    _drop_escaping_links(root, report)
+    _drop_escaping_links(root, report, linked)
     return report
+
+
+def _would_lose_repository(target: Path, member: tarfile.TarInfo) -> bool:
+    """Whether writing *member* would remove a folder that holds a repository's ``.git``."""
+    if member.isdir() or target.is_symlink() or not target.is_dir():
+        return False
+    return any(
+        names_git_dir(name) for _, folders, files in os.walk(target) for name in (*folders, *files)
+    )
 
 
 def _clear_for(target: Path, *, want_dir: bool) -> None:
@@ -295,7 +322,7 @@ def _apply_member(root: Path, rel: str, member: tarfile.TarInfo, archive: tarfil
     return True
 
 
-def _drop_escaping_links(root: Path, report: SyncReport) -> None:
+def _drop_escaping_links(root: Path, report: SyncReport, linked: Sequence[str]) -> None:
     """Remove written symlinks whose real target leaves the workspace or enters ``.git``.
 
     Each link target was checked on its own, but links can combine (``a ->
@@ -310,7 +337,7 @@ def _drop_escaping_links(root: Path, report: SyncReport) -> None:
         inside = real == root or root in real.parents
         if inside:
             inner = real.relative_to(root).as_posix()
-            if inner != "." and _is_never_synced(inner):
+            if inner != "." and _is_never_synced(inner, linked):
                 inside = False
         if not inside:
             path.unlink()

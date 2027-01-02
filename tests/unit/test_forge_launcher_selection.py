@@ -207,7 +207,7 @@ def test_the_check_never_runs_a_launcher_from_the_current_project(
     sandbox = factory.create_sandbox(SandboxConfig(backend="bwrap", launcher="forge"))
 
     assert type(sandbox) is forge.BubblewrapFallback
-    assert "only inside the project" in sandbox.describe()["launcher_fallback"]
+    assert "only inside a project" in sandbox.describe()["launcher_fallback"]
     assert not ran.exists()
 
 
