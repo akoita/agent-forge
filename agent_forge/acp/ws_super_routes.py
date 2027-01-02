@@ -192,6 +192,15 @@ class ThreadInboxBody(BaseModel):
     decision: Literal["approve", "reject"]
 
 
+class IssueReportBody(BaseModel):
+    """Request body for posting, or not, the result a person read on its issue."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    digest: str = Field(min_length=64, max_length=64)
+    post: bool
+
+
 class SuperInboxResolveBody(BaseModel):
     """Request body for approving or rejecting a Super-Agent Inbox item."""
 
@@ -687,6 +696,23 @@ def _register_folder_routes(
         return {"summary": summary, **await asyncio.to_thread(threads.snapshot, root)}
 
 
+def _register_issue_report_route(
+    app: FastAPI, auth: ACPTransportAuth, workspace: WorkspaceHolder, threads: ThreadService
+) -> None:
+    @app.post("/workspace/super/threads/issue-reports/{input_id}")
+    async def super_issue_report(
+        request: Request, input_id: str, body: IssueReportBody
+    ) -> dict[str, Any]:
+        """Post the exact comment the person read on its issue, or leave it out (#843)."""
+        auth.authenticate_http(request, require_csrf=True)
+        root = await _thread_root(workspace)
+        try:
+            await threads.answer_issue_report(root, input_id, digest=body.digest, post=body.post)
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return await asyncio.to_thread(threads.snapshot, root)
+
+
 def _register_thread_inbox_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
@@ -694,6 +720,7 @@ def _register_thread_inbox_routes(
     threads: ThreadService,
 ) -> None:
     """Routes that answer the Super-Agent's Needs you items from Studio (#564)."""
+    _register_issue_report_route(app, auth, workspace, threads)
 
     async def _root() -> Path:
         return await _thread_root(workspace)

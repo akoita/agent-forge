@@ -9965,6 +9965,17 @@ button.update-main {
   gap: 12px;
 }
 
+.pull-request-card .issue-report-body {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.issue-report-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .pull-request-card label {
   display: grid;
   gap: 4px;

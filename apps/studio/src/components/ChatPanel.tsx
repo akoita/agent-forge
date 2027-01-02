@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { X } from "lucide-react";
 import type {
   InboxEntry,
+  IssueReport,
   OnReady,
   SuperSwarm,
   SuperThread,
@@ -76,6 +77,8 @@ export interface ChatPanelProps {
   onAnswerHostRequest?: (id: string, allow: boolean, requestId: string) => void;
   /** Decisions the Super-Agent waits on that no thread card asks for (#564). */
   inbox?: InboxEntry[];
+  issueReports?: IssueReport[];
+  onAnswerIssueReport?: (report: IssueReport, post: boolean) => void;
   onAnswerInbox?: (itemId: string, decision: "approve" | "reject", done: string) => void;
   onFixInbox?: (itemId: string) => void;
   onAssignInbox?: (itemId: string, owners: string[]) => void;
@@ -154,6 +157,8 @@ export function ChatPanel({
   threadPaneWidth,
   onThreadPaneWidthChange,
   inbox = [],
+  issueReports = [],
+  onAnswerIssueReport,
   onAnswerInbox,
   onFixInbox,
   onAssignInbox,
@@ -274,7 +279,7 @@ export function ChatPanel({
   const headerMiddle = firstPart ? (
     <ThreadsToggle
       total={threads.length}
-      waiting={(counts.needs_you ?? 0) + inbox.length}
+      waiting={(counts.needs_you ?? 0) + inbox.length + issueReports.length}
       working={(counts.running ?? 0) + (counts.checking ?? 0)}
       open={openPart !== null}
       onToggle={() => showMenu(openPart ? null : firstPart)}
@@ -334,6 +339,8 @@ export function ChatPanel({
       {onAnswerInbox ? (
         <NeedsYou
           items={inbox}
+          reports={issueReports}
+          onAnswerReport={onAnswerIssueReport}
           busy={busy}
           onAnswer={onAnswerInbox}
           onFix={onFixInbox}

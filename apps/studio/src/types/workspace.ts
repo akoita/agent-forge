@@ -832,11 +832,31 @@ export interface InboxEntry {
   assigned_by?: string;
 }
 
+/** The result of work that came from an issue, as a comment you can post on it (#843). */
+export interface IssueReport {
+  input_id: string;
+  repo: string;
+  number: number;
+  url: string;
+  title: string;
+  status: string;
+  /** The exact comment, in Markdown. */
+  body: string;
+  /** Identifies this text: only the text you read is posted. */
+  digest: string;
+  /** It replaces the comment posted before. */
+  updates: boolean;
+  /** False for an invited person: it is posted from the owner's GitHub account. */
+  can_post: boolean;
+}
+
 export interface ThreadsResponse {
   threads: SuperThread[];
   counts: Partial<Record<ThreadStatus, number>>;
   /** Decisions the Super-Agent waits on that no thread card asks for. */
   inbox?: InboxEntry[];
+  /** Results you can post on their issues. */
+  issue_reports?: IssueReport[];
   settings: ThreadSettings;
   folder?: ThreadFolder;
   batch?: ThreadBatch | null;
@@ -1065,6 +1085,8 @@ export interface WorkspaceTransport {
   assignInboxItem?(itemId: string, owners: string[]): Promise<ThreadsResponse>;
   /** Start a thread that fixes a failed whole check, and close the item. */
   fixInboxItem?(itemId: string): Promise<ThreadsResponse>;
+  /** Post the comment you read on its issue, or leave it out. */
+  answerIssueReport?(inputId: string, digest: string, post: boolean): Promise<ThreadsResponse>;
   cancelThread?(threadId: string): Promise<ThreadsResponse>;
   /** Start a failed or stopped thread again as a new thread, on the current model. */
   /** `fresh` starts over instead of continuing a run a limit stopped. */

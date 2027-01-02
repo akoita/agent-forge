@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { NeedsYou, kindLook } from "../components/NeedsYou";
-import type { InboxEntry } from "../types/workspace";
+import type { InboxEntry, IssueReport } from "../types/workspace";
 
 const failedCheck: InboxEntry = {
   item_id: "ibx-1",
@@ -27,7 +27,45 @@ const outsideApproval: InboxEntry = {
   tickets: [{ id: "tkt-c", title: "Refactor auth", state: "blocked_on_human", thread: false }],
 };
 
+const report: IssueReport = {
+  input_id: "inp-1",
+  repo: "acme/app",
+  number: 12,
+  url: "https://github.com/acme/app/issues/12",
+  title: "Add a helper (issue #12)",
+  status: "Ready for review",
+  body: "**Agent Forge: Ready for review**\n\n- Changed its own check: No existing test was changed.\n\n<!-- marker -->\n",
+  digest: "d".repeat(64),
+  updates: false,
+  can_post: true,
+};
+
 describe("Needs you", () => {
+  it("shows an issue's comment in full before it can be posted", async () => {
+    const user = userEvent.setup();
+    const onAnswerReport = vi.fn();
+    render(
+      <NeedsYou items={[]} reports={[report]} busy={false} onAnswer={vi.fn()} onOpenThread={vi.fn()} onAnswerReport={onAnswerReport} />,
+    );
+    expect(screen.getByRole("heading", { name: "Post the result on issue #12?" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Post on GitHub" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Read the comment" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("No existing test was changed.");
+    expect(onAnswerReport).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Post on GitHub" }));
+    expect(onAnswerReport).toHaveBeenCalledExactlyOnceWith(report, true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Don't post" }));
+    expect(onAnswerReport).toHaveBeenLastCalledWith(report, false);
+  });
+
+  it("keeps an invited person from posting from the owner's account", () => {
+    const theirs = { ...report, can_post: false, updates: true };
+    render(<NeedsYou items={[]} reports={[theirs]} busy={false} onAnswer={vi.fn()} onOpenThread={vi.fn()} onAnswerReport={vi.fn()} />);
+    expect(screen.getByRole("heading", { name: "Update the result on issue #12?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Read the comment" })).toBeDisabled();
+  });
+
   it("shows nothing when the Super-Agent waits on nothing", () => {
     const { container } = render(<NeedsYou items={[]} busy={false} onAnswer={vi.fn()} onOpenThread={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();

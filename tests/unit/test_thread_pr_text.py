@@ -9,6 +9,7 @@ import pytest
 
 from agent_forge.agent.session import DevSession, SessionStore
 from agent_forge.llm.base import Message, Role, ToolCall
+from agent_forge.orchestration.check_record import CheckRecord
 from agent_forge.orchestration.super_agent import Ticket
 from agent_forge.orchestration.super_agent_work import worker_session_id
 from agent_forge.super_agent.super_threads import ThreadService
@@ -44,6 +45,44 @@ def test_it_says_what_changed_and_how_it_was_checked() -> None:
     assert "## What changed\n\nMasks lists too.\n\nSkipped: Windows." in body
     assert "- The docs build is broken" in body
     assert "SECRET TASK PROMPT" not in body
+
+
+def test_each_fact_comes_from_the_record_of_the_run() -> None:
+    record = CheckRecord(
+        edited=["tests/test_mask.py"],
+        files=["app.py", "big.py", "tests/test_mask.py", "db/migrations/1.sql"],
+    )
+    ticket = _ticket(check_integrity=record.to_metadata())
+    body = pull_request_text(
+        ticket,
+        report="I changed no test. **Risk:** low.",
+        project_folder="/a",
+        lines={"app.py": 3, "big.py": 90, "tests/test_mask.py": 400},
+    ).body
+    facts = body[: body.index("## What changed")]
+    assert "**Changed its own check:** Yes, existing tests or check scripts were changed" in facts
+    assert (
+        '**Risk:** high, because it falls under "database migrations" (`db/migrations/1.sql`)'
+        in facts
+    )
+    assert "whether the edited tests still pass as they were before" in facts
+    listed = [line.split("`")[1] for line in facts.splitlines() if line[:1].isdigit()]
+    assert listed == ["tests/test_mask.py", "db/migrations/1.sql", "big.py", "app.py"]
+    assert "3. `big.py`: 90 changed lines" in facts
+
+
+def test_a_small_checked_change_is_low_risk() -> None:
+    record = CheckRecord(files=["app.py"]).to_metadata()
+    body = _body("Done.", check_integrity=record)
+    assert "**Risk:** low, because" in body
+    assert "**Changed its own check:** No existing test" in body
+
+
+@pytest.mark.parametrize("reason", ["unverified", "check_timed_out"])
+def test_unchecked_work_says_that_nothing_was_checked(reason: str) -> None:
+    body = _body("Done.", verification_reason=reason)
+    assert "**Not checked:** the whole change." in body
+    assert "no check passed on it" in body
 
 
 @pytest.mark.parametrize(
@@ -101,6 +140,7 @@ def test_the_report_is_the_workers_last_message(
         sessions.save(session)
         body = (await service.pull_request_text(root, item["id"])).body
         assert "VALUE is 2 now." in body
+        assert "1. `app.py`: 2 changed lines" in body  # counted from the thread's branch
         assert "THE TASK" not in body
         # A run that was cut short leaves a step, not a report.
         call = ToolCall(id="c", name="shell", arguments={})

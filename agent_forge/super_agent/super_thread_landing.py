@@ -28,6 +28,7 @@ from agent_forge.sandbox.base import protected_workspace_path
 from agent_forge.super_agent.checkout_snapshot import SnapshotError, rebase_onto_head
 from agent_forge.super_agent.cut_threads import thread_worktrees
 from agent_forge.super_agent.ownership import acts_on_threads, runs_elsewhere
+from agent_forge.super_agent.result_facts import changed_lines, review_policy
 from agent_forge.super_agent.shadow_repo import (
     is_private_copy,
     user_folder,
@@ -159,7 +160,13 @@ class ThreadLandingMixin(_ThreadServiceState):
         written = self._rt(ticket.ticket_id).pr_text
         if written is not None and written[0] == ticket.metadata.get("commit_sha"):
             return written[1]
-        return pull_request_text(ticket, report=self._worker_report(ticket), project_folder=root)
+        return pull_request_text(
+            ticket,
+            report=self._worker_report(ticket),
+            project_folder=root,
+            policy=review_policy(root),
+            lines=changed_lines(root, ticket.branch),
+        )
 
     def _worker_report(self, ticket: Ticket) -> str:
         """The message the worker ended its last run with, or empty when it was cut short."""
