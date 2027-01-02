@@ -4,9 +4,9 @@ title: Release 0.26.1
 owner: akoita
 audience: People who install Agent Forge from the GitHub release
 limits: Judges whether the published package installs and carries its headline feature. Does not judge the quality of each merged change. Stops being valid when 0.27.0 is released.
-status: draft
-decided_on:
-review_by:
+status: decided
+decided_on: 2027-01-02
+review_by: 2027-02-01
 released_on: 2026-12-25
 frozen_sha256: fe10c850eba6a11b12470ff1ee81716923e210ef483e1255a1fa0166a1ae6430
 aligned_with: ISO/IEC/IEEE 12207 validation and transition processes
@@ -51,7 +51,7 @@ A person who installs 0.26.1 from the GitHub release gets a package that starts,
 
 ## Decision
 
-Not decided. The owner writes keep, adjust or roll back here, with the trigger that fired.
+**Keep.** Decided by the owner on 2027-01-02. Trigger: E1 to E4 meet at C2.
 
 ## Evidence
 
