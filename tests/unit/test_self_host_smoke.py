@@ -49,7 +49,10 @@ def test_the_service_is_closed_to_the_network_and_shares_its_paths() -> None:
     assert service["environment"]["AGENT_FORGE_SERVICE_HOST"] == "127.0.0.1"
     assert service["environment"]["AGENT_FORGE_SERVICE_AUTH_ENABLED"] == "true"
     # Sandboxes are made by the host's Docker, so they mount the host's paths.
-    data = next(v for v in service["volumes"] if "AGENT_FORGE_DATA_DIR" in v)
-    assert data.endswith(":${AGENT_FORGE_DATA_DIR}")
+    data = next(v for v in service["volumes"] if isinstance(v, dict))
+    assert data["source"].startswith("${AGENT_FORGE_DATA_DIR:-")
+    assert data["target"] == data["source"]
+    # Started without its setup script, it stops instead of making a folder.
+    assert data["bind"] == {"create_host_path": False}
     for name in ("HOME", "TMPDIR", "AGENT_FORGE_SERVICE_ROOT_DIR"):
         assert service["environment"][name].startswith("${AGENT_FORGE_DATA_DIR}/")
