@@ -32,6 +32,7 @@ pick a provider with `--provider` (see [Configuration](../configuration.md)).
 | [`stream_console.py`](../../examples/apps/stream_console.py) | A live console view of a verified bug fix | `Agent.stream` |
 | [`chat_session.py`](../../examples/apps/chat_session.py) | A conversation whose turns share one folder | `Agent.session()` |
 | [`web_endpoint.py`](../../examples/apps/web_endpoint.py) | A JSON endpoint and a server-sent event stream | `output_type`, `Agent.stream`, FastAPI |
+| [`agent_team.py`](../../examples/apps/agent_team.py) | A lead agent that calls a bug fixer and a policy checker | `Agent.as_tool` |
 | [`report-writer.yaml`](../../examples/systems/report-writer.yaml) | Two agents (analyst, writer) run as a system | `agent-forge system run --live` |
 
 Each Python example takes `--scripted`, `--provider` and `--model`.
@@ -52,7 +53,7 @@ flowchart LR
 
 - **Your functions** run in your process; read-only ones need no approval.
 - **Commands** run in the sandbox, never on your host.
-- **Typed results** come back in `result.output`, validated against your type.
+- **Typed results** come back in `result.output`, validated.
 
 ## Write your own
 
@@ -104,8 +105,11 @@ example this way in CI. More: [Python SDK testing](python-sdk.md#test-your-app-w
 
 ## Go multi-agent
 
-When one agent is not enough, describe several in a `system.yaml` and run them
-on your machine. Systems live in the optional `agent-forge-cloud` package:
+To let one agent call others, pass `other.as_tool(...)` in its `tools`:
+[Make several agents work together](agent-teams.md).
+
+You can also describe agents in a `system.yaml` and run them on your machine.
+Systems live in the optional `agent-forge-cloud` package:
 
 ```bash
 pip install -e packages/agent-forge-cloud
@@ -121,9 +125,8 @@ See [Systems](../system-spec.md#live-runs-on-your-machine).
 - **Logs:** an app shows only Agent Forge's warnings and errors, and your own
   logging setup is left alone. Set `AGENT_FORGE_LOGGING_LEVEL=INFO` for step
   logs and the run summary, or set the level of the `agent_forge` logger.
-- **Same behavior on every machine:** by default an `Agent` also loads the
-  skills in your home folder (such as `~/.claude/skills`) and your plugins.
-  Turn them off for a deployed app:
+- **Same behavior on every machine:** an `Agent` also loads the skills in your
+  home folder (such as `~/.claude/skills`) and your plugins. To turn them off:
 
 ```python
 from agent_forge.config import load_config
@@ -136,8 +139,7 @@ agent = Agent(config=config, provider="anthropic", model="claude-haiku-5-5")
 
 ## Live results
 
-All six examples were run against Claude Haiku 5.5 on 2026-12-11 for under
-$0.01 in total. Results: [App examples evaluation](../eval/app-examples-2026-12.md).
+Six examples ran on Claude Haiku 5.5 on 2026-12-11 for under $0.01: [App examples evaluation](../eval/app-examples-2026-12.md).
 
 ## Limits
 

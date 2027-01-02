@@ -293,8 +293,10 @@ class DevSession:
             tokens=turn_tokens,
             message_start_index=prev_len,
             message_end_index=len(self.messages),
-            cost_usd=_estimate_cost(
-                run.total_tokens,
+            # Other agents this turn called may use other models, so they report their own cost.
+            cost_usd=run.delegated_cost_usd
+            + _estimate_cost(
+                run.total_tokens - run.delegated_tokens,
                 run.config.model,
                 pricing_overrides=run.config.pricing_overrides or None,
             ),
