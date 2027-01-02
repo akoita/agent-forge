@@ -7,8 +7,15 @@ All notable changes to Agent Forge are documented in this file.
 ### Changed
 
 - **A killed program keeps its turn in the Python SDK ([reference](docs/features/sdk-streaming-and-sessions.md#hold-a-conversation)):** when your program is killed during a turn of a saved session, `resume=` records the turn as `interrupted` with its finished steps, and the next `send` continues from them, as in Studio and the terminal chat.
+- **A hosted conversation keeps a stopped turn's steps ([reference](docs/hosted-service.md)):** when the service restarts or crashes during a turn, or the turn is cancelled or fails, the next message continues from the steps that had finished. Before, the agent started again without knowing what it had done.
+- **A swarm remembers outside text between members ([guide](docs/guide/stay-in-control.md#after-the-agent-reads-outside-text)):** once a member of a swarm has read outside text, the members started after it ask as that one does.
+- **The desktop app runs on Electron 45.8.2.**
 - **More refusals count toward the stop ([guide](docs/guide/stay-in-control.md)):** each refused call inside a Code Mode script counts, and a subagent stopped this way stops the turn. Calls left over from the stopping step do not run.
 - **A stopped thread is not replaced without you ([guide](docs/guide/stay-in-control.md)):** when a thread stops after refused actions, the Super-Agent asks before it starts or messages another one in the same turn, and a swarm starts no further member. A message that was waiting is shown, so you can send it again.
+
+### Fixed
+
+- **The `code-intel` extra works on a new install:** it took version 2 of `tree-sitter-language-pack`, which Agent Forge cannot use yet, and building the repo map then failed. The extra now stays on version 1, and the repo map still works when version 2 is already installed or a grammar cannot be downloaded. C# and `.sol` files are now read with the extra too: their grammars were asked for under a wrong name.
 
 ## [0.26.1] - 2026-12-25
 

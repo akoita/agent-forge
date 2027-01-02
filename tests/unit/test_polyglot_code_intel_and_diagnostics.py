@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
+import types
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -254,9 +256,38 @@ def test_treesitter_extractor_handles_fake_ast_and_graceful_fallback() -> None:
     )
 
 
+def test_a_language_pack_without_get_parser_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    pack = types.ModuleType("tree_sitter_language_pack")  # as version 2 is
+    monkeypatch.setitem(sys.modules, "tree_sitter_language_pack", pack)
+    monkeypatch.setattr("agent_forge.agent.treesitter.is_treesitter_available", lambda: True)
+    assert extract_treesitter_file_symbols("a.py", "python", "x = 1\n") is None
+
+
+@pytest.mark.parametrize(
+    ("lang", "source", "names"),
+    [
+        ("cs", "class Orders {\n  void Submit() {}\n}\n", {"Orders", "Submit"}),
+        ("sol", "contract Vault {\n  function put() public {}\n}\n", {"Vault", "put"}),
+        ("go", "package a\nfunc Run() {}\n", {"Run"}),
+    ],
+)
+def test_the_installed_language_pack_reads_each_language(
+    lang: str, source: str, names: set[str]
+) -> None:
+    pytest.importorskip("tree_sitter_language_pack")
+    if extract_treesitter_file_symbols("a.c", "c", "int x;\n") is None:
+        pytest.skip("this pack loads no grammar here: version 2, or no network for version 1")
+    symbols = extract_treesitter_file_symbols(f"a.{lang}", lang, source)
+    assert symbols is not None
+    assert names <= {item.name for item in symbols.definitions}
+
+
 def test_polyglot_repo_map_extracts_new_languages_parents_and_strips_decoys(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The built-in extraction, whether or not the code-intel extra is installed.
+    monkeypatch.setattr("agent_forge.agent.treesitter.is_treesitter_available", lambda: False)
     (tmp_path / "TokenVault.sol").write_text(
         'import "./Ownable.sol";\n'
         "// contract CommentedOutContract {}\n"

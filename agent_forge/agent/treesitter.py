@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import logging
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -11,6 +12,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from agent_forge.agent.repo_map import FileSymbols, SymbolDef
+
+_logger = logging.getLogger(__name__)
 
 _LANGUAGE_MAP: dict[str, str] = {
     "ts": "typescript",
@@ -22,12 +25,12 @@ _LANGUAGE_MAP: dict[str, str] = {
     "c": "c",
     "cpp": "cpp",
     "rb": "ruby",
-    "cs": "c_sharp",
+    "cs": "csharp",
     "php": "php",
     "kotlin": "kotlin",
     "swift": "swift",
     "sh": "bash",
-    "sol": "sol",
+    "sol": "solidity",  # boundary-ok: a grammar name
 }
 
 _CONTAINER_KINDS: dict[str, str] = {
@@ -236,7 +239,10 @@ def _load_parser(
     try:
         pack = importlib.import_module("tree_sitter_language_pack")
         return pack.get_parser(grammar_name)
-    except (ImportError, LookupError, ValueError, RuntimeError, OSError):
+    except Exception as exc:  # noqa: BLE001 - optional: the repo map works without a parser
+        # Version 2 of the pack has no get_parser, and version 1 downloads grammars,
+        # with its own error types when that fails.
+        _logger.debug("no tree-sitter parser for %s: %s", grammar_name, exc)
         return None
 
 
