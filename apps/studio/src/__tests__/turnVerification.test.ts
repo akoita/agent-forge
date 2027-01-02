@@ -6,9 +6,14 @@ const check = (passed: boolean) => ({
 });
 
 describe("turnVerification (#453)", () => {
-  it("is unchecked when the turn ran no check, even if it ended normally", () => {
-    expect(turnVerification({ verification: null }, null, "end_turn").status).toBe("unchecked");
-    expect(turnVerification(null, null, "end_turn").status).toBe("unchecked");
+  it("is unchecked when the turn changed files and ran no check, even if it ended normally", () => {
+    const files = [{ path: "a.py", added: 1, removed: 0, edits: 1 }];
+    expect(turnVerification({ verification: null, files }, null, "end_turn").status).toBe("unchecked");
+  });
+
+  it("says nothing about a turn that changed no file: an answer needs no check", () => {
+    expect(turnVerification({ verification: null, files: [] }, null, "end_turn").status).toBe("idle");
+    expect(turnVerification(null, null, "end_turn").status).toBe("idle");
   });
 
   it("passes or fails only from the turn's own check", () => {

@@ -138,11 +138,13 @@ export function fixPrompt(run: VerificationRun): string {
 
 /**
  * The status bar's Verify state after a turn (#453). Only the turn's own check
- * passes or fails it; a turn that ran no check is "unchecked", whatever its
- * commands returned. A run error or a turn that did not end normally fails it.
+ * passes or fails it; a turn that changed files and ran no check is "unchecked",
+ * whatever its commands returned. A turn that changed nothing, or that handed
+ * its work to threads, has nothing to check: each thread shows its own result.
+ * A run error or a turn that did not end normally fails it.
  */
 export function turnVerification(
-  receipt: Pick<TurnReceipt, "verification"> | null,
+  receipt: (Pick<TurnReceipt, "verification"> & Partial<Pick<TurnReceipt, "files">>) | null,
   runErrorTitle: string | null,
   stopReason: string,
 ): VerificationSummary {
@@ -155,5 +157,6 @@ export function turnVerification(
       ? { status: "passed", detail: `${what}passed` }
       : { status: "failed", detail: `${what}failed${check.reason ? `: ${check.reason}` : ""}` };
   }
-  return { status: "unchecked", detail: "The turn finished, but no check ran" };
+  if (!receipt?.files?.length) return { status: "idle", detail: "The turn recorded no file edits" };
+  return { status: "unchecked", detail: "The turn changed files, and no separate check ran" };
 }

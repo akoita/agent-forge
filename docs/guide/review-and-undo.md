@@ -33,9 +33,11 @@ The mark at the top right sums up the last turn:
 | Mark | Meaning |
 | --- | --- |
 | Running | The agent is working. |
-| Unchecked | The turn ended and no separate check ran. Normal when you work with the Agent, even if it ran your tests. |
+| Unchecked | The turn changed files and no separate check ran. Normal when you work with the Agent, even if it ran your tests. |
 | Passed | A separate check ran after the work and passed. |
 | Failed | The separate check failed, the turn hit an error, or you stopped it. |
+
+There is no mark after a turn that edited no file, such as an answer to a question, or after the Super-Agent handed out work: each thread shows its own result.
 
 Click the mark to see the last command and its output. **Rerun** runs it again, and **Ask agent to fix** writes the request for you.
 

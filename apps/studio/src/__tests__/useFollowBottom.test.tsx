@@ -1,6 +1,6 @@
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { useRef } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { useFollowBottom } from "../hooks/useFollowBottom";
 
 function Box({ items, jumpKey }: { items: number; jumpKey: string }) {
@@ -35,5 +35,15 @@ describe("useFollowBottom (#454)", () => {
     expect(box.scrollTop).toBe(50);
     rerender(<Box items={3} jumpKey="b" />);
     expect(box.scrollTop).toBe(800);
+  });
+
+  it("follows a card that appears later without new timeline content", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    const { getByTestId } = render(<Box items={1} jumpKey="a" />);
+    const box = getByTestId("box");
+    size(box, 700);
+    box.append(document.createElement("div"));
+    await waitFor(() => expect(box.scrollTop).toBe(700));
+    vi.unstubAllGlobals();
   });
 });

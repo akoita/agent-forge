@@ -30,6 +30,28 @@ MAX_KEY_LENGTH = 1024
 KeySource = Literal["env", "stored", ""]
 
 
+@dataclass(frozen=True)
+class KeyPage:
+    """Where a company hands out API keys, and what to know first."""
+
+    url: str
+    note: str = ""
+
+
+KEY_PAGES: dict[str, KeyPage] = {
+    "gemini": KeyPage(
+        "https://aistudio.google.com/apikey", "A free one works, with a daily limit."
+    ),
+    "anthropic": KeyPage("https://platform.claude.com"),
+    "openai": KeyPage("https://platform.openai.com/api-keys"),
+    "mistral": KeyPage("https://console.mistral.ai/api-keys"),
+    "deepseek": KeyPage("https://platform.deepseek.com/api_keys"),
+    "moonshot": KeyPage("https://platform.kimi.ai"),
+    "openrouter": KeyPage("https://openrouter.ai/keys"),
+}
+"""Key pages by provider, for every interface that asks for a key."""
+
+
 class CredentialError(ValueError):
     """Raised for an invalid key name or value. Never carries the key itself."""
 

@@ -335,10 +335,14 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
         ) : policy ? (
           <>
             {isKeepFiles ? null : <div>{visibleText(policy.reason)}</div>}
-            <div className="approval-rule">
-              <span className="approval-rule-label">Rule</span> <code>{policy.rule || policy.category}</code>
-              {policy.mode ? <span className="approval-rule-mode"> · approval mode {policy.mode}</span> : null}
-            </div>
+            {/* The reason above is for everyone; the rule's own pattern waits for who wants it, as on the network card. */}
+            <details className="approval-details">
+              <summary>Details</summary>
+              <div className="approval-rule">
+                <span className="approval-rule-label">Rule</span> <code>{policy.rule || policy.category}</code>
+                {policy.mode ? <span className="approval-rule-mode"> · approval mode {policy.mode}</span> : null}
+              </div>
+            </details>
           </>
         ) : (
           <div>The agent asks before running {request.toolCall.title}.</div>

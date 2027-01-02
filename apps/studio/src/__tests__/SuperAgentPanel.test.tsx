@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentPanelProps } from "../components/AgentPanel";
 import { ChatPanel } from "../components/ChatPanel";
+import { headline, summarizeSteps } from "../utils/toolSummary";
 import {
   cardSubtitle,
   cardsAfterReply,
@@ -117,6 +118,52 @@ function renderWithTimeline(timeline: AgentPanelProps["timeline"], threads: Supe
 }
 
 describe("SuperAgentPanel", () => {
+  it("keeps the conversation's own elements when a thread opens beside it", () => {
+    // Rebuilding them would lose the scroll position and stop following new output.
+    const one = thread();
+    const props = {
+      chat: chat(), threads: [one], counts: {}, settings: null, threadDetail: null, busy: false, modelLabel: "",
+      onSelectThread: vi.fn(), onMessageThread: vi.fn(),
+    };
+    const { rerender } = render(<ChatPanel {...props} selectedThreadId={null} />);
+    const box = screen.getByLabelText("Agent prompt");
+    rerender(<ChatPanel {...props} selectedThreadId={one.id} />);
+    expect(screen.getByLabelText(`Thread ${one.title}`)).toBeInTheDocument();
+    expect(box).toBeInTheDocument();
+  });
+
+  it("goes back from an open thread to the chat", async () => {
+    const user = userEvent.setup();
+    const one = thread();
+    const handlers = renderPanel({ threads: [one], selectedThreadId: one.id });
+    await user.click(screen.getByTitle("Close the threads and go back to the chat"));
+    expect(handlers.onSelectThread).toHaveBeenLastCalledWith(null);
+  });
+
+  it("words a started thread by its title, and counts it in the summary", () => {
+    const entry = {
+      kind: "tool", id: "t1", toolCallId: "c1", title: "start_thread", toolKind: "other", status: "completed",
+      rawInput: { title: "Add search" }, content: [], locations: [],
+    } as ToolCallEntry;
+    expect(headline(entry)).toMatchObject({ verb: "Started a thread:", subject: "Add search" });
+    expect(summarizeSteps([entry, { ...entry, id: "t2" }])).toMatch(/started 2 threads/i);
+  });
+
+  it("names the plan in plain words, not by its tool", () => {
+    const entry = {
+      kind: "tool", id: "t1", toolCallId: "c1", title: "update_plan", toolKind: "edit", status: "completed",
+      rawInput: { steps: [] }, content: [], locations: [],
+    } as ToolCallEntry;
+    expect(headline(entry)).toMatchObject({ verb: "Wrote", subject: "the plan" });
+    expect(summarizeSteps([entry])).toBe("Wrote the plan");
+  });
+
+  it("offers a chat without a project starters that need no project, and no git notice", () => {
+    renderPanel({ scratch: true, folder: { git: false, remote: "", branch: "" }, onMakeGitRepository: vi.fn() });
+    expect(screen.queryByText("Fix failing tests")).not.toBeInTheDocument();
+    expect(screen.queryByText(/not a git repository/i)).not.toBeInTheDocument();
+  });
+
   it("takes images in the chat prompt when the bridge accepts them (#634)", () => {
     renderPanel({ chat: chat({ imageInputSupported: true }) });
     expect(screen.getByTestId("agent-image-input")).toBeInTheDocument();
@@ -162,7 +209,7 @@ describe("SuperAgentPanel", () => {
     const list = screen.getByRole("region", { name: "Threads" });
     expect(within(list).getByText("shell pytest -q")).toBeInTheDocument();
     expect(within(list).getByText("Working")).toBeInTheDocument();
-    expect(within(list).getByText("Committed, unchecked")).toBeInTheDocument();
+    expect(within(list).getByText("Ready, unchecked")).toBeInTheDocument();
     expect(within(list).getAllByText(/needs you/i).length).toBeGreaterThan(0);
     await user.click(screen.getByLabelText("Open thread Write docs"));
     expect(handlers.onSelectThread).toHaveBeenCalledWith("tkt-bbbbbbbbbb");
@@ -557,10 +604,11 @@ describe("SuperAgentPanel", () => {
 
     const ready = thread({ status: "ready", live: false, branch: "agent-forge/super/tkt-aaaaaaaaaa", detail: "Checks passed" });
     const handlers = rerender([started], [ready]);
-    expect(screen.getByLabelText("Thread update")).toHaveTextContent("Threads finished. Waiting for you: 1 committed, to open a PR, merge or apply.");
+    expect(screen.getByLabelText("Thread update")).toHaveTextContent("Threads finished. Waiting for you: 1 ready, to open a PR, merge or apply.");
     // The card is not repeated in the update; its own buttons act.
     expect(screen.getAllByLabelText(/Thread card/)).toHaveLength(1);
-    expect(screen.getByText("agent-forge/super/tkt-aaaaaaaaaa")).toBeInTheDocument();
+    // A card keeps the branch name for the opened thread.
+    expect(screen.queryByText("agent-forge/super/tkt-aaaaaaaaaa")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "More ways to bring in Add health route" }));
     await user.click(screen.getByRole("menuitem", { name: /Merge with git/ }));
     expect(handlers.onIntegrateThread).toHaveBeenCalledWith(ready.id);
@@ -715,7 +763,7 @@ describe("SuperAgentPanel", () => {
     } as unknown as ToolCallEntry;
     expect(threadIdOf(entry)).toBe("tkt-0123456789");
     expect(updateSentence([thread({ status: "needs_you", live: false }), thread({ status: "ready", live: false })])).toBe(
-      "Threads finished. Waiting for you: 1 committed, to open a PR, merge or apply, 1 needs you.",
+      "Threads finished. Waiting for you: 1 ready, to open a PR, merge or apply, 1 needs you.",
     );
   });
 
@@ -748,15 +796,15 @@ describe("SuperAgentPanel", () => {
     expect(updateSentence([thread({ status: "ready", live: false })])).not.toContain("reported a problem");
   });
 
-  it("never counts unchecked work as plain committed", () => {
+  it("never counts unchecked work as plain ready", () => {
     const threads = [
       thread({ status: "ready", live: false }),
       thread({ status: "ready", unchecked: true, live: false }),
       thread({ status: "ready", unchecked: true, live: false }),
     ];
     expect(updateSentence(threads)).toBe(
-      "Threads finished. Waiting for you: 1 committed, to open a PR, merge or apply, " +
-        "2 committed but unchecked, to review before you merge.",
+      "Threads finished. Waiting for you: 1 ready, to open a PR, merge or apply, " +
+        "2 ready but unchecked, to review before you merge.",
     );
     expect(earlierSentence(threads)).toBe("From earlier chats: 1 to merge or apply, 2 unchecked, to review.");
     render(
@@ -769,7 +817,7 @@ describe("SuperAgentPanel", () => {
         parts={{ threads: <p>list</p> }}
       />,
     );
-    expect(screen.getByTitle("1 committed")).toHaveTextContent("1 committed");
+    expect(screen.getByTitle("1 ready")).toHaveTextContent("1 ready");
     expect(screen.getByTitle("2 unchecked")).toHaveTextContent("2 unchecked");
   });
 
@@ -952,14 +1000,14 @@ describe("thread tabs", () => {
     renderPanel({ threads: [answered], folder: { git: true, remote: "github", branch: "main" } });
     const card = screen.getByLabelText("Thread card Test sandbox internet access");
     expect(card).toHaveTextContent("Answered");
-    expect(card).not.toHaveTextContent("Committed");
+    expect(card).not.toHaveTextContent("Ready");
     expect(within(card).queryByRole("button", { name: /Apply|Merge|Open PR/ })).toBeNull();
     expect(updateSentence([answered])).toBe("Threads finished. Waiting for you: 1 answered, to read.");
     cleanup();
-    // It is over, so its view offers no Cancel, and no empty Steps section.
+    // It is over, so its view offers no Discard, and no empty Steps section.
     renderPanel({ threads: [answered], selectedThreadId: answered.id });
     const view = screen.getByLabelText("Thread Test sandbox internet access");
-    expect(within(view).queryByRole("button", { name: /Cancel|Stop/ })).toBeNull();
+    expect(within(view).queryByRole("button", { name: /Discard|Stop/ })).toBeNull();
     expect(within(view).queryByText("Steps")).toBeNull();
     cleanup();
   });

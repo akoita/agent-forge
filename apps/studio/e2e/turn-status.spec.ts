@@ -6,7 +6,8 @@ test("the top bar says once that the chat is working, then how the turn was chec
   let finish: (() => void) | undefined;
   await mockBridge(page, { layout: null }, (msg, reply) => {
     if (msg.method !== "session/prompt") return false;
-    finish = () => reply({ stopReason: "end_turn" });
+    const receipt = { files: [{ path: "app.py", added: 2, removed: 0, edits: 1 }] };
+    finish = () => reply({ stopReason: "end_turn", _meta: { agentForge: { receipt } } });
     return true;
   });
   await connect(page);
