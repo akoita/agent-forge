@@ -8,7 +8,7 @@ For readers who want to know what Agent Forge does today and what comes next. It
 | --- | --- | --- |
 | **Agent-based IDE** | Alpha | [Studio](features/acp-and-studio.md) in a browser or as a [desktop app](features/studio-desktop.md) whose installers are not signed. The same agent in a [terminal chat](features/interactive-chat-and-sessions.md) and in [other editors](acp-ide-interop.md). Shared chats exist and are off by default. |
 | **Framework for agent systems** | Early | A [Python SDK](features/python-sdk.md) with [runnable examples](features/agentic-apps.md), and [`system.yaml`](system-spec.md) for systems of several agents. It installs from a checkout or a release file, not from PyPI. |
-| **Infrastructure** | First steps | [Sandboxes](security/threat-model.md), an [HTTP service](hosted-service.md) and a [control plane](control-plane.md) you start yourself. Nothing runs online, and Studio has no screen for deployed systems. |
+| **Infrastructure** | First steps | [Sandboxes](security/threat-model.md), an [HTTP service](hosted-service.md) and a [control plane](control-plane.md) you start yourself. No public server is running, and Studio has no screen for deployed systems. |
 | **Software factory** | Experiments | [Decision records](features/software-factory.md), [protected checks](features/check-integrity.md), [change specs](features/change-specs.md), [signed evidence](features/signed-evidence.md) and a [factory report](features/factory-report.md). They are separate tools, not yet one flow. |
 
 The [status page](status.md) has the evidence for each capability. The [vision](vision.md) describes the outcomes, the [strategy](strategy.md) how progress is measured, and the [decision records](adr) why things are built this way.

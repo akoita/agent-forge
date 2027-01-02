@@ -29,7 +29,7 @@ Agent Forge is a work in progress. The IDE is the part you can use today. The ot
 | --- | --- | --- |
 | [Agent-based IDE](#agent-based-ide) | Alpha | Studio, in a browser or as a desktop app, and the same agent in a terminal or your own editor |
 | [Framework for agent systems](#framework-for-agent-systems) | Early | A Python SDK, and systems of several agents described in one YAML file |
-| [Infrastructure](#infrastructure) | First steps | Sandboxes, and an HTTP service and control plane you start yourself. I run nothing online |
+| [Infrastructure](#infrastructure) | First steps | Sandboxes, and an HTTP service and control plane you start yourself. No public server is running |
 | [Software factory](#software-factory) | Experiments | Separate commands and decision records. Several ideas were tried and stopped |
 
 All four share one agent core. You give it a task and a command that checks the result, and a run passes only when that command passes. The [roadmap](docs/roadmap.md) says what comes next, and the [status page](docs/status.md) says what was measured with real models and what is only tested.
